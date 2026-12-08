@@ -1,0 +1,844 @@
+"""Il repository: una cartella con le foto, ordinate per data, e il suo database.
+
+Si importa da una cartella esterna (i file identici non entrano due volte), tutte le
+analisi lavorano sulle copie del repository, e la pulizia toglie foto dal database
+lasciando nella tabella `removed` quanto serve per annullare.
+"""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import shutil
+import sqlite3
+from pathlib import Path
+from typing import Callable
+
+from photolibre import core
+from photolibre.i18n import _
+
+FOLDER = ".photolibre"
+DATABASE = "repository.sqlite"
+TRASH = "trash"
+BATCH = 200  # foto lette prima di copiarle: fermandosi si perde al più un blocco
+
+Progress = Callable[[int, int, str], "bool | None"] | None
+
+
+def database(root: Path) -> Path:
+    return Path(root) / FOLDER / DATABASE
+
+
+def root_of(catalog: core.Catalog) -> Path:
+    return catalog.db_path.parent.parent
+
+
+def open_repository(root: Path) -> core.Catalog:
+    """Apre (o crea) il database della cartella. Se la cartella è stata spostata o
+    rinominata, i percorsi salvati la seguono."""
+    catalog = core.Catalog(database(root))
+    _follow_folder(catalog, Path(root))
+    return catalog
+
+
+def _follow_folder(catalog: core.Catalog, root: Path) -> None:
+    found = catalog.conn.execute("SELECT value FROM meta WHERE key='root'").fetchone()
+    old = found[0] if found else None
+    with catalog.conn:
+        if old and old != str(root):
+            prefix = old.rstrip(os.sep) + os.sep
+            catalog.conn.execute(
+                "UPDATE photos SET src_path = ? || substr(src_path, ?), src_dir = ? "
+                "WHERE substr(src_path, 1, ?) = ?",
+                (str(root).rstrip(os.sep) + os.sep, len(prefix) + 1, str(root),
+                 len(prefix), prefix))
+        catalog.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('root', ?)",
+                             (str(root),))
+
+
+def file_hash(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        while chunk := stream.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+# ----------------------------------------------------------------------
+# Importazione
+# ----------------------------------------------------------------------
+
+def import_photos(catalog: core.Catalog, source: Path, layout: str, template: str,
+                  undated_mode: str, progress: Progress = None) -> dict:
+    """Copia nel repository le foto di `source` che non ci sono già.
+
+    I file identici (stesso contenuto) non entrano due volte, e quelli rimossi in
+    precedenza non tornano: si recuperano con «Annulla». Le copie sono byte per byte;
+    la sorgente non si tocca. Se progress ritorna False si ferma, e quanto copiato resta.
+
+    Ritorna i conteggi: found, imported, duplicates, removed, failed.
+    """
+    root = root_of(catalog)  # com'è scritto: i percorsi salvati devono cominciare così
+    files = core.find_images(Path(source), progress, skip=root)  # mai il repository in sé
+    count = {"found": len(files), "imported": 0, "duplicates": 0, "removed": 0, "failed": 0}
+    present = {r[0] for r in catalog.conn.execute(
+        "SELECT sha256 FROM photos WHERE sha256 IS NOT NULL")}
+    removed = {r[0] for r in catalog.conn.execute("SELECT sha256 FROM removed")}
+    counters: dict[str, int] = {}
+    pending: list[tuple[core.Photo, str]] = []
+    read = 0  # file della sorgente già letti
+    stopped = False
+
+    def go_on(name: str) -> bool:
+        nonlocal stopped
+        if not stopped and progress and progress(read, len(files), name) is False:
+            stopped = True
+        return not stopped
+
+    def flush() -> None:
+        core.geocode([photo for photo, _sha in pending])
+        pending.sort(key=lambda item: (item[0].date_taken, item[0].file_name))
+        for photo, sha in pending:
+            if not go_on(photo.file_name):  # il resto si importa la prossima volta
+                break
+            try:
+                _store(catalog, root, photo, sha, layout, template, undated_mode,
+                       counters, len(files))
+                count["imported"] += 1
+            except Exception as exc:  # disco pieno, file illeggibile
+                present.discard(sha)
+                count["failed"] += 1
+                print(_("Not imported {0}: {1}").format(photo.src_path, exc))
+        pending.clear()
+
+    try:
+        for read, path in enumerate(files, 1):
+            if not go_on(path.name):
+                break
+            try:
+                sha = file_hash(path)
+                if sha in present:
+                    count["duplicates"] += 1
+                elif sha in removed:
+                    count["removed"] += 1
+                else:
+                    pending.append((core.read_photo(path), sha))
+                    present.add(sha)
+            except Exception as exc:
+                count["failed"] += 1
+                print(_("Skipped {0}: {1}").format(path, exc))
+            if len(pending) >= BATCH:
+                flush()
+    finally:
+        flush()
+    return count
+
+
+def _store(catalog: core.Catalog, root: Path, photo: core.Photo, sha: str, layout: str,
+           template: str, undated_mode: str, counters: dict[str, int],
+           total: int) -> None:
+    origin = photo.src_path
+    undated = photo.date_source != "EXIF"
+
+    def plan(counter: int) -> tuple[str, str]:
+        return core.plan_destination(
+            photo.date_taken, origin.suffix, photo.city, layout, template, counter,
+            total, origin.stem, undated, undated_mode)
+
+    folder = plan(0)[0]
+    if folder not in counters:
+        counters[folder] = catalog.conn.execute(
+            "SELECT COUNT(*) FROM photos WHERE dest_folder=?", (folder,)).fetchone()[0]
+    counters[folder] += 1
+    name = plan(counters[folder])[1]
+    (root / folder).mkdir(parents=True, exist_ok=True)
+    target = core.unique_path(root / folder / name)
+    try:
+        shutil.copy2(origin, target)
+        photo.src_path, photo.file_name = target, target.name
+        with catalog.conn:
+            catalog.save_photo(photo, root)
+            catalog.conn.execute(
+                "UPDATE photos SET origin_dir=?, origin_file=?, sha256=?, dest_folder=?, "
+                "status='importata', processed_at=? WHERE src_path=?",
+                (str(origin.parent), origin.name, sha, folder,
+                 dt.datetime.now().isoformat(timespec="seconds"), str(target)))
+    except BaseException:
+        target.unlink(missing_ok=True)  # il nome era libero: è la nostra copia
+        raise
+    finally:
+        photo.src_path = origin
+
+
+# ----------------------------------------------------------------------
+# Foto assenti
+# ----------------------------------------------------------------------
+
+def absent_ids(rows) -> list[int]:
+    """Le foto il cui file manca, è vuoto o ha un'altra dimensione: di solito una copia
+    non riuscita (per esempio file che erano solo su iCloud)."""
+    found = []
+    for row in rows:
+        try:
+            size = os.stat(row["src_path"]).st_size
+        except OSError:
+            size = -1
+        if size <= 0 or (row["size_bytes"] and size != row["size_bytes"]):
+            found.append(row["id"])
+    return found
+
+
+def fix_absent(catalog: core.Catalog, ids: list[int], progress: Progress = None) -> dict:
+    """Ricopia ogni foto assente dalla cartella di provenienza, se l'originale c'è ed è
+    identico; le altre si tolgono dalla libreria (con «Annulla» si riprova dall'originale).
+
+    Ritorna i conteggi: recovered, removed, failed.
+    """
+    root = root_of(catalog)
+    batch = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    count = {"recovered": 0, "removed": 0, "failed": 0}
+    groups: set[int] = set()
+    for i, row_id in enumerate(ids, 1):
+        row = catalog.row(row_id)
+        if row is None:
+            continue
+        if progress and progress(i, len(ids), row["file_name"]) is False:
+            break
+        path = Path(row["src_path"])
+        origin = Path(row["origin_dir"] or "") / (row["origin_file"] or "")
+        try:
+            if row["origin_file"] and origin.is_file():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                partial = path.with_name("." + path.name + ".copia")
+                shutil.copy2(origin, partial)
+                if file_hash(partial) == row["sha256"]:
+                    os.replace(partial, path)  # il posto e i dati restano quelli di prima
+                    count["recovered"] += 1
+                    continue
+                partial.unlink(missing_ok=True)
+            with catalog.conn:
+                _record(catalog, row, batch, "assente", str(path.relative_to(root)), None)
+            path.unlink(missing_ok=True)
+            if row["dup_group"] is not None:
+                groups.add(row["dup_group"])
+            count["removed"] += 1
+        except Exception as exc:
+            count["failed"] += 1
+            print(_("Not repaired {0}: {1}").format(path, exc))
+    _repair_groups(catalog, groups)
+    return count
+
+
+# ----------------------------------------------------------------------
+# Eventi
+# ----------------------------------------------------------------------
+
+def events(catalog: core.Catalog) -> list[str]:
+    """I nomi di evento già usati."""
+    return [r[0] for r in catalog.conn.execute(
+        "SELECT DISTINCT event FROM photos WHERE event <> '' ORDER BY event COLLATE NOCASE")]
+
+
+# Date nei nomi delle cartelle: 2023-08-12, 2023_08, 20230812, 12.08.2023, 2023…
+_FOLDER_DATE = re.compile(
+    r"(?<!\d)(?:(?:19|20)\d{2}[-_. ]?[01]\d(?:[-_. ]?[0-3]\d)?"
+    r"|[0-3]?\d[-_.][01]?\d[-_.](?:19|20)?\d{2}"
+    r"|(?:19|20)\d{2})(?!\d)")
+# Cartelle di fotocamere, telefoni e programmi: non dicono niente dell'evento.
+_GENERIC_FOLDER = re.compile(
+    r"^(?:dcim|\d{3}[a-z_]*|camera|camera roll|rullino|foto|photos?|pictures?|immagini|"
+    r"images?|img|download[s]?|screenshots?|desktop|documents?|whatsapp.*|"
+    r"telegram.*|new folder|nuova cartella|untitled.*|senza titolo.*|misc|varie|"
+    r"\d+)$", re.IGNORECASE)
+
+
+def event_from_folder(name: str) -> str:
+    """Il nome dell'evento da quello di una cartella, senza date e separatori:
+    «2023-08 Vacanze Sardegna» -> «Vacanze Sardegna». Vuoto se non dice niente."""
+    text = _FOLDER_DATE.sub(" ", name or "")
+    text = re.sub(r"[_]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" -–—_.,;:()[]")
+    text = text.strip()
+    if not text or _GENERIC_FOLDER.match(text) or not re.search(r"[^\W\d_]", text):
+        return ""
+    return text
+
+
+def events_from_folders(catalog: core.Catalog, ids: list[int] | None = None) -> list[dict]:
+    """Le proposte di evento per cartella d'origine: [{folder, event, ids}].
+
+    ids: solo quelle foto; senza, tutte le foto senza evento. Si guarda solo il nome
+    della cartella d'origine: quella sopra è spesso la scheda o il disco.
+    """
+    if ids is None:
+        rows = catalog.conn.execute(
+            "SELECT id, origin_dir FROM photos WHERE event IS NULL OR event = ''").fetchall()
+    else:
+        wanted = set(ids)
+        rows = [r for r in catalog.conn.execute("SELECT id, origin_dir FROM photos")
+                if r["id"] in wanted]
+    found: dict[str, dict] = {}
+    for row in rows:
+        folder = row["origin_dir"] or ""
+        if not folder:
+            continue
+        event = event_from_folder(Path(folder).name)
+        if not event:
+            continue
+        entry = found.setdefault(folder, {"folder": folder, "event": event, "ids": []})
+        entry["ids"].append(row["id"])
+    return sorted(found.values(), key=lambda e: e["folder"].casefold())
+
+
+def set_event(catalog: core.Catalog, ids: list[int], event: str,
+              progress: Progress = None) -> dict:
+    """Assegna l'evento (vuoto: lo toglie) alle foto indicate e le sposta nella cartella
+    corrispondente: 2025/2025-07-15… passa da 2025 a 2025-concerto.
+
+    Ritorna i conteggi: changed, failed.
+    """
+    root = root_of(catalog)
+    event = event.strip()
+    count = {"changed": 0, "failed": 0}
+    for i, row_id in enumerate(ids, 1):
+        row = catalog.row(row_id)
+        if row is None or (row["event"] or "") == event:
+            continue
+        if progress and progress(i, len(ids), row["file_name"]) is False:
+            break
+        try:
+            path = Path(row["src_path"])
+            old = path.parent.relative_to(root).as_posix()
+            folder = core.event_folder(old, row["event"] or "", event)
+            target = path
+            if folder != old:
+                (root / folder).mkdir(parents=True, exist_ok=True)
+                target = core.unique_path(root / folder / path.name)
+                shutil.move(path, target)
+            try:
+                with catalog.conn:
+                    catalog.conn.execute(
+                        "UPDATE photos SET event=?, dest_folder=?, src_path=?, file_name=? "
+                        "WHERE id=?",
+                        (event or None, folder, str(target), target.name, row_id))
+            except BaseException:
+                if target != path:
+                    shutil.move(target, path)
+                raise
+            if target != path:
+                try:
+                    path.parent.rmdir()  # solo se è rimasta vuota
+                except OSError:
+                    pass
+            count["changed"] += 1
+        except Exception as exc:
+            count["failed"] += 1
+            print(_("Event not set for {0}: {1}").format(row["src_path"], exc))
+    return count
+
+
+# ----------------------------------------------------------------------
+# Rimozione e annullamento
+# ----------------------------------------------------------------------
+
+def candidates(catalog: core.Catalog, bad: bool, duplicates: bool, similar: bool,
+               low: bool, limit: int, exact: bool = False) -> dict[int, str]:
+    """Le foto che le caselle scelte toglierebbero: id -> motivo.
+
+    exact: tra i doppioni solo i file identici al 100% (stessi byte), non le copie
+    ridotte o ritoccate. Una foto con voto «bella» non si propone mai per doppioni o qualità.
+    """
+    include = core.Include(not bad, not duplicates, not low, limit, not similar)
+    found = {}
+    for row in catalog.rows(root_of(catalog)):
+        reason = core.left_reason(row, include)
+        if exact and reason == "doppione" and row["dup_kind"] != "identica":
+            continue
+        if reason and reason != "escluse":
+            found[row["id"]] = reason
+    return found
+
+
+def _encode(row) -> dict | None:
+    if row is None:
+        return None
+    return {key: {"b64": base64.b64encode(value).decode()} if isinstance(value, bytes)
+            else value for key, value in dict(row).items()}
+
+
+def _decode(data: dict) -> dict:
+    return {key: base64.b64decode(value["b64"]) if isinstance(value, dict) else value
+            for key, value in data.items()}
+
+
+def _insert(catalog: core.Catalog, table: str, values: dict) -> int:
+    known = {r[1] for r in catalog.conn.execute(f"PRAGMA table_info({table})")}
+    values = {key: value for key, value in values.items() if key in known}
+    return catalog.conn.execute(
+        f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})",
+        list(values.values())).lastrowid
+
+
+def remove_photos(catalog: core.Catalog, reasons: dict[int, str], to_trash: bool,
+                  progress: Progress = None) -> dict:
+    """Toglie le foto dal database, segnandole in `removed` per poterle recuperare.
+
+    to_trash: il file va nel cestino del repository. Altrimenti si cancella, ma solo se
+    l'originale nella cartella di provenienza c'è ancora ed è identico: senza, la foto
+    resta dov'è (sarebbe persa per sempre).
+
+    Un doppione (o scatto simile) si toglie solo se la foto da tenere del suo gruppo
+    c'è ancora, intera, e non sta per essere tolta anche lei; per i file identici si
+    controlla anche che abbia ancora gli stessi byte. Altrimenti resta (no_keeper).
+
+    Ritorna i conteggi: removed, no_origin, no_keeper, failed.
+    """
+    root = root_of(catalog)
+    batch = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    count = {"removed": 0, "no_origin": 0, "no_keeper": 0, "failed": 0}
+    groups: set[int] = set()
+    keepers: dict[int, tuple] = {}  # gruppo -> (riga da tenere o None, sha letto o None)
+
+    def keeper_ok(row) -> bool:
+        group = row["dup_group"]
+        if group not in keepers:
+            keep = catalog.conn.execute(
+                "SELECT * FROM photos WHERE dup_group=? AND dup_keep=1", (group,)).fetchone()
+            keepers[group] = (keep, None)
+        keep, sha = keepers[group]
+        if keep is None or keep["id"] in reasons:
+            return False
+        path = Path(keep["src_path"])
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return False
+        if not size or size != keep["size_bytes"]:
+            return False
+        if row["dup_kind"] == "identica":
+            if sha is None:
+                sha = file_hash(path)
+                keepers[group] = (keep, sha)
+            return sha == row["sha256"]
+        return True
+
+    for i, (row_id, reason) in enumerate(reasons.items(), 1):
+        row = catalog.row(row_id)
+        if row is None:
+            continue
+        if progress and progress(i, len(reasons), row["file_name"]) is False:
+            break
+        try:
+            if (reason in ("doppione", "simile") and row["dup_group"] is not None
+                    and not row["dup_keep"] and not keeper_ok(row)):
+                count["no_keeper"] += 1
+                continue
+            path = Path(row["src_path"])
+            relative = str(path.relative_to(root))
+            trash = None
+            if not to_trash:
+                origin = Path(row["origin_dir"] or "") / (row["origin_file"] or "")
+                if not (row["origin_file"] and origin.is_file()
+                        and file_hash(origin) == row["sha256"]):
+                    count["no_origin"] += 1
+                    continue
+            elif path.exists():
+                kept = root / FOLDER / TRASH / batch / relative
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(path, kept)
+                trash = str(kept.relative_to(root))
+            try:
+                with catalog.conn:
+                    _record(catalog, row, batch, reason, relative, trash)
+            except BaseException:
+                if trash:
+                    shutil.move(root / trash, path)
+                raise
+            if not to_trash:
+                path.unlink(missing_ok=True)
+            if row["dup_group"] is not None:
+                groups.add(row["dup_group"])
+            count["removed"] += 1
+        except Exception as exc:
+            count["failed"] += 1
+            print(_("Not removed {0}: {1}").format(row["src_path"], exc))
+    _repair_groups(catalog, groups)
+    return count
+
+
+def _record(catalog: core.Catalog, row, batch: str, reason: str, relative: str,
+            trash: str | None) -> None:
+    visual = catalog.conn.execute("SELECT * FROM visual WHERE photo_id=?",
+                                  (row["id"],)).fetchone()
+    faces = catalog.conn.execute("SELECT * FROM faces WHERE photo_id=?",
+                                 (row["id"],)).fetchall()
+    data = {"photo": _encode(row), "visual": _encode(visual),
+            "faces": [_encode(face) for face in faces]}
+    _insert(catalog, "removed", {
+        "batch": batch, "removed_at": dt.datetime.now().isoformat(sep=" ", timespec="seconds"),
+        "reason": reason, "rel_path": relative, "trash_path": trash,
+        "origin_dir": row["origin_dir"], "origin_file": row["origin_file"],
+        "sha256": row["sha256"], "data": json.dumps(data, ensure_ascii=False)})
+    for table, column in (("faces", "photo_id"), ("visual", "photo_id"), ("photos", "id")):
+        catalog.conn.execute(f"DELETE FROM {table} WHERE {column}=?", (row["id"],))
+
+
+def _repair_groups(catalog: core.Catalog, groups: set[int]) -> None:
+    """Un gruppo di doppioni rimasto senza la foto da tenere ne sceglie un'altra; uno
+    rimasto con una foto sola si scioglie."""
+    with catalog.conn:
+        for group in groups:
+            members = catalog.conn.execute(
+                "SELECT id, dup_keep FROM photos WHERE dup_group=? "
+                "ORDER BY rating = ? DESC, quality DESC, size_bytes DESC",
+                (group, core.RATE_GOOD)).fetchall()
+            if len(members) == 1:
+                catalog.conn.execute(
+                    "UPDATE photos SET dup_group=NULL, dup_kind=NULL, dup_keep=NULL "
+                    "WHERE id=?", (members[0]["id"],))
+            elif members and not any(m["dup_keep"] for m in members):
+                catalog.conn.execute(
+                    "UPDATE photos SET dup_keep=1, dup_kind='da tenere' WHERE id=?",
+                    (members[0]["id"],))
+
+
+def batches(catalog: core.Catalog) -> list:
+    """Le rimozioni annullabili, dalla più recente: batch, removed_at, photos, trashed."""
+    return catalog.conn.execute(
+        "SELECT batch, MIN(removed_at) AS removed_at, COUNT(*) AS photos, "
+        "COUNT(trash_path) AS trashed FROM removed GROUP BY batch ORDER BY batch DESC"
+    ).fetchall()
+
+
+def undo(catalog: core.Catalog, batch: str, progress: Progress = None) -> dict:
+    """Rimette nel repository le foto di una rimozione: dal cestino, oppure ricopiandole
+    dalla cartella di provenienza. Quelle non recuperabili restano in elenco.
+
+    Ritorna i conteggi: restored, failed.
+    """
+    root = root_of(catalog)
+    records = catalog.conn.execute("SELECT * FROM removed WHERE batch=?", (batch,)).fetchall()
+    count = {"restored": 0, "failed": 0}
+    for i, record in enumerate(records, 1):
+        if progress and progress(i, len(records), Path(record["rel_path"]).name) is False:
+            break
+        try:
+            target = root / record["rel_path"]
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target = core.unique_path(target)
+            kept = root / record["trash_path"] if record["trash_path"] else None
+            if kept and kept.is_file():
+                shutil.move(kept, target)
+            else:
+                kept = None
+                origin = Path(record["origin_dir"] or "") / (record["origin_file"] or "")
+                if not origin.is_file() or file_hash(origin) != record["sha256"]:
+                    raise OSError(_("the original {0} is missing or has changed").format(origin))
+                shutil.copy2(origin, target)
+            try:
+                with catalog.conn:
+                    _restore(catalog, record, root, target)
+            except BaseException:
+                if kept:
+                    shutil.move(target, kept)
+                else:
+                    target.unlink(missing_ok=True)
+                raise
+            count["restored"] += 1
+        except Exception as exc:
+            count["failed"] += 1
+            print(_("Not restored {0}: {1}").format(record["rel_path"], exc))
+    _drop_empty_folders(root / FOLDER / TRASH)
+    return count
+
+
+def _restore(catalog: core.Catalog, record, root: Path, target: Path) -> None:
+    data = json.loads(record["data"])
+    photo = _decode(data["photo"])
+    old = photo["id"]
+    if catalog.row(old) is not None:  # il numero è stato ridato a un'altra foto
+        del photo["id"]
+    # I gruppi di doppioni sono cambiati nel frattempo: si rifanno con «Trova doppioni».
+    photo.update(src_path=str(target), src_dir=str(root), file_name=target.name,
+                 dup_group=None, dup_kind=None, dup_keep=None)
+    new = _insert(catalog, "photos", photo)
+    if data["visual"]:
+        catalog.conn.execute("DELETE FROM visual WHERE photo_id=?", (new,))
+        _insert(catalog, "visual", {**_decode(data["visual"]), "photo_id": new})
+    people = {r[0] for r in catalog.conn.execute("SELECT id FROM people")}
+    for face in map(_decode, data["faces"]):
+        del face["id"]
+        face["photo_id"] = new
+        if face["person_id"] not in people:
+            face.update(person_id=None, confirmed=0)
+        _insert(catalog, "faces", face)
+    catalog.conn.execute("DELETE FROM removed WHERE id=?", (record["id"],))
+
+
+def _drop_empty_folders(top: Path) -> None:
+    for folder, _dirs, _files in os.walk(top, topdown=False):
+        try:
+            os.rmdir(folder)
+        except OSError:
+            pass  # non è vuota
+
+
+# ----------------------------------------------------------------------
+# Esportazione: una copia della libreria, o delle foto scelte
+# ----------------------------------------------------------------------
+
+def export_name(root: Path, rename_as: str, keep_original: bool) -> str:
+    """Il nome della cartella della copia: quello della libreria, o quello scelto."""
+    name = Path(root).name if keep_original else rename_as.strip()
+    # Solo un nome, mai un percorso: «..» o una barra porterebbero altrove.
+    if not name or name in (".", "..") or "/" in name or "\\" in name:
+        raise ValueError(_("“{0}” is not a valid folder name.").format(name))
+    return name
+
+
+def export_library(catalog: core.Catalog, destination: Path, name: str,
+                   ids: list[int] | None = None, progress: Progress = None) -> dict:
+    """Copia la libreria nella cartella `destination`/`name`, che non deve esistere.
+
+    Senza `ids` la copia è una libreria intera, con il suo database: si apre con
+    «Apri». Con `ids` si copiano solo quelle foto, nelle stesse sottocartelle.
+    La libreria di partenza non si tocca. Se progress ritorna False si ferma.
+
+    Ritorna: target, copied, failed, stopped.
+    """
+    root = root_of(catalog).resolve()
+    target = (Path(destination) / name).resolve()
+    if target == root or root in target.parents:
+        raise ValueError(_("The copy cannot go inside the library itself."))
+    if target.exists():
+        raise FileExistsError(_("{0} already exists: choose another name.").format(target))
+    if ids is None:
+        files = [p for p in root.rglob("*") if p.is_file()
+                 and not (p.parent == root / FOLDER and p.name.startswith(DATABASE))]
+    else:
+        files = []
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            files += [Path(r[0]) for r in catalog.conn.execute(
+                f"SELECT src_path FROM photos WHERE id IN ({','.join('?' * len(chunk))})",
+                chunk)]
+    count = {"target": target, "copied": 0, "failed": 0, "stopped": False}
+    target.mkdir(parents=True)
+    for i, path in enumerate(files, 1):
+        if progress and progress(i, len(files), path.name) is False:
+            count["stopped"] = True
+            break
+        try:
+            relative = path.resolve().relative_to(root)
+            (target / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target / relative)
+            count["copied"] += 1
+        except (OSError, ValueError) as exc:  # file mancante, fuori dalla libreria
+            count["failed"] += 1
+            print(_("Not exported {0}: {1}").format(path, exc))
+    if ids is None and not count["stopped"]:
+        # Il database si copia con sqlite, non come file: è aperto e può avere
+        # scritture in sospeso. I percorsi seguono la nuova cartella all'apertura.
+        (target / FOLDER).mkdir(exist_ok=True)
+        copy = sqlite3.connect(database(target))
+        try:
+            catalog.conn.backup(copy)
+        finally:
+            copy.close()
+    return count
+
+
+# ----------------------------------------------------------------------
+# Immagini nuove tratte da una foto (Migliora)
+# ----------------------------------------------------------------------
+
+def add_derived(catalog: core.Catalog, row, path: Path) -> int:
+    """Mette nel catalogo un file creato accanto alla foto `row` (stessa cartella,
+    evento e data). Non ha un originale esterno: senza cestino non si cancella."""
+    photo = core.read_photo(path)
+    if row["date_taken"]:
+        try:
+            photo.date_taken = dt.datetime.fromisoformat(row["date_taken"])
+            photo.date_source = row["date_source"] or photo.date_source
+        except (ValueError, IndexError):
+            pass
+    with catalog.conn:
+        catalog.save_photo(photo, root_of(catalog))
+        catalog.conn.execute(
+            "UPDATE photos SET sha256=?, dest_folder=?, event=?, status='importata', "
+            "processed_at=? WHERE src_path=?",
+            (file_hash(path), row["dest_folder"], row["event"],
+             dt.datetime.now().isoformat(timespec="seconds"), str(path)))
+    return catalog.conn.execute("SELECT id FROM photos WHERE src_path=?",
+                                (str(path),)).fetchone()[0]
+
+
+def discard_derived(catalog: core.Catalog, row_id: int) -> None:
+    """Toglie un file creato da Migliora che non piace: il file e la sua riga."""
+    row = catalog.row(row_id)
+    if row is None:
+        return
+    with catalog.conn:
+        catalog.conn.execute("DELETE FROM faces WHERE photo_id=?", (row_id,))
+        catalog.conn.execute("DELETE FROM photos WHERE id=?", (row_id,))
+    Path(row["src_path"]).unlink(missing_ok=True)
+
+
+def extract_into_library(catalog: core.Catalog, ids: list[int],
+                         progress: Progress = None) -> dict:
+    """Dai file con più immagini (HEIC a raffica, MPO…) salva le altre accanto alla
+    principale, nome_2.jpg, nome_3.jpg…, e le aggiunge alla libreria. Un file già
+    estratto si salta. Ritorna: files (con più immagini), extracted, skipped, failed."""
+    from photolibre import convert
+
+    count = {"files": 0, "extracted": 0, "skipped": 0, "failed": 0, "pairs": []}
+    known = {r[0] for r in catalog.conn.execute("SELECT src_path FROM photos")}
+    for i, row_id in enumerate(ids, 1):
+        row = catalog.row(row_id)
+        if row is None:
+            continue
+        if progress and progress(i, len(ids), row["file_name"]) is False:
+            break
+        path = Path(row["src_path"])
+        try:
+            if convert.frame_count(path) < 2:
+                continue
+            count["files"] += 1
+            if str(path.with_name(f"{path.stem}_2.jpg")) in known:
+                count["skipped"] += 1
+                continue
+            before = set(path.parent.glob(f"{path.stem}_*.jpg"))
+            convert.extract_frames(path, path, rotation=row["rotation"] or 0)
+            for new in sorted(set(path.parent.glob(f"{path.stem}_*.jpg")) - before):
+                count["pairs"].append((row_id, add_derived(catalog, row, new)))
+                count["extracted"] += 1
+        except Exception as exc:
+            count["failed"] += 1
+            print(_("Not extracted {0}: {1}").format(path, exc))
+    return count
+
+
+def upscale_into_library(catalog: core.Catalog, ids: list[int], factor: int,
+                         progress: Progress = None) -> dict:
+    """Ingrandisce con l'AI le foto indicate: un file nuovo accanto a ciascuna, nella
+    libreria. Ritorna: done, too_large, failed."""
+    from photolibre import upscale
+
+    count = {"done": 0, "too_large": 0, "failed": 0, "pairs": []}
+    stopped = False
+
+    def stop() -> bool:
+        return stopped
+
+    for i, row_id in enumerate(ids, 1):
+        row = catalog.row(row_id)
+        if row is None:
+            continue
+        if progress and progress(i, len(ids), row["file_name"]) is False:
+            stopped = True
+            break
+        width, height = row["width"] or 0, row["height"] or 0
+        if width and height and not upscale.fits(width, height, factor):
+            count["too_large"] += 1
+            continue
+        try:
+            target = upscale.upscale(Path(row["src_path"]), factor, row["rotation"] or 0, stop)
+            count["pairs"].append((row_id, add_derived(catalog, row, target)))
+            count["done"] += 1
+        except ValueError:
+            count["too_large"] += 1
+        except Exception as exc:
+            count["failed"] += 1
+            print(_("Not enlarged {0}: {1}").format(row["src_path"], exc))
+    return count
+
+
+def correct_into_library(catalog: core.Catalog, ids: list[int], kind: str,
+                         progress: Progress = None) -> dict:
+    """Raddrizza, migliora o pulisce (tools.OPERATIONS) le foto indicate: un file nuovo
+    accanto a ciascuna, nella libreria. Ritorna: done, unchanged, failed."""
+    from photolibre import tools
+
+    count = {"done": 0, "unchanged": 0, "failed": 0, "pairs": []}
+    for i, row_id in enumerate(ids, 1):
+        row = catalog.row(row_id)
+        if row is None:
+            continue
+        if progress and progress(i, len(ids), row["file_name"]) is False:
+            break
+        try:
+            target = tools.apply(Path(row["src_path"]), kind, row["rotation"] or 0)
+            count["pairs"].append((row_id, add_derived(catalog, row, target)))
+            count["done"] += 1
+        except tools.NothingToDo:
+            count["unchanged"] += 1
+        except Exception as exc:
+            count["failed"] += 1
+            print(_("Not corrected {0}: {1}").format(row["src_path"], exc))
+    return count
+
+
+def geometry_into_library(catalog: core.Catalog, ids: list[int], roll: float, pitch: float,
+                          yaw: float, crop: bool = True, progress: Progress = None) -> dict:
+    """Stessa rotazione sui tre assi per tutte le foto indicate: nome_adjusted.jpg
+    accanto a ciascuna, nella libreria. Ritorna: done, failed, pairs."""
+    from photolibre import tools
+
+    count = {"done": 0, "failed": 0, "pairs": []}
+    for i, row_id in enumerate(ids, 1):
+        row = catalog.row(row_id)
+        if row is None:
+            continue
+        if progress and progress(i, len(ids), row["file_name"]) is False:
+            break
+        try:
+            target = tools.apply_geometry(Path(row["src_path"]), roll, pitch, yaw, crop,
+                                          row["rotation"] or 0)
+            count["pairs"].append((row_id, add_derived(catalog, row, target)))
+            count["done"] += 1
+        except Exception as exc:
+            count["failed"] += 1
+            print(_("Not corrected {0}: {1}").format(row["src_path"], exc))
+    return count
+
+
+def background_into_library(catalog: core.Catalog, ids: list[int], mode: str, model: str,
+                            progress: Progress = None) -> dict:
+    """Sfoca ("blur") o toglie ("remove") lo sfondo delle foto indicate: un file nuovo
+    accanto a ciascuna, nella libreria. Ritorna: done, unchanged (nessun soggetto chiaro),
+    failed, pairs (originale, nuova)."""
+    from photolibre import background, tools
+
+    count = {"done": 0, "unchanged": 0, "failed": 0, "pairs": []}
+    for i, row_id in enumerate(ids, 1):
+        row = catalog.row(row_id)
+        if row is None:
+            continue
+        if progress and progress(i, len(ids), row["file_name"]) is False:
+            break
+        try:
+            target = background.apply(Path(row["src_path"]), mode, model, row["rotation"] or 0)
+            count["pairs"].append((row_id, add_derived(catalog, row, target)))
+            count["done"] += 1
+        except tools.NothingToDo:
+            count["unchanged"] += 1
+        except Exception as exc:
+            count["failed"] += 1
+            print(_("Background not changed {0}: {1}").format(row["src_path"], exc))
+    return count
+
+
+def set_place(catalog: core.Catalog, ids: list[int], city: str, country_code: str) -> int:
+    """Dà il luogo alle foto indicate che non ne hanno (niente GPS): quelle con un luogo
+    restano come sono. Il luogo deve esistere (places.exists). Ritorna quante cambiano."""
+    from photolibre import places
+
+    if not places.exists(city, country_code):
+        raise ValueError(_("Unknown place: {0} ({1})").format(city, country_code))
+    with catalog.conn:
+        return sum(catalog.conn.execute(
+            "UPDATE photos SET city=?, country_code=? WHERE id=? AND (city IS NULL OR city='')",
+            (city, country_code, row_id)).rowcount for row_id in ids)

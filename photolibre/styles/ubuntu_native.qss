@@ -1,0 +1,267 @@
+/* ==========================================================
+   Ubuntu Native – ChartLibre
+   GNOME / Libadwaita inspired theme
+   ========================================================== */
+
+* {
+    font-family: Cantarell;
+    font-size: 10pt;
+    outline: none;
+}
+
+QWidget {
+    color: palette(window-text);
+    selection-background-color: palette(highlight);
+    selection-color: palette(highlighted-text);
+}
+
+QWidget#windowFrame,
+QMainWindow {
+    background: palette(base);
+}
+
+QFrame[card="true"],
+QWidget[card="true"] {
+    background: palette(base);
+    border: 1px solid rgba(@SHADOW_RGB@, 0.10);
+    border-radius: 12px;
+}
+
+QFrame#activityRail {
+    background: rgba(@SHADOW_RGB@, 0.03);
+    border: none;
+    border-right: 1px solid rgba(@SHADOW_RGB@, 0.10);
+}
+
+QLabel[role="title"] {
+    font-size: 18pt;
+    font-weight: 700;
+}
+
+QLabel[role="subtitle"] {
+    font-size: 13pt;
+    font-weight: 600;
+}
+
+/* GNOME's "heading": a group's name in bold, in the text's colour. */
+QLabel[sectionTitle="true"] {
+    color: palette(window-text);
+    padding: 6px 0 4px 0;
+    font-weight: 700;
+}
+
+QPushButton {
+    background: rgba(@SHADOW_RGB@, 0.04);
+    color: palette(button-text);
+    border: 1px solid rgba(@SHADOW_RGB@, 0.12);
+    border-radius: 10px;
+    padding: 6px 14px;
+    min-height: 30px;
+}
+
+QPushButton:hover {
+    background: rgba(@ACCENT_RGB@, 0.08);
+}
+
+QPushButton:pressed {
+    background: rgba(@ACCENT_RGB@, 0.16);
+}
+
+QPushButton[primary="true"],
+QPushButton[accent="true"] {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+    border: 1px solid palette(highlight);
+    font-weight: 600;
+}
+
+QPushButton[destructive="true"] {
+    background: #c01c28;
+    color: white;
+    border: 1px solid #c01c28;
+}
+
+QToolButton#navigationItem {
+    background: transparent;
+    color: palette(window-text);
+    border: none;
+    border-radius: 8px;
+    padding: 0 10px;
+    text-align: left;
+}
+
+QToolButton#navigationItem:hover {
+    background: rgba(@SHADOW_RGB@, 0.06);
+}
+
+QToolButton#navigationItem:checked {
+    background: rgba(@ACCENT_RGB@, 0.14);
+    color: palette(highlight);
+    font-weight: 600;
+}
+
+QLineEdit,
+QComboBox,
+QSpinBox,
+QDoubleSpinBox,
+QTextEdit,
+QPlainTextEdit {
+    background: palette(base);
+    color: palette(text);
+    border: 1px solid rgba(@SHADOW_RGB@, 0.16);
+    border-radius: 10px;
+    padding: 6px 10px;
+}
+
+QComboBox:focus,
+QLineEdit:focus,
+QSpinBox:focus,
+QDoubleSpinBox:focus {
+    border: 1px solid palette(highlight);
+}
+
+QTabWidget::pane {
+    border: none;
+    background: transparent;
+}
+
+QTabBar::tab {
+    background: transparent;
+    color: palette(window-text);
+    border: none;
+    border-radius: 8px;
+    padding: 6px 12px;
+}
+
+QTabBar::tab:selected {
+    background: rgba(@ACCENT_RGB@, 0.15);
+    color: palette(highlight);
+    font-weight: 600;
+}
+
+QToolBox {
+    background: transparent;
+    border: none;
+}
+
+QToolBox::tab {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid rgba(@SHADOW_RGB@, 0.08);
+    padding: 8px 12px;
+    font-weight: 600;
+}
+
+QTableView,
+QTreeView,
+QListView {
+    background: palette(base);
+    border: 1px solid rgba(@SHADOW_RGB@, 0.08);
+    border-radius: 10px;
+}
+
+QAbstractItemView::item:selected {
+    background: palette(highlight);
+    color: palette(highlighted-text);
+}
+
+QScrollBar:vertical {
+    width: 10px;
+    background: transparent;
+}
+
+QScrollBar::handle:vertical {
+    background: rgba(@SHADOW_RGB@, 0.30);
+    border-radius: 5px;
+}
+
+QMessageBox QLabel {
+    min-width: 0px;
+    max-width: 360px;
+}
+
+/* A collapsible frame's arrow (TitledCard, collapsible=True): an arrow only,
+   no button around it, open or closed. */
+QToolButton#cardDisclosure,
+QToolButton#cardDisclosure:checked,
+QToolButton#cardDisclosure:hover,
+QToolButton#cardDisclosure:pressed {
+    border: none;
+    background: transparent;
+    padding: 0px;
+}
+
+/* What is wrong with an entry, said under it (FunctionEditor's parameters): red, as a risky setting is. */
+QLabel[problem="true"] {
+  color: #FF3B30;
+}
+
+/* -------------------------------
+   Chart navigation: Matplotlib's bar is hidden (ChartNavigation in
+   chart_panel/panel.py) and its actions shown as one rounded group of
+   the platform's icons - reset, back, forward | pan, zoom - with the
+   active tool in the accent, and the cursor's coordinates beside it.
+-------------------------------- */
+
+QFrame#chartNavPill {
+  background: palette(base);
+  border: 1px solid rgba(@SHADOW_RGB@, 0.10);
+  border-radius: 17px;
+}
+
+QFrame#chartNavSeparator {
+  background: rgba(@SHADOW_RGB@, 0.12);
+  border: none;
+}
+
+QFrame#chartNavPill QToolButton#chartToolButton {
+  background: transparent;
+  border: none;
+  border-radius: 14px;
+  padding: 0;
+  min-width: 28px;
+  max-width: 28px;
+  min-height: 28px;
+  max-height: 28px;
+}
+
+QFrame#chartNavPill QToolButton#chartToolButton:hover {
+  background: rgba(@SHADOW_RGB@, 0.06);
+}
+
+QFrame#chartNavPill QToolButton#chartToolButton:checked {
+  background: rgba(@ACCENT_RGB@, 0.18);
+}
+
+QFrame#chartNavPill QToolButton#chartToolButton:disabled {
+  background: transparent;
+}
+
+/* The Draw and Save buttons: an icon with its menu beside it. Wider than the
+   other round buttons, with room on the right for a thin chevron - not Qt's
+   small default arrow, which the 28px width squeezed into the icon. */
+QFrame#chartNavPill QToolButton#chartToolButton[splitMenu="true"] {
+  min-width: 30px;   /* + the padding: 46px, as setFixedSize says */
+  max-width: 30px;
+  padding-left: 2px;
+  padding-right: 14px;
+}
+
+QFrame#chartNavPill QToolButton#chartToolButton[splitMenu="true"]::menu-button {
+  border: none;
+  background: transparent;
+  width: 14px;
+  subcontrol-origin: border;
+  subcontrol-position: center right;
+}
+
+QFrame#chartNavPill QToolButton#chartToolButton[splitMenu="true"]::menu-arrow {
+  image: url(@ICON:chevron_down@);
+  width: 10px;
+  height: 7px;
+}
+
+QLabel#chartCoordLabel {
+  color: rgba(@NEUTRAL_RGB@, 1.0);
+  padding: 0 4px;
+}

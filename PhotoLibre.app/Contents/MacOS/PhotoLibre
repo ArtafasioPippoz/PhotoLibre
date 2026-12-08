@@ -1,0 +1,55 @@
+#!/bin/bash
+# Launcher di PhotoLibre (tools/make_launcher.py).
+HERE="$(cd "$(dirname "$0")/../../.." && pwd)"
+
+warn() {  # warn "messaggio"
+  osascript -e "display dialog \"$1\" buttons {\"OK\"} with title \"PhotoLibre\" with icon caution" >/dev/null 2>&1
+}
+
+if [ ! -f "$HERE/main.py" ]; then
+  warn "PhotoLibre.app must stay in the PhotoLibre folder.\n\nTo keep it handy, drag it to the Dock without moving it."
+  exit 1
+fi
+cd "$HERE" || exit 1
+RUNTIME="$HERE/.python"
+DATA="$HOME/PhotoLibre"  # chi viene dal nome di prima tiene la sua cartella
+[ ! -d "$DATA" ] && [ -d "$HOME/PhotoSorter" ] && DATA="$HOME/PhotoSorter"
+LOG="$DATA/avvio.log"
+mkdir -p "$DATA"
+
+start_app() {  # i messaggi del programma finiscono in $LOG
+  native="$HERE/PhotoLibre.app/Contents/MacOS/PhotoLibreNative"
+  [ -x "$native" ] && exec "$native" "$@" >"$LOG" 2>&1
+  if [ -f "$RUNTIME/PHOTOLIBRE_READY" ]; then
+    exec "$RUNTIME/bin/python3" "$HERE/main.py" "$@" >"$LOG" 2>&1
+  fi
+  exec "$HERE/.venv/bin/python3" "$HERE/main.py" "$@" >"$LOG" 2>&1
+}
+
+[ -f "$RUNTIME/PHOTOLIBRE_READY" ] && start_app "$@"
+[ -x "$HERE/.venv/bin/python3" ] && start_app "$@"
+
+if [ "$(uname -m)" != "arm64" ]; then
+  warn "This Mac has an Intel processor: the torch library is no longer built for these Macs, so PhotoLibre cannot be installed."
+  exit 1
+fi
+answer=$(osascript -e 'button returned of (display dialog "First start: PhotoLibre downloads Python and its libraries into its own folder (about 2.5 GB on disk). AI models are downloaded on first use.\n\nAn internet connection is needed and it takes a few minutes. The program opens by itself at the end." buttons {"Cancel", "Install"} default button 2 with title "PhotoLibre")' 2>/dev/null)
+[ "$answer" = "Install" ] || exit 0
+osascript -e 'display notification "Installing..." with title "PhotoLibre"' >/dev/null 2>&1
+
+get_python() {
+  [ -x "$RUNTIME/bin/python3" ] && return 0
+  archive="$HERE/.python-download.tar.gz"
+  echo "Downloading https://github.com/astral-sh/python-build-standalone/releases/download/20261013/cpython-3.15.0+20261013-aarch64-apple-darwin-install_only.tar.gz"
+  curl -fL --retry 3 -o "$archive" "https://github.com/astral-sh/python-build-standalone/releases/download/20261013/cpython-3.15.0+20261013-aarch64-apple-darwin-install_only.tar.gz" || return 1
+  echo "f5d1d82e2f5660d4decae5d2b7470631850bcd7bd39595d9c3cca3c5ee54eae7  $archive" | shasum -a 256 -c - || { rm -f "$archive"; echo "The downloaded file is damaged."; return 1; }
+  mkdir -p "$RUNTIME" || return 1
+  tar -xzf "$archive" -C "$RUNTIME" --strip-components 1 || return 1
+  rm -f "$archive"
+}
+
+if ! { get_python && "$RUNTIME/bin/python3" "$HERE/install.py" --runtime; } >"$LOG" 2>&1; then
+  warn "The installation failed. Details are in:\n$LOG\n\nCheck the connection and open PhotoLibre again."
+  exit 1
+fi
+start_app "$@"

@@ -1,0 +1,96 @@
+/* Aggiunte di PhotoLibre al foglio di stile di ChartLibre. */
+
+/* Navigatore delle Preferenze: colonna grigia chiara, voce scelta nel colore d'accento. */
+QListWidget#settingsSidebar {
+  background: rgba(@NEUTRAL_RGB@, 0.08);
+  border-radius: 10px;
+  padding: 6px;
+}
+QListWidget#settingsSidebar::item {
+  padding: 4px 6px;
+  border-radius: 7px;
+}
+QListWidget#settingsSidebar::item:selected {
+  background: rgb(@ACCENT_RGB@);
+  color: white;
+}
+
+/* Barra e pagine stanno a sinistra: un filo le separa dalla tabella. */
+QFrame#navigationPanels {
+  border-right: 1px solid rgba(@SHADOW_RGB@, 0.08);
+}
+
+/* Il colore di evidenziazione di macOS è un azzurro chiaro: per il testo serve l'accento. */
+QToolButton#navigationItem:checked,
+QToolButton#navigationItem:checked:hover {
+  color: rgb(@ACCENT_RGB@);
+}
+
+/* Le colonne della barra non hanno un fondo proprio, con qualunque stile. */
+QScrollArea#navSections,
+QScrollArea#navSections > QWidget#qt_scrollarea_viewport,
+QWidget#navSectionsBody {
+  background: transparent;
+  border: none;
+}
+
+/* Campi data dei filtri: come gli altri campi, con la freccia del calendario dentro. */
+QDateEdit {
+  background: palette(base);
+  border: 1px solid rgba(@SHADOW_RGB@, 0.12);
+  border-radius: 6px;
+  padding: 3px 24px 3px 8px;
+}
+QDateEdit::drop-down {
+  subcontrol-origin: border;
+  subcontrol-position: center right;
+  width: 22px;
+  border: none;
+  background: transparent;
+}
+QDateEdit::down-arrow {
+  image: url(@ICON:chevron_down@);
+  width: 10px;
+  height: 10px;
+}
+
+/* Voto della foto: Bella, Rivedi, Scarta. */
+QToolButton#rating {
+  background: rgba(@SHADOW_RGB@, 0.05);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 2px;
+}
+QToolButton#rating:hover {
+  background: rgba(@SHADOW_RGB@, 0.10);
+}
+QToolButton#rating:checked {
+  background: rgba(@ACCENT_RGB@, 0.18);
+  border: 1px solid rgb(@ACCENT_RGB@);
+  font-weight: 600;
+}
+
+/* Comandi che tolgono o cancellano qualcosa: testo rosso. */
+QPushButton[danger="true"],
+QPushButton[danger="true"]:hover,
+QPushButton[danger="true"]:pressed {
+  color: @DANGER@;
+}
+QPushButton[danger="true"]:disabled {
+  color: palette(mid);
+}
+
+/* Persone: la barra "Sposta a", pulsanti staccati con il tasto rapido. */
+QToolButton#quickPerson {
+  background: rgba(@SHADOW_RGB@, 0.05);
+  border: 1px solid rgba(@SHADOW_RGB@, 0.15);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+QToolButton#quickPerson:hover {
+  background: rgba(@ACCENT_RGB@, 0.12);
+  border: 1px solid rgb(@ACCENT_RGB@);
+}
+QToolButton#quickPerson:disabled {
+  color: palette(mid);
+}

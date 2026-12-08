@@ -1,0 +1,1311 @@
+"""Logica di PhotoLibre: lettura EXIF/GPS, piano di rinomina, copia e catalogo SQLite."""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+import re
+import sqlite3
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, NamedTuple
+
+import reverse_geocoder as rg
+from PIL import Image
+import pillow_heif
+
+from photolibre import adjust, convert
+from photolibre.i18n import _
+
+pillow_heif.register_heif_opener()
+
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".tif", ".tiff", ".webp"}
+EXIF_IFD = 0x8769
+GPS_IFD = 0x8825
+DATE_TAGS = (36867, 36868, 306)  # DateTimeOriginal, DateTimeDigitized, DateTime
+MAKE_TAG, MODEL_TAG = 271, 272
+
+# Voto dato dall'utente a una foto (colonna rating; NULL = senza voto).
+RATE_GOOD = "bella"
+RATE_REVIEW = "rivedi"
+RATE_DISCARD = "scarta"
+RATINGS = (RATE_GOOD, RATE_REVIEW, RATE_DISCARD)
+
+# Motivi di esclusione dalla copia.
+EXCLUDE_DUPLICATE = "doppione"
+EXCLUDE_QUALITY = "qualità"
+EXCLUDE_MANUAL = "a mano"
+
+LAYOUTS = {
+    "anno": _("Year  (2024/)"),
+    "anno_mese": _("Year / Month  (2024/2024-07/)"),
+}
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS photos (
+    id            INTEGER PRIMARY KEY,
+    src_path      TEXT UNIQUE NOT NULL,
+    src_dir       TEXT NOT NULL,
+    file_name     TEXT NOT NULL,
+    size_bytes    INTEGER,
+    width         INTEGER,
+    height        INTEGER,
+    date_taken    TEXT,
+    date_source   TEXT,
+    year          INTEGER,
+    month         INTEGER,
+    latitude      REAL,
+    longitude     REAL,
+    city          TEXT,
+    country_code  TEXT,
+    camera_make   TEXT,
+    camera_model  TEXT,
+    exif_json     TEXT,
+    dest_folder   TEXT,
+    new_name      TEXT,
+    dest_path     TEXT,
+    status        TEXT,
+    processed_at  TEXT
+);
+-- Dati pesanti dell'analisi visiva, separati per non rallentare la tabella principale.
+CREATE TABLE IF NOT EXISTS visual (
+    photo_id   INTEGER PRIMARY KEY,
+    size_bytes INTEGER,  -- dimensione e rotazione al momento dell'analisi:
+    rotation   INTEGER,  -- se cambiano, la foto va rianalizzata
+    phash      TEXT,
+    dhash      TEXT,
+    embedding  BLOB,     -- CLIP ViT-L/14, float16
+    sha256     TEXT,
+    sha_size   INTEGER
+);
+-- Volti (dati biometrici): riquadro sulla foto dritta e vettore per il confronto.
+CREATE TABLE IF NOT EXISTS faces (
+    id        INTEGER PRIMARY KEY,
+    photo_id  INTEGER NOT NULL,
+    x REAL, y REAL, w REAL, h REAL,     -- frazioni della foto
+    score     REAL,
+    side      REAL,                     -- lato minore in pixel
+    vector    BLOB,                     -- 128 float32
+    person_id INTEGER,
+    confirmed INTEGER NOT NULL DEFAULT 0,  -- assegnato dall'utente
+    ignored   INTEGER NOT NULL DEFAULT 0,  -- non è un volto, o non interessa
+    rejected  TEXT,                     -- persone che "non è", es. "3,7"
+    thumb     BLOB                      -- ritaglio JPEG del volto
+);
+CREATE INDEX IF NOT EXISTS faces_photo ON faces (photo_id);
+CREATE INDEX IF NOT EXISTS faces_person ON faces (person_id);
+CREATE TABLE IF NOT EXISTS people (
+    id        INTEGER PRIMARY KEY,
+    name      TEXT,                      -- NULL = gruppo ancora senza nome
+    discarded INTEGER NOT NULL DEFAULT 0 -- sconosciuta o che non interessa: nascosta
+);
+-- Foto tolte dal repository: quanto serve per rimetterle (vedi repository.py).
+CREATE TABLE IF NOT EXISTS removed (
+    id          INTEGER PRIMARY KEY,
+    batch       TEXT NOT NULL,       -- le foto tolte insieme
+    removed_at  TEXT NOT NULL,
+    reason      TEXT,
+    rel_path    TEXT NOT NULL,       -- dove stava, dentro il repository
+    trash_path  TEXT,                -- NULL = file cancellato, si ricopia dall'origine
+    origin_dir  TEXT,                -- cartella di provenienza
+    origin_file TEXT,
+    sha256      TEXT,
+    data        TEXT NOT NULL        -- JSON: foto, dati visivi e volti
+);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+"""
+
+
+@dataclass
+class Photo:
+    src_path: Path
+    file_name: str
+    size_bytes: int
+    width: int | None = None
+    height: int | None = None
+    date_taken: dt.datetime | None = None
+    date_source: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    city: str | None = None
+    country_code: str | None = None
+    camera_make: str | None = None
+    camera_model: str | None = None
+    exif: dict[str, str] = field(default_factory=dict)
+
+
+# ----------------------------------------------------------------------
+# EXIF / GPS
+# ----------------------------------------------------------------------
+
+def _jsonable(value) -> str:
+    if isinstance(value, bytes):
+        return _("<{0} bytes>").format(len(value))
+    text = str(value)
+    return text if len(text) <= 300 else text[:300] + "..."
+
+
+def _dms_to_degrees(dms, ref: str) -> float:
+    d, m, s = (float(x) for x in dms)
+    degrees = d + m / 60 + s / 3600
+    return -degrees if ref in ("S", "W") else degrees
+
+
+def _parse_exif_date(text: str) -> dt.datetime | None:
+    try:
+        return dt.datetime.strptime(text.strip().rstrip("\x00"), "%Y:%m:%d %H:%M:%S")
+    except ValueError:
+        return None
+
+
+def read_photo(path: Path) -> Photo:
+    """Legge metadati e data. Se mancano i tag EXIF usa la data di modifica del file."""
+    stat = path.stat()
+    photo = Photo(src_path=path, file_name=path.name, size_bytes=stat.st_size)
+    with Image.open(path) as im:
+        photo.width, photo.height = im.size
+        exif = im.getexif()
+        merged = {**dict(exif), **exif.get_ifd(EXIF_IFD)}
+        gps = exif.get_ifd(GPS_IFD)
+
+    photo.exif = {str(ExifTagsName(k)): _jsonable(v) for k, v in merged.items()}
+    photo.camera_make = _jsonable(merged[MAKE_TAG]).strip() if MAKE_TAG in merged else None
+    photo.camera_model = _jsonable(merged[MODEL_TAG]).strip() if MODEL_TAG in merged else None
+
+    for tag in DATE_TAGS:
+        if tag in merged:
+            parsed = _parse_exif_date(str(merged[tag]))
+            if parsed:
+                photo.date_taken = parsed
+                photo.date_source = "EXIF"
+                break
+    if photo.date_taken is None:
+        # Niente EXIF: data di creazione del file (macOS/BSD), altrimenti di modifica.
+        created = getattr(stat, "st_birthtime", None)
+        if created:
+            photo.date_taken = dt.datetime.fromtimestamp(created)
+            photo.date_source = "creazione file"
+        else:
+            photo.date_taken = dt.datetime.fromtimestamp(stat.st_mtime)
+            photo.date_source = "modifica file"
+
+    if 2 in gps and 4 in gps:
+        try:
+            photo.latitude = _dms_to_degrees(gps[2], str(gps.get(1, "N")))
+            photo.longitude = _dms_to_degrees(gps[4], str(gps.get(3, "E")))
+        except (TypeError, ValueError, ZeroDivisionError):
+            photo.latitude = photo.longitude = None
+    return photo
+
+
+def ExifTagsName(tag: int) -> str:
+    from PIL import ExifTags
+    return ExifTags.TAGS.get(tag, f"tag_{tag}")
+
+
+def geocode(photos: list[Photo]) -> None:
+    """Riempie city e country_code per le foto con GPS, offline (reverse_geocoder)."""
+    located = [p for p in photos if p.latitude is not None and p.longitude is not None]
+    if not located:
+        return
+    results = rg.search([(p.latitude, p.longitude) for p in located], mode=1)
+    for photo, res in zip(located, results):
+        photo.city = res.get("name") or None
+        photo.country_code = res.get("cc") or None
+
+
+# ----------------------------------------------------------------------
+# Piano di destinazione
+# ----------------------------------------------------------------------
+
+def _safe(text: str) -> str:
+    return re.sub(r"[^\w\-]+", "_", text, flags=re.UNICODE).strip("_")
+
+
+UNDATED_FOLDER = _("Old_photos")
+
+TOKENS = {
+    _("date"): _("Date (2024-07-15)"),
+    _("time"): _("Time (183005)"),
+    _("year"): _("Year (2024)"),
+    _("month"): _("Month (07)"),
+    _("day"): _("Day (15)"),
+    _("place"): _("Place (Rome)"),
+    "n": _("Counter (001)"),
+    _("name"): _("Original name"),
+}
+DEFAULT_TEMPLATE = "{" + _("date") + "}-{" + _("place") + "}-{n}"
+# I campi valgono in inglese e in italiano: un modello salvato funziona in ogni lingua.
+TOKEN_NAMES = (("date", "data"), ("time", "ora"), ("year", "anno"), ("month", "mese"),
+               ("day", "giorno"), ("place", "luogo"), ("name", "nome"))
+
+
+def render_name(template: str, date: dt.datetime, city: str | None, counter: int,
+                total: int, stem: str) -> str:
+    """Sostituisce i token. Se manca il luogo, rimuove il separatore vuoto."""
+    width = max(3, len(str(total)))
+    values = {
+        "data": date.strftime("%Y-%m-%d"),
+        "ora": date.strftime("%H%M%S"),
+        "anno": f"{date.year}",
+        "mese": f"{date.month:02d}",
+        "giorno": f"{date.day:02d}",
+        "luogo": _safe(city) if city else "",
+        "n": f"{counter:0{width}d}",
+        "nome": _safe(stem),
+    }
+    values.update({english: values[italian] for english, italian in TOKEN_NAMES})
+    text = template
+    for key, value in values.items():
+        text = text.replace("{" + key + "}", value)
+    # Token vuoti (es. luogo assente): elimina i separatori doppi o finali.
+    text = re.sub(r"[-_]{2,}", "-", text)
+    return text.strip("-_ ") or _("photo")
+
+
+def event_folder(folder: str, old: str, new: str) -> str:
+    """La cartella di una foto che passa dall'evento `old` a `new` (vuoto: nessuno).
+    Il nome si aggiunge all'ultima cartella: 2025/2025-05-concerto."""
+    suffix = f"-{_safe(old)}"
+    if _safe(old) and folder.endswith(suffix):
+        folder = folder[:-len(suffix)]
+    return f"{folder}-{_safe(new)}" if _safe(new) else folder
+
+
+def plan_destination(date: dt.datetime, ext: str, city: str | None, layout: str,
+                     template: str, counter: int, total: int, stem: str,
+                     undated: bool, undated_mode: str) -> tuple[str, str]:
+    """Ritorna (cartella relativa, nuovo nome file)."""
+    if undated and undated_mode == "vecchie":
+        folder = UNDATED_FOLDER
+    elif layout == "anno_mese":
+        folder = f"{date.year}/{date.year}-{date.month:02d}"
+    else:
+        folder = f"{date.year}"
+    name = render_name(template, date, city, counter, total, stem)
+    return folder, name + ext.lower()
+
+
+def unique_path(path: Path) -> Path:
+    """Evita di sovrascrivere: aggiunge _2, _3... se il nome esiste già."""
+    if not path.exists():
+        return path
+    n = 2
+    while True:
+        candidate = path.with_name(f"{path.stem}_{n}{path.suffix}")
+        if not candidate.exists():
+            return candidate
+        n += 1
+
+
+# Le sole cartelle di una libreria Foto che contengono le foto vere ("Masters" nelle
+# librerie vecchie). Il resto sono miniature, anteprime e file di servizio.
+LIBRARY_ORIGINALS = ("originals", "Masters")
+
+
+def is_library_derivative(path: str | Path) -> bool:
+    """True per un file dentro una .photoslibrary che non è un originale."""
+    # Anche con le barre di Windows (una libreria copiata su un disco esterno).
+    _unused, inside, rest = str(path).replace("\\", "/").partition(".photoslibrary/")
+    return bool(inside) and rest.split("/", 1)[0] not in LIBRARY_ORIGINALS
+
+
+# ----------------------------------------------------------------------
+# Catalogo SQLite
+# ----------------------------------------------------------------------
+
+class Catalog:
+    def __init__(self, db_path: Path):
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        # Un lavoro in secondo piano scrive con un altro collegamento: se il catalogo è
+        # occupato si aspetta invece di fallire subito.
+        self.conn = sqlite3.connect(self.db_path, timeout=30)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(SCHEMA)
+        # Colonne aggiunte dopo: le aggiunge anche a catalogo già esistente.
+        for column, kind in (("scene", "TEXT"), ("scene_group", "TEXT"), ("persons", "INTEGER"),
+                             ("scene_top", "TEXT"),
+                             # gradi orari: proposti dal rilevatore e confermati dall'utente
+                             ("rot_suggested", "INTEGER"), ("rot_confidence", "REAL"),
+                             ("rotation", "INTEGER"),
+                             # qualità tecnica 0-100 (difetti in quality_note) e misure
+                             ("quality", "INTEGER"), ("quality_note", "TEXT"),
+                             ("sharpness", "REAL"), ("brightness", "REAL"), ("contrast", "REAL"),
+                             # doppioni: numero del gruppo, tipo, 1 = la migliore del gruppo
+                             ("dup_group", "INTEGER"), ("dup_kind", "TEXT"),
+                             ("dup_keep", "INTEGER"),
+                             # perché non va copiata (EXCLUDE_*); NULL = si copia
+                             ("excluded", "TEXT"),
+                             # regolazioni (JSON di adjust), applicate alle copie
+                             ("edits", "TEXT"),
+                             # voto dell'utente (RATINGS)
+                             ("rating", "TEXT"),
+                             # volti trovati; faces_state = "dimensione:rotazione" analizzate
+                             ("face_count", "INTEGER"), ("faces_state", "TEXT"),
+                             # importazione: da dove viene il file e il suo contenuto
+                             ("origin_dir", "TEXT"), ("origin_file", "TEXT"),
+                             ("sha256", "TEXT"),
+                             # evento scelto dall'utente, foto per foto
+                             ("event", "TEXT")):
+            try:
+                self.conn.execute(f"ALTER TABLE photos ADD COLUMN {column} {kind}")
+            except sqlite3.OperationalError:
+                pass  # già presente
+        try:
+            self.conn.execute(
+                "ALTER TABLE people ADD COLUMN discarded INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass
+        self.conn.commit()
+
+    def close(self) -> None:
+        self.conn.close()
+
+    def save_photo(self, photo: Photo, src_dir: Path) -> None:
+        d = photo.date_taken
+        self.conn.execute(
+            """INSERT INTO photos (src_path, src_dir, file_name, size_bytes, width, height,
+                   date_taken, date_source, year, month, latitude, longitude, city,
+                   country_code, camera_make, camera_model, exif_json, status)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT(src_path) DO UPDATE SET
+                   size_bytes=excluded.size_bytes, width=excluded.width, height=excluded.height,
+                   date_taken=excluded.date_taken, date_source=excluded.date_source,
+                   year=excluded.year, month=excluded.month, latitude=excluded.latitude,
+                   longitude=excluded.longitude, city=excluded.city,
+                   country_code=excluded.country_code, camera_make=excluded.camera_make,
+                   camera_model=excluded.camera_model, exif_json=excluded.exif_json,
+                   status=CASE WHEN photos.status='copiata' THEN photos.status ELSE 'analizzata' END""",
+            (str(photo.src_path), str(src_dir), photo.file_name, photo.size_bytes,
+             photo.width, photo.height, d.isoformat(sep=" "), photo.date_source,
+             d.year, d.month, photo.latitude, photo.longitude, photo.city,
+             photo.country_code, photo.camera_make, photo.camera_model,
+             json.dumps(photo.exif, ensure_ascii=False), "analizzata"),
+        )
+
+    def rows(self, src_dir: Path) -> list[sqlite3.Row]:
+        """Le foto sotto la cartella, anche se analizzate partendo da una cartella superiore."""
+        prefix = str(src_dir).rstrip(os.sep) + os.sep  # "/" oppure "\\" su Windows
+        upper = prefix[:-1] + chr(ord(os.sep) + 1)  # primo testo dopo tutti i "prefix..."
+        found = self.conn.execute(
+            "SELECT * FROM photos WHERE src_path >= ? AND src_path < ? "
+            "ORDER BY date_taken, file_name",
+            (prefix, upper),
+        ).fetchall()
+        # Miniature catalogate in passato: restano nel database ma non si usano.
+        return [r for r in found if not is_library_derivative(r["src_path"])]
+
+    def clear_tags(self, row_ids: list[int]) -> None:
+        """Cancella Scena, Ambiente e Persone; il resto del catalogo non cambia."""
+        self.conn.executemany(
+            "UPDATE photos SET scene=NULL, scene_group=NULL, persons=NULL, scene_top=NULL "
+            "WHERE id=?",
+            [(row_id,) for row_id in row_ids],
+        )
+        self.conn.commit()
+
+    def set_plan(self, row_id: int, folder: str, new_name: str) -> None:
+        self.conn.execute(
+            "UPDATE photos SET dest_folder=?, new_name=?, status='pianificata' "
+            "WHERE id=? AND status IN ('analizzata','pianificata')",
+            (folder, new_name, row_id),
+        )
+
+    def set_copied(self, row_id: int, dest_path: Path) -> None:
+        self.conn.execute(
+            "UPDATE photos SET dest_path=?, status='copiata', processed_at=? WHERE id=?",
+            (str(dest_path), dt.datetime.now().isoformat(timespec="seconds"), row_id),
+        )
+
+    def set_tags(self, row_id: int, t: dict) -> None:
+        self.conn.execute(
+            "UPDATE photos SET scene=?, scene_group=?, persons=?, scene_top=? WHERE id=?",
+            (t["scene"], t["scene_group"], t["persons"], t["scene_top"], row_id),
+        )
+
+    def set_suggestion(self, row_id: int, degrees: int, confidence: float) -> None:
+        self.conn.execute("UPDATE photos SET rot_suggested=?, rot_confidence=? WHERE id=?",
+                          (degrees, confidence, row_id))
+
+    def set_rotation(self, row_id: int, degrees: int | None) -> None:
+        """Rotazione decisa dall'utente (0 = lasciala così, None = nessuna decisione)."""
+        old = self.row(row_id)
+        if old is not None and old["edits"]:  # il ritaglio segue la foto che ruota
+            edits = adjust.rotate_crop(adjust.loads(old["edits"]),
+                                       (degrees or 0) - (old["rotation"] or 0))
+            self.set_edits(row_id, edits)
+        self.conn.execute("UPDATE photos SET rotation=? WHERE id=?", (degrees, row_id))
+
+    def set_rating(self, row_ids: list[int], rating: str | None) -> None:
+        if rating is not None and rating not in RATINGS:
+            raise ValueError(_("unknown rating: {0}").format(rating))
+        self.conn.executemany("UPDATE photos SET rating=? WHERE id=?",
+                              [(rating, row_id) for row_id in row_ids])
+        self.conn.commit()
+
+    def clear_plan(self, row_ids: list[int]) -> None:
+        """Toglie nome e cartella di copia alle foto che non si copieranno."""
+        self.conn.executemany(
+            "UPDATE photos SET dest_folder=NULL, new_name=NULL, status='analizzata' "
+            "WHERE id=? AND status='pianificata'", [(row_id,) for row_id in row_ids])
+        self.conn.commit()
+
+    def row(self, row_id: int) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM photos WHERE id=?", (row_id,)).fetchone()
+
+    def set_edits(self, row_id: int, edits: dict | None) -> None:
+        """Salva le regolazioni di una foto (nessuna: la voce si svuota)."""
+        self.conn.execute("UPDATE photos SET edits=? WHERE id=?",
+                          (adjust.dumps(edits), row_id))
+
+    def set_error(self, row_id: int, message: str) -> None:
+        self.conn.execute("UPDATE photos SET status=? WHERE id=?", (f"errore: {message}"[:200], row_id))
+
+    def visual(self) -> dict[int, sqlite3.Row]:
+        """Dati visivi per id (senza embedding: si leggono con embeddings())."""
+        return {r["photo_id"]: r for r in self.conn.execute(
+            "SELECT photo_id, size_bytes, rotation, phash, dhash, sha256, sha_size, "
+            "embedding IS NOT NULL AS analyzed FROM visual")}
+
+    def embeddings(self, row_ids: list[int]) -> dict[int, bytes]:
+        found: dict[int, bytes] = {}
+        for start in range(0, len(row_ids), 500):
+            chunk = row_ids[start:start + 500]
+            marks = ",".join("?" * len(chunk))
+            found.update(self.conn.execute(
+                f"SELECT photo_id, embedding FROM visual "
+                f"WHERE embedding IS NOT NULL AND photo_id IN ({marks})", chunk))
+        return found
+
+    def set_visual(self, row, quality: dict, phash: str, dhash: str, embedding: bytes) -> None:
+        self.conn.execute(
+            """INSERT INTO visual (photo_id, size_bytes, rotation, phash, dhash, embedding)
+               VALUES (?,?,?,?,?,?)
+               ON CONFLICT(photo_id) DO UPDATE SET size_bytes=excluded.size_bytes,
+                   rotation=excluded.rotation, phash=excluded.phash, dhash=excluded.dhash,
+                   embedding=excluded.embedding""",
+            (row["id"], row["size_bytes"], row["rotation"] or 0, phash, dhash, embedding))
+        self.conn.execute(
+            "UPDATE photos SET quality=?, quality_note=?, sharpness=?, brightness=?, contrast=? "
+            "WHERE id=?",
+            (quality["quality"], quality["quality_note"], quality["sharpness"],
+             quality["brightness"], quality["contrast"], row["id"]))
+
+    def set_sha(self, row, digest: str) -> None:
+        self.conn.execute(
+            """INSERT INTO visual (photo_id, sha256, sha_size) VALUES (?,?,?)
+               ON CONFLICT(photo_id) DO UPDATE SET sha256=excluded.sha256,
+                   sha_size=excluded.sha_size""",
+            (row["id"], digest, row["size_bytes"]))
+
+    def set_excluded(self, row_ids: list[int], reason: str | None) -> None:
+        """Esclude le foto dalla copia (reason) oppure le include di nuovo (None)."""
+        self.conn.executemany("UPDATE photos SET excluded=? WHERE id=?",
+                              [(reason, row_id) for row_id in row_ids])
+        if reason:  # via il piano di copia, che non vale più
+            self.conn.executemany(
+                "UPDATE photos SET dest_folder=NULL, new_name=NULL, status='analizzata' "
+                "WHERE id=? AND status='pianificata'", [(row_id,) for row_id in row_ids])
+        self.conn.commit()
+
+    def set_duplicates(self, row_ids: list[int],
+                       found: list[tuple[int, int, str, bool]]) -> int:
+        """Sostituisce i gruppi di doppioni delle foto indicate. Ritorna quante foto
+        escluse come doppioni tornano incluse perché ora non lo sono più."""
+        with self.conn:
+            return self._replace_duplicates(row_ids, found)
+
+    def _replace_duplicates(self, row_ids: list[int],
+                            found: list[tuple[int, int, str, bool]]) -> int:
+        self.conn.executemany(
+            "UPDATE photos SET dup_group=NULL, dup_kind=NULL, dup_keep=NULL WHERE id=?",
+            [(row_id,) for row_id in row_ids])
+        # Numeri dopo quelli di altre sorgenti, così guardandole insieme non si mescolano.
+        offset = self.conn.execute("SELECT COALESCE(MAX(dup_group), 0) FROM photos").fetchone()[0]
+        self.conn.executemany(
+            "UPDATE photos SET dup_group=?, dup_kind=?, dup_keep=? WHERE id=?",
+            [(offset + group, kind, int(keep), row_id) for row_id, group, kind, keep in found])
+        # Un'esclusione per doppione vale finché la foto resta la copia di un'altra:
+        # altrimenti si perderebbe una foto che non ha più un sostituto.
+        restored = self.conn.executemany(
+            "UPDATE photos SET excluded=NULL WHERE id=? AND excluded=? "
+            "AND (dup_group IS NULL OR dup_keep=1)",
+            [(row_id, EXCLUDE_DUPLICATE) for row_id in row_ids]).rowcount
+        return max(restored, 0)
+
+    def set_keeper(self, group: int, row_id: int) -> None:
+        """Cambia la foto da tenere di un gruppo di doppioni.
+
+        Il tipo di ogni altra copia si riferisce alla nuova: identica se ha gli stessi
+        byte, simile se una delle due lo era, altrimenti stessa immagine.
+        """
+        members = self.conn.execute(
+            "SELECT id, dup_kind, dup_keep, sha256 FROM photos WHERE dup_group=?",
+            (group,)).fetchall()
+        new = next((m for m in members if m["id"] == row_id), None)
+        if new is None or new["dup_keep"]:
+            return
+        updates = []
+        for m in members:
+            if m["id"] == row_id:
+                updates.append(("da tenere", 1, m["id"]))
+                continue
+            kind = m["dup_kind"] if not m["dup_keep"] else new["dup_kind"]
+            if new["sha256"] and m["sha256"] == new["sha256"]:
+                kind = "identica"
+            elif "simile" in (kind, new["dup_kind"]):
+                kind = "simile"
+            else:
+                kind = "stessa immagine"
+            updates.append((kind, 0, m["id"]))
+        with self.conn:
+            self.conn.executemany("UPDATE photos SET dup_kind=?, dup_keep=? WHERE id=?", updates)
+
+    # ---------- volti e persone ----------
+    def set_faces(self, row, found: list) -> None:
+        """Sostituisce i volti di una foto. Un volto ritrovato nello stesso punto
+        conserva persona e correzioni."""
+        old = self.conn.execute("SELECT * FROM faces WHERE photo_id=?", (row["id"],)).fetchall()
+        same_rotation = (row["faces_state"] or "").endswith(f":{row['rotation'] or 0}")
+        self.conn.execute("DELETE FROM faces WHERE photo_id=?", (row["id"],))
+        for face in found:
+            x, y, w, h = face.box
+            keep = None
+            if same_rotation:
+                keep = next((o for o in old
+                             if abs(o["x"] + o["w"] / 2 - x - w / 2) < w / 4
+                             and abs(o["y"] + o["h"] / 2 - y - h / 2) < h / 4), None)
+            self.conn.execute(
+                """INSERT INTO faces (photo_id, x, y, w, h, score, side, vector, thumb,
+                       person_id, confirmed, ignored, rejected)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (row["id"], x, y, w, h, face.score, face.size, face.vector.tobytes(),
+                 face.thumb,
+                 keep["person_id"] if keep else None, keep["confirmed"] if keep else 0,
+                 keep["ignored"] if keep else 0, keep["rejected"] if keep else None))
+        self.conn.execute("UPDATE photos SET face_count=?, faces_state=? WHERE id=?",
+                          (len(found), f"{row['size_bytes']}:{row['rotation'] or 0}", row["id"]))
+
+    def faces_of(self, photo_id: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT f.*, p.name FROM faces f LEFT JOIN people p ON p.id = f.person_id "
+            "WHERE f.photo_id=? AND f.ignored=0 AND COALESCE(p.discarded, 0)=0 "
+            "ORDER BY f.x", (photo_id,)).fetchall()
+
+    def person_faces(self, person_id: int) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT f.*, p.src_path, p.rotation, p.date_taken FROM faces f "
+            "JOIN photos p ON p.id = f.photo_id "
+            "WHERE f.person_id=? AND f.ignored=0 ORDER BY f.confirmed DESC, p.date_taken, f.id",
+            (person_id,)).fetchall()
+
+    def person_covers(self, photo_ids: list[int] | None = None) -> dict[int, tuple]:
+        """Per ogni persona (thumb del primo volto, foto): in una sola query, come
+        person_faces ma senza leggere tutti i ritagli. Con photo_ids, solo quelle foto."""
+        where, args = "", ()
+        if photo_ids is not None:
+            where, args = " AND f.photo_id IN (SELECT value FROM json_each(?))", (
+                json.dumps(list(photo_ids)),)
+        rows = self.conn.execute(
+            f"""WITH chosen AS (
+                    SELECT f.person_id, f.photo_id, f.id, f.confirmed, p.date_taken
+                    FROM faces f JOIN photos p ON p.id = f.photo_id
+                    WHERE f.person_id IS NOT NULL AND f.ignored=0{where}),
+                first AS (
+                    SELECT person_id, id, ROW_NUMBER() OVER (
+                        PARTITION BY person_id ORDER BY confirmed DESC, date_taken, id) AS n
+                    FROM chosen)
+                SELECT c.person_id, c.photos, f.thumb
+                FROM (SELECT person_id, COUNT(DISTINCT photo_id) AS photos
+                      FROM chosen GROUP BY person_id) c
+                JOIN first ON first.person_id = c.person_id AND first.n = 1
+                JOIN faces f ON f.id = first.id""", args).fetchall()
+        return {r["person_id"]: (r["thumb"], r["photos"]) for r in rows}
+
+    def people(self, discarded: bool = False) -> list[sqlite3.Row]:
+        """Persone e gruppi con almeno un volto: prima i nomi, poi i gruppi più grandi.
+        discarded=True dà solo quelle scartate."""
+        return self.conn.execute(
+            """SELECT p.id, p.name, COUNT(f.id) AS faces,
+                      COUNT(DISTINCT f.photo_id) AS photos
+               FROM people p JOIN faces f ON f.person_id = p.id AND f.ignored=0
+               WHERE p.discarded=?
+               GROUP BY p.id
+               ORDER BY p.name IS NULL, p.name COLLATE NOCASE, faces DESC, p.id""",
+            (int(discarded),)).fetchall()
+
+    def discard_person(self, person_id: int) -> None:
+        """Sconosciuta o che non interessa: sparisce, e i volti simili trovati in
+        seguito finiscono lì in silenzio. Si può recuperare."""
+        with self.conn:
+            self.conn.execute("UPDATE people SET discarded=1 WHERE id=?", (person_id,))
+            self.conn.execute("UPDATE faces SET confirmed=1 WHERE person_id=?", (person_id,))
+
+    def discard_face(self, face_id: int) -> None:
+        """Scarta la persona di un volto; se non ne ha ancora una, la crea."""
+        row = self.conn.execute("SELECT person_id FROM faces WHERE id=?", (face_id,)).fetchone()
+        if row is None:
+            return
+        person = row["person_id"]
+        if person is None:
+            person = self.add_person(None)
+            self.move_faces([face_id], person)
+        self.discard_person(person)
+
+    def restore_person(self, person_id: int) -> None:
+        with self.conn:
+            self.conn.execute("UPDATE people SET discarded=0 WHERE id=?", (person_id,))
+
+    def photo_people(self) -> dict[int, list[tuple[int, str | None]]]:
+        """Per ogni foto le persone presenti: (id, nome)."""
+        found: dict[int, list[tuple[int, str | None]]] = {}
+        for photo, person, name in self.conn.execute(
+                """SELECT DISTINCT f.photo_id, p.id, p.name FROM faces f
+                   JOIN people p ON p.id = f.person_id
+                   WHERE f.ignored=0 AND p.discarded=0
+                   ORDER BY p.name COLLATE NOCASE, p.id"""):
+            found.setdefault(photo, []).append((person, name))
+        return found
+
+    def add_person(self, name: str | None) -> int:
+        return self.conn.execute("INSERT INTO people (name) VALUES (?)", (name,)).lastrowid
+
+    def person_named(self, name: str) -> int | None:
+        wanted = name.strip().casefold()
+        return next((r["id"] for r in self.conn.execute(
+            "SELECT id, name FROM people WHERE name IS NOT NULL AND discarded=0")
+            if r["name"].casefold() == wanted), None)
+
+    def name_person(self, person_id: int, name: str) -> int:
+        """Dà un nome a una persona o gruppo e ne conferma i volti. Se il nome esiste
+        già le due si uniscono. Ritorna l'id che resta."""
+        name = " ".join(name.split())
+        if not name:
+            raise ValueError(_("the name is empty"))
+        other = self.person_named(name)
+        if other is not None and other != person_id:
+            self.conn.execute("UPDATE faces SET person_id=?, confirmed=1 WHERE person_id=?",
+                              (other, person_id))
+            self.conn.execute("DELETE FROM people WHERE id=?", (person_id,))
+            person_id = other
+        else:
+            self.conn.execute("UPDATE people SET name=? WHERE id=?", (name, person_id))
+            self.conn.execute("UPDATE faces SET confirmed=1 WHERE person_id=?", (person_id,))
+        self.conn.commit()
+        return person_id
+
+    def move_faces(self, face_ids: list[int], person_id: int) -> None:
+        """Assegna (confermando) i volti a una persona."""
+        self.conn.executemany(
+            "UPDATE faces SET person_id=?, confirmed=1, ignored=0 WHERE id=?",
+            [(person_id, i) for i in face_ids])
+        self._drop_empty_people()
+        self.conn.commit()
+
+    def reject_faces(self, face_ids: list[int]) -> None:
+        """"Non è questa persona": il volto torna libero e non le verrà ridato."""
+        for face_id in face_ids:
+            row = self.conn.execute("SELECT person_id, rejected FROM faces WHERE id=?",
+                                    (face_id,)).fetchone()
+            if row is None or row["person_id"] is None:
+                continue
+            refused = {x for x in (row["rejected"] or "").split(",") if x}
+            refused.add(str(row["person_id"]))
+            self.conn.execute(
+                "UPDATE faces SET person_id=NULL, confirmed=0, rejected=? WHERE id=?",
+                (",".join(sorted(refused)), face_id))
+        self._drop_empty_people()
+        self.conn.commit()
+
+    def ignore_faces(self, face_ids: list[int]) -> None:
+        self.conn.executemany(
+            "UPDATE faces SET ignored=1, person_id=NULL, confirmed=0 WHERE id=?",
+            [(i,) for i in face_ids])
+        self._drop_empty_people()
+        self.conn.commit()
+
+    def forget_person(self, person_id: int) -> None:
+        """Toglie nome e assegnazioni; i volti tornano da raggruppare."""
+        self.conn.execute("UPDATE faces SET person_id=NULL, confirmed=0 WHERE person_id=?",
+                          (person_id,))
+        self.conn.execute("DELETE FROM people WHERE id=?", (person_id,))
+        self.conn.commit()
+
+    def _drop_empty_people(self) -> None:
+        self.conn.execute(
+            "DELETE FROM people WHERE id NOT IN "
+            "(SELECT person_id FROM faces WHERE person_id IS NOT NULL)")
+
+    def delete_face_data(self) -> None:
+        """Cancella volti, nomi e vettori da tutto il catalogo, senza lasciare tracce."""
+        self.conn.execute("DELETE FROM faces")
+        self.conn.execute("DELETE FROM people")
+        self.conn.execute("UPDATE photos SET face_count=NULL, faces_state=NULL")
+        # Anche i volti conservati per annullare le rimozioni.
+        for row_id, text in self.conn.execute("SELECT id, data FROM removed").fetchall():
+            data = json.loads(text)
+            data["faces"] = []
+            data["photo"].update(face_count=None, faces_state=None)
+            self.conn.execute("UPDATE removed SET data=? WHERE id=?",
+                              (json.dumps(data, ensure_ascii=False), row_id))
+        self.conn.commit()
+        self.conn.execute("VACUUM")  # i dati cancellati non restano nel file
+
+    def commit(self) -> None:
+        self.conn.commit()
+
+
+# ----------------------------------------------------------------------
+# Operazioni
+# ----------------------------------------------------------------------
+
+def find_images(src: Path, progress: Callable[[int, int, str], bool | None] | None = None,
+                skip: Path | None = None) -> list[Path]:
+    """Le immagini sotto src, esclusa la cartella `skip`. Con un disco grande la ricerca
+    dura a lungo: progress(trovate, 0, nome) la segue e, ritornando False, la ferma
+    (il risultato allora è vuoto)."""
+    own = skip.resolve() if skip else None
+    found = []
+    for n, p in enumerate(src.rglob("*")):
+        if progress and n % 25 == 0 and progress(len(found), 0, p.name) is False:
+            return []
+        if (p.suffix.lower() in IMAGE_EXTS and not p.name.startswith("._")
+                and not is_library_derivative(p) and p.is_file()
+                and not (own and p.resolve().is_relative_to(own))):
+            found.append(p)
+    return sorted(found)
+
+
+def analyze(src: Path, catalog: Catalog,
+            progress: Callable[[int, int, str], bool | None] | None = None) -> int:
+    """Legge le foto e le salva a blocchi. Se progress ritorna False si ferma, e in
+    qualunque modo finisca quanto letto fino a quel momento resta nel catalogo."""
+    files = find_images(src)
+    photos: list[Photo] = []
+    saved = 0
+    last = time.monotonic()
+
+    def flush() -> None:
+        nonlocal saved, last
+        geocode(photos)
+        with catalog.conn:  # il blocco intero o niente
+            for photo in photos:
+                catalog.save_photo(photo, src)
+        saved += len(photos)
+        photos.clear()
+        last = time.monotonic()
+
+    try:
+        for i, path in enumerate(files, 1):
+            if progress and progress(i, len(files), path.name) is False:
+                break
+            try:
+                photos.append(read_photo(path))
+            except Exception as exc:  # file non leggibile: lo saltiamo e lo segnaliamo
+                print(_("Skipped {0}: {1}").format(path, exc))
+            if len(photos) >= 100 or time.monotonic() - last >= 5:
+                flush()
+    finally:
+        flush()
+    return saved
+
+
+def ugly_reason(row, bad_quality: int) -> str | None:
+    """Perché una foto conta come brutta: "scartata", "qualità" oppure None.
+
+    Decide prima il voto dell'utente: scartata è brutta, bella non lo è mai. Senza
+    uno di questi due voti vale il punteggio (sotto la soglia del rosso).
+    """
+    if row["rating"] == RATE_DISCARD:
+        return "scartata"
+    if (row["rating"] != RATE_GOOD and row["quality"] is not None
+            and row["quality"] < bad_quality):
+        return "qualità"
+    return None
+
+
+class Include(NamedTuple):
+    """Quali foto "da non copiare" si copiano lo stesso (le caselle della pagina Copy)."""
+    discarded: bool = False       # quelle con il voto «scarta»
+    duplicates: bool = False      # i doppioni: i membri di un gruppo che non è quello da tenere
+    low_quality: bool = False     # quelle sotto la soglia di qualità
+    quality_limit: int = 40       # la soglia
+    similar: bool = True          # gli scatti solo simili (possono essere foto diverse)
+
+
+def left_reason(row, include: Include) -> str | None:
+    """Perché la foto resta indietro: "escluse", "scartata", "doppione", "simile",
+    "qualità" o None.
+
+    Un'esclusione a mano vale sempre. Le vecchie esclusioni automatiche per doppioni e
+    qualità, rimaste nel catalogo, non contano: decidono le caselle. Una foto con voto
+    «bella» non si lascia mai indietro per i doppioni o per la qualità.
+    """
+    if row["excluded"] == EXCLUDE_MANUAL:
+        return "escluse"
+    if row["rating"] == RATE_DISCARD:
+        return None if include.discarded else "scartata"
+    if row["rating"] == RATE_GOOD:
+        return None
+    if row["dup_group"] is not None and not row["dup_keep"]:
+        if row["dup_kind"] == "simile":
+            if not include.similar:
+                return "simile"
+        elif not include.duplicates:
+            return "doppione"
+    if (not include.low_quality and row["quality"] is not None
+            and row["quality"] < include.quality_limit):
+        return "qualità"
+    return None
+
+
+def _worth(rows: list) -> list:
+    """Le foto su cui vale la pena lavorare: quelle scartate non si analizzano e non
+    passano dall'AI (tempo sprecato per foto destinate a sparire)."""
+    return [r for r in rows if r["rating"] != RATE_DISCARD]
+
+
+def tag_all(catalog: Catalog, src: Path, only_missing: bool,
+            progress: Callable[[int, int, str], bool | None] | None = None) -> tuple[int, int]:
+    """Etichetta con i modelli AI le foto della sorgente. Ritorna (fatte, errori).
+
+    Se progress ritorna False si ferma. Ogni foto si salva subito, così "Salta già
+    etichettate" riprende da dove si era interrotto.
+    """
+    from photolibre import tagging  # import pesante: solo quando serve
+
+    settings = tagging.load_settings()
+    rows = [r for r in _worth(catalog.rows(src))
+            if not (only_missing and r["persons"] is not None)]
+    done = failed = 0
+    try:
+        for i, row in enumerate(rows, 1):
+            if progress and progress(i, len(rows), row["file_name"]) is False:
+                break
+            try:
+                catalog.set_tags(row["id"], tagging.tag(Path(row["src_path"]), settings,
+                                                        row["rotation"] or 0))
+                catalog.commit()
+                done += 1
+            except Exception as exc:
+                failed += 1
+                print(_("Tagging failed for {0}: {1}").format(row['src_path'], exc))
+                if done == 0 and failed >= 5:
+                    raise  # nessuna riuscita: è il modello, non le singole foto
+    finally:
+        catalog.commit()
+    return done, failed
+
+
+def check_rotations(catalog: Catalog, src: Path, only_missing: bool,
+                    progress: Callable[[int, int, str], bool | None] | None = None
+                    ) -> tuple[int, int, int]:
+    """Cerca le foto ruotate e salva la proposta. Ritorna (controllate, proposte, errori)."""
+    from photolibre import rotation
+
+    rotation.load_head()  # se manca il classificatore, meglio saperlo subito
+    rows = [r for r in _worth(catalog.rows(src))
+            if not (only_missing and r["rot_suggested"] is not None)]
+    done = proposed = failed = 0
+    try:
+        for i, row in enumerate(rows, 1):
+            if progress and progress(i, len(rows), row["file_name"]) is False:
+                break
+            try:
+                degrees, confidence = rotation.detect(Path(row["src_path"]))
+                catalog.set_suggestion(row["id"], degrees, confidence)
+                catalog.commit()
+                done += 1
+                proposed += bool(degrees)
+            except Exception as exc:
+                failed += 1
+                print(_("Rotation check failed for {0}: {1}").format(row['src_path'], exc))
+                if done == 0 and failed >= 5:
+                    raise
+    finally:
+        catalog.commit()
+    return done, proposed, failed
+
+
+def _needs_visual(row, data) -> bool:
+    return (data is None or not data["analyzed"] or data["size_bytes"] != row["size_bytes"]
+            or data["rotation"] != (row["rotation"] or 0))
+
+
+def missing_visual(catalog: Catalog, src: Path) -> tuple[int, int]:
+    """Ritorna (foto ancora da analizzare, foto totali) per questa sorgente."""
+    known = catalog.visual()
+    rows = _worth(catalog.rows(src))
+    return sum(_needs_visual(r, known.get(r["id"])) for r in rows), len(rows)
+
+
+def analyze_images(catalog: Catalog, src: Path, only_missing: bool,
+                   progress: Callable[[int, int, str], bool | None] | None = None
+                   ) -> tuple[int, int]:
+    """Qualità, impronte ed embedding di ogni foto. Ritorna (analizzate, errori)."""
+    from photolibre import visual  # import pesante: solo quando serve
+
+    known = catalog.visual()
+    rows = [r for r in _worth(catalog.rows(src))
+            if not only_missing or _needs_visual(r, known.get(r["id"]))]
+    done = failed = absent = 0
+    pending: list[tuple] = []
+
+    def flush() -> None:
+        nonlocal done
+        if not pending:
+            return
+        vectors = visual.embed_images([item[1] for item in pending])
+        with catalog.conn:
+            for (row, _unused, scores, phash, dhash), vector in zip(pending, vectors):
+                catalog.set_visual(row, scores, phash, dhash, vector.tobytes())
+        done += len(pending)
+        pending.clear()
+
+    def prepare(row) -> tuple:
+        """Lettura e misure di una foto, in un thread: ("ok", dati), ("assente",) o ("errore", exc)."""
+        try:
+            if not os.path.getsize(row["src_path"]):  # copia non riuscita: si salta
+                return ("assente",)
+        except OSError:
+            return ("assente",)
+        try:
+            img, pixels = visual.open_image(Path(row["src_path"]), row["rotation"] or 0)
+            return ("ok", (row, img, visual.quality(img, pixels), visual.phash(img),
+                           visual.dhash(img)))
+        except Exception as exc:
+            return ("errore", exc)
+
+    # Più foto si leggono insieme (decodifica e misure lasciano libero il GIL), mentre
+    # il modello calcola gli embedding di quelle già pronte. L'ordine resta quello delle righe.
+    workers = max(2, min(8, (os.cpu_count() or 4) - 1))
+    ahead: deque = deque()
+    queue_rows = iter(rows)
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="analisi")
+    try:
+        def fill() -> None:
+            while len(ahead) < workers * 3:
+                row = next(queue_rows, None)
+                if row is None:
+                    return
+                ahead.append((row, pool.submit(prepare, row)))
+
+        fill()
+        i = 0
+        while ahead:
+            row, future = ahead.popleft()
+            i += 1
+            if progress and progress(i, len(rows), row["file_name"]) is False:
+                break
+            fill()
+            result = future.result()
+            if result[0] == "assente":
+                failed += 1
+                absent += 1
+                continue
+            if result[0] == "errore":
+                failed += 1
+                print(_("Analysis failed for {0}: {1}").format(row['src_path'], result[1]))
+                # Cinque errori veri di fila all'inizio: il problema è altrove (modello…).
+                if done == 0 and not pending and failed - absent >= 5:
+                    raise result[1]
+                continue
+            pending.append(result[1])
+            if len(pending) >= 16:
+                flush()
+    finally:
+        for _row, future in ahead:
+            future.cancel()
+        pool.shutdown(wait=True)
+        flush()
+    return done, failed
+
+
+def find_duplicates(catalog: Catalog, src: Path,
+                    progress: Callable[[int, int, str], bool | None] | None = None,
+                    similar: float | None = None) -> tuple[int, int, int, int]:
+    """Raggruppa i doppioni della sorgente e li salva nel catalogo.
+
+    similar: somiglianza minima (0-1) tra scatti ravvicinati per dirli "simili".
+    Ritorna (gruppi, copie in più, file non leggibili, foto di nuovo incluse). Se
+    progress ritorna False smette di leggere e raggruppa con quanto ha.
+    I file identici si trovano anche senza analisi visiva; i simili la richiedono.
+    """
+    from photolibre import visual
+
+    rows = catalog.rows(src)
+    known = catalog.visual()
+    # L'impronta del contenuto serve solo ai file che hanno la stessa dimensione di un altro.
+    sizes: dict[int, int] = {}
+    for row in rows:
+        sizes[row["size_bytes"]] = sizes.get(row["size_bytes"], 0) + 1
+    digests: dict[int, str] = {}
+    to_read = []
+    for row in rows:
+        if sizes[row["size_bytes"]] < 2:
+            continue
+        data = known.get(row["id"])
+        if data is not None and data["sha256"] and data["sha_size"] == row["size_bytes"]:
+            digests[row["id"]] = data["sha256"]
+        else:
+            to_read.append(row)
+    unreadable = 0
+    try:
+        for i, row in enumerate(to_read, 1):
+            if progress and progress(i, len(to_read), row["file_name"]) is False:
+                break
+            try:
+                digests[row["id"]] = visual.file_sha256(Path(row["src_path"]))
+                catalog.set_sha(row, digests[row["id"]])
+                catalog.commit()
+            except OSError as exc:
+                unreadable += 1
+                print(_("Unreadable {0}: {1}").format(row['src_path'], exc))
+    finally:
+        catalog.commit()
+
+    blobs = catalog.embeddings([r["id"] for r in rows])
+    items = []
+    for row in rows:
+        data = known.get(row["id"])
+        fresh = not _needs_visual(row, data)
+        taken = None
+        if row["date_source"] == "EXIF":  # le date dei file copiati non dicono nulla
+            taken = dt.datetime.fromisoformat(row["date_taken"]).timestamp()
+        items.append({
+            "id": row["id"], "path": row["src_path"], "size": row["size_bytes"],
+            "pixels": (row["width"] or 0) * (row["height"] or 0), "quality": row["quality"],
+            "time": taken, "sha": digests.get(row["id"]),
+            "phash": data["phash"] if fresh else None,
+            "dhash": data["dhash"] if fresh else None,
+            "vector": visual.to_vector(blobs[row["id"]]) if fresh else None,
+        })
+    found = visual.group_duplicates(items, similar or visual.SIMILAR_CLIP)
+    restored = catalog.set_duplicates([r["id"] for r in rows], found)
+    groups = sum(keep for *_unused, keep in found)
+    return groups, len(found) - groups, unreadable, restored
+
+
+def search_photos(catalog: Catalog, src: Path, raw: str, limit: int | None = None,
+                  bad_quality: int | None = None) -> tuple[list[int], str, int]:
+    """Ricerca smart. Ritorna (id in ordine di pertinenza, come è stata interpretata,
+    foto escluse perché non ancora analizzate)."""
+    from photolibre import search
+
+    rows = catalog.rows(src)
+    people = {p: {name.casefold() for _unused, name in found if name}
+              for p, found in catalog.photo_people().items()}
+    query = search.parse(raw, sorted({r["city"] for r in rows if r["city"]}),
+                         bad_quality or search.BAD_QUALITY,
+                         [r["name"] for r in catalog.people() if r["name"]])
+    if not query.has_filters and not query.text:
+        return [], "", 0
+    matching = [r for r in rows if query.matches(r, people.get(r["id"], set()))]
+    if not query.text:
+        return [r["id"] for r in matching], query.describe(), 0
+
+    import numpy as np
+
+    from photolibre import visual
+
+    known = catalog.visual()
+    ready = [r["id"] for r in matching if not _needs_visual(r, known.get(r["id"]))]
+    skipped = len(matching) - len(ready)
+    if not ready:
+        return [], query.describe(), skipped
+    blobs = catalog.embeddings(ready)
+    vectors = np.stack([visual.to_vector(blobs[i]) for i in ready])
+    scores = vectors @ visual.embed_text(query.english or query.text)
+    best = np.argsort(-scores, kind="stable")[:limit]
+    return [ready[i] for i in best], query.describe(), skipped
+
+
+def duplicate_candidates(catalog: Catalog, src: Path, include_similar: bool) -> list[int]:
+    """Le copie in più che si possono escludere. La foto da tenere del loro gruppo deve
+    stare in questa sorgente ed essere inclusa, così ne resta sempre una da copiare."""
+    rows = catalog.rows(src)
+    kept = {r["dup_group"] for r in rows
+            if r["dup_keep"] and not r["excluded"] and r["rating"] != RATE_DISCARD}
+    return [r["id"] for r in rows
+            if r["dup_group"] in kept and not r["dup_keep"] and not r["excluded"]
+            and r["rating"] != RATE_GOOD
+            and (include_similar or r["dup_kind"] != "simile")]
+
+
+def quality_candidates(catalog: Catalog, src: Path, below: int) -> list[int]:
+    """Le foto ancora incluse con qualità sotto la soglia (quelle non analizzate restano)."""
+    return [r["id"] for r in catalog.rows(src)
+            if not r["excluded"] and r["quality"] is not None and r["quality"] < below]
+
+
+def emptied_groups(catalog: Catalog, src: Path, row_ids: list[int]) -> int:
+    """Quanti gruppi di doppioni resterebbero senza nessuna foto escludendo queste."""
+    leaving = set(row_ids)
+    touched, surviving = set(), set()
+    for r in catalog.rows(src):
+        if r["dup_group"] is None:
+            continue
+        if r["id"] in leaving:
+            touched.add(r["dup_group"])
+        elif not r["excluded"]:
+            surviving.add(r["dup_group"])
+    return len(touched - surviving)
+
+
+def _needs_faces(row) -> bool:
+    return row["faces_state"] != f"{row['size_bytes']}:{row['rotation'] or 0}"
+
+
+def missing_faces(catalog: Catalog, src: Path) -> tuple[int, int]:
+    """Ritorna (foto ancora senza ricerca dei volti, foto totali)."""
+    rows = _worth(catalog.rows(src))
+    return sum(map(_needs_faces, rows)), len(rows)
+
+
+def find_faces(catalog: Catalog, src: Path, only_missing: bool,
+               progress: Callable[[int, int, str], bool | None] | None = None
+               ) -> tuple[int, int, int]:
+    """Cerca i volti nelle foto della sorgente. Ritorna (foto, volti, errori)."""
+    from PIL import ImageOps
+
+    from photolibre import faces  # import pesante: solo quando serve
+
+    faces._load()  # senza modelli meglio saperlo subito
+    rows = [r for r in _worth(catalog.rows(src)) if not only_missing or _needs_faces(r)]
+    done = found = failed = 0
+    for i, row in enumerate(rows, 1):
+        if progress and progress(i, len(rows), row["file_name"]) is False:
+            break
+        try:
+            with Image.open(row["src_path"]) as im:
+                image = ImageOps.exif_transpose(im).convert("RGB")
+            if row["rotation"]:
+                image = image.rotate(-row["rotation"], expand=True)
+            result = faces.find(image)
+            with catalog.conn:  # ogni foto salvata subito, per intero
+                catalog.set_faces(row, result)
+            done += 1
+            found += len(result)
+        except Exception as exc:
+            failed += 1
+            print(_("Face search failed for {0}: {1}").format(row['src_path'], exc))
+            if done == 0 and failed >= 5:
+                raise
+    return done, found, failed
+
+
+def group_faces(catalog: Catalog, threshold: float | None = None) -> tuple[int, int]:
+    """Assegna i volti liberi alle persone con nome, poi raggruppa i restanti.
+
+    Lavora su tutto il catalogo e non tocca ciò che l'utente ha confermato. I gruppi
+    senza nome si rifanno ogni volta. threshold: somiglianza per riconoscere una persona
+    con nome (people.MATCH se manca). Ritorna (volti assegnati a nomi, gruppi).
+    """
+    with catalog.conn:  # se qualcosa va storto resta il raggruppamento di prima
+        return _group_faces(catalog, threshold)
+
+
+def face_counts(catalog: Catalog) -> tuple[int, int]:
+    """(volti senza persona o in gruppi senza nome non confermati, volti ignorati)."""
+    free = catalog.conn.execute(
+        "SELECT COUNT(*) FROM faces f LEFT JOIN people p ON p.id=f.person_id "
+        "WHERE f.ignored=0 AND (f.person_id IS NULL OR (p.name IS NULL AND p.discarded=0 "
+        "AND f.confirmed=0))").fetchone()[0]
+    ignored = catalog.conn.execute("SELECT COUNT(*) FROM faces WHERE ignored=1").fetchone()[0]
+    return free, ignored
+
+
+def recheck_faces(catalog: Catalog, threshold: float, with_ignored: bool) -> tuple[int, int]:
+    """Riprova i volti non assegnati (e, se richiesto, quelli ignorati) con la soglia
+    data. Ritorna come group_faces."""
+    with catalog.conn:
+        if with_ignored:
+            catalog.conn.execute("UPDATE faces SET ignored=0 WHERE ignored=1")
+        return _group_faces(catalog, threshold)
+
+
+def _group_faces(catalog: Catalog, threshold: float | None = None) -> tuple[int, int]:
+    import numpy as np
+
+    from photolibre import people
+
+    conn = catalog.conn
+    # I gruppi senza nome si sciolgono, salvo i volti spostati lì dall'utente.
+    conn.execute("UPDATE faces SET person_id=NULL WHERE confirmed=0")
+    catalog._drop_empty_people()
+    free = conn.execute("SELECT * FROM faces WHERE person_id IS NULL AND ignored=0").fetchall()
+    references: dict[int, list] = {}
+    for person, blob in conn.execute(
+            "SELECT f.person_id, f.vector FROM faces f JOIN people p ON p.id=f.person_id "
+            # Anche le persone scartate: i loro volti nuovi non vanno riproposti.
+            "WHERE (p.name IS NOT NULL OR p.discarded=1) AND f.confirmed=1"):
+        references.setdefault(person, []).append(np.frombuffer(blob, np.float32))
+    vectors = (np.stack([np.frombuffer(f["vector"], np.float32) for f in free])
+               if free else np.zeros((0, 128), np.float32))
+    refused = [{int(x) for x in (f["rejected"] or "").split(",") if x} for f in free]
+    named = people.match_named(vectors, {p: np.stack(v) for p, v in references.items()},
+                               refused, people.MATCH if threshold is None else threshold)
+    # Nella stessa foto una persona compare una volta sola.
+    taken = {(r[0], r[1]) for r in conn.execute(
+        "SELECT photo_id, person_id FROM faces WHERE person_id IS NOT NULL")}
+    assigned = 0
+    rest = []
+    order = sorted(range(len(free)), key=lambda i: -free[i]["side"])
+    for i in order:
+        person = named[i]
+        if person is not None and (free[i]["photo_id"], person) not in taken:
+            conn.execute("UPDATE faces SET person_id=? WHERE id=?", (person, free[i]["id"]))
+            taken.add((free[i]["photo_id"], person))
+            assigned += 1
+        else:
+            rest.append(i)
+    labels = people.cluster(
+        vectors[rest], np.array([free[i]["side"] for i in rest]),
+        np.array([free[i]["score"] for i in rest]), [free[i]["photo_id"] for i in rest])
+    ids: dict[int, int] = {}
+    for i, label in zip(rest, labels):
+        if label < 0:
+            continue
+        if label not in ids:
+            ids[label] = catalog.add_person(None)
+        conn.execute("UPDATE faces SET person_id=? WHERE id=?", (ids[label], free[i]["id"]))
+    return assigned, len(ids)
+
+
+def count_tagged(catalog: Catalog, src: Path) -> tuple[int, int]:
+    """Ritorna (foto già etichettate, foto totali) per questa sorgente."""
+    rows = _worth(catalog.rows(src))
+    return sum(1 for r in rows if r["persons"] is not None), len(rows)
+
+
+def convert_selected(catalog: Catalog, src: Path, row_ids: list[int], dest: Path,
+                     quality: int = 92, extract_frames: bool = False,
+                     progress: Callable[[int, int, str], bool | None] | None = None) -> dict:
+    """Converte in JPEG le foto indicate nella cartella `dest`, con il nome originale.
+
+    Non cambia il catalogo e non sovrascrive file. Ritorna converted, extra, failed.
+    """
+    wanted = set(row_ids)
+    rows = [r for r in catalog.rows(src) if r["id"] in wanted]
+    dest.mkdir(parents=True, exist_ok=True)
+    count = {"converted": 0, "extra": 0, "failed": 0}
+    for i, row in enumerate(rows, 1):
+        if progress and progress(i, len(rows), row["file_name"]) is False:
+            break
+        source = Path(row["src_path"])
+        try:
+            target = unique_path(dest / f"{source.stem}.jpg")
+            edits = adjust.loads(row["edits"])
+            convert.to_jpeg(source, target, quality, row["rotation"] or 0, edits=edits)
+            count["converted"] += 1
+            if extract_frames:
+                count["extra"] += convert.extract_frames(source, target, quality,
+                                                         row["rotation"] or 0, edits)
+        except Exception as exc:
+            count["failed"] += 1
+            print(_("Conversion failed for {0}: {1}").format(source, exc))
+    return count

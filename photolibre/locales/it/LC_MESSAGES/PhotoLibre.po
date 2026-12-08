@@ -1,0 +1,2284 @@
+# PhotoLibre: traduzione italiana. I msgid sono i testi inglesi del codice.
+
+msgid ""
+msgstr "Project-Id-Version: PhotoLibre 1.0\nLanguage: it\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n"
+
+msgid "\n\nOpen anyway?"
+msgstr "\n\nAprire comunque?"
+
+msgid "\n\nTop 5 scenes:\n"
+msgstr "\n\nTop 5 scena:\n"
+
+msgid "  (default)"
+msgstr "  (predefinita)"
+
+msgid "  ·  {0} not analyzed, left out"
+msgstr "  ·  {0} non analizzate, escluse"
+
+msgid " (in English “{0}”)"
+msgstr " (in inglese «{0}»)"
+
+msgid " Already copied (those copies remain): {0}."
+msgstr " Già copiate (quelle copie restano): {0}."
+
+msgid " Converted to JPEG: {0}."
+msgstr " Convertite in JPEG: {0}."
+
+msgid " Copied without rotation: {0} (only JPEG and converted photos are rotated)."
+msgstr " Copiate senza rotazione: {0} (si ruotano i JPEG e le foto convertite)."
+
+msgid " Duplicate groups that would be left with no photo: {0}."
+msgstr " Gruppi di doppioni che resterebbero senza nessuna foto: {0}."
+
+msgid " Errors: {0}."
+msgstr " Errori: {0}."
+
+msgid " Extra images extracted: {0}."
+msgstr " Immagini aggiuntive estratte: {0}."
+
+msgid " For photos already tagged: Tag with AI → Run AI on all again."
+msgstr " Per le foto già etichettate: Etichetta con AI → Riapplica AI a tutte."
+
+msgid " Multi-image files not extracted: {0}."
+msgstr " File multipli non estratti: {0}."
+
+msgid " No longer duplicates, back in the copy: {0}."
+msgstr " Non più doppioni, di nuovo nella copia: {0}."
+
+msgid " PhotoLibre adjustments are not included."
+msgstr " Le regolazioni di PhotoLibre non ci sono."
+
+msgid " Unreadable files: {0}."
+msgstr " {0} file non leggibili."
+
+msgid " Warning, duplicate groups with no photo to copy: {0}."
+msgstr " Attenzione, gruppi di doppioni senza nessuna foto da copiare: {0}."
+
+msgid " With adjustments: {0}."
+msgstr " Con regolazioni: {0}."
+
+msgid " {0} were already copied: those copies do not change."
+msgstr " {0} erano già copiate: quelle copie non cambiano."
+
+msgid " — click to change"
+msgstr " — clic per cambiare"
+
+msgid "<{0} bytes>"
+msgstr "<{0} byte>"
+
+msgid "Accepts the suggestion"
+msgstr "Accetta la proposta"
+
+msgid "Actual size (1)"
+msgstr "Dimensione reale (1)"
+
+msgid "adjusted"
+msgstr "regolata"
+
+msgid "Adjustment failed: {0}"
+msgstr "Regolazione fallita: {0}"
+
+msgid "Adjustments"
+msgstr "Regolazioni"
+
+msgid "Adjustments copied to {0} photos."
+msgstr "Regolazioni copiate a {0} foto."
+
+msgid "AI tags"
+msgstr "Etichette AI"
+
+msgid "All ({0})"
+msgstr "Tutte ({0})"
+
+msgid "All countries"
+msgstr "Tutti i paesi"
+
+msgid "All months"
+msgstr "Tutti i mesi"
+
+msgid "All photos are already analyzed."
+msgstr "Tutte le foto sono già analizzate."
+
+msgid "All ratings"
+msgstr "Tutti i voti"
+
+msgid "All towns"
+msgstr "Tutte le località"
+
+msgid "All years"
+msgstr "Tutti gli anni"
+
+msgid "already copied: changes do not affect that copy"
+msgstr "già copiata: le modifiche non toccano quella copia"
+
+msgid "Also extract the other images of multi-image files"
+msgstr "Estrai anche le altre immagini dei file multipli"
+
+msgid "Also the threshold of the red color"
+msgstr "È anche la soglia del colore rosso"
+
+msgid "Also with a double click"
+msgstr "Anche con un doppio clic"
+
+msgid "Analysis"
+msgstr "Analisi"
+
+msgid "Analysis failed for {0}: {1}"
+msgstr "Analisi fallita per {0}: {1}"
+
+msgid "Analysis resolution"
+msgstr "Risoluzione di analisi"
+
+msgid "Analysis, duplicates and bad photos"
+msgstr "Analisi, doppioni e foto brutte"
+
+msgid "Analyze all again"
+msgstr "Rianalizza tutte"
+
+msgid "Analyze images"
+msgstr "Analizza immagini"
+
+msgid "Analyze now"
+msgstr "Analizza ora"
+
+msgid "and"
+msgstr "e"
+
+msgid "Appearance"
+msgstr "Aspetto"
+
+msgid "Application list not available: {0}"
+msgstr "Elenco delle applicazioni non disponibile: {0}"
+
+msgid "Application preferences"
+msgstr "Preferenze dell'applicazione"
+
+msgid "Application style and theme."
+msgstr "Stile e tema dell'applicazione."
+
+msgid "Applications (*.app)"
+msgstr "Applicazioni (*.app)"
+
+msgid "Apply"
+msgstr "Applica"
+
+msgid "Apply to selected"
+msgstr "Applica alle selezionate"
+
+msgid "april"
+msgstr "aprile"
+
+msgid "at least {0} person"
+msgstr "almeno {0} persona"
+
+msgid "august"
+msgstr "agosto"
+
+msgid "Auto contrast"
+msgstr "Contrasto automatico"
+
+msgid "Auto white balance"
+msgstr "Bianco automatico"
+
+msgid "Automatic"
+msgstr "Automatico"
+
+msgid "Bad (red) below"
+msgstr "Brutta (rosso) sotto"
+
+msgid "bad 0–{0}"
+msgstr "brutta 0–{0}"
+
+msgid "Bad photos"
+msgstr "Foto brutte"
+
+msgid "Bad photos not copied: {0} (discarded {1}, low quality {2})."
+msgstr "Brutte non copiate: {0} (scartate {1}, qualità bassa {2})."
+
+msgid "Bad: those discarded and those with quality below the red threshold"
+msgstr "Brutte: quelle scartate e quelle con qualità sotto la soglia del rosso"
+
+msgid "Bad: those rated “Discard” and those with quality below the red\nthreshold. A photo rated “Good” is always copied."
+msgstr "Brutte: quelle con voto «Scarta» e quelle con qualità sotto la soglia del\nrosso. Una foto con voto «Bella» si copia sempre."
+
+msgid "Before"
+msgstr "Prima"
+
+msgid "Below this probability the environment is marked as uncertain"
+msgstr "Sotto questa probabilità l'ambiente è segnato come incerto"
+
+msgid "Black and white"
+msgstr "Bianco e nero"
+
+msgid "blurry"
+msgstr "sfocata"
+
+msgid "Boxes and names; click a box to correct it"
+msgstr "Riquadri e nomi; clic su un riquadro per correggere"
+
+msgid "Brightness"
+msgstr "Luminosità"
+
+msgid "Browse: {0}"
+msgstr "Sfoglia: {0}"
+
+msgid "by hand"
+msgstr "a mano"
+
+msgid "Bytes"
+msgstr "Byte"
+
+msgid "Cancel"
+msgstr "Annulla"
+
+msgid "Cancel crop"
+msgstr "Annulla ritaglio"
+
+msgid "Cannot open the catalog:\n{0}"
+msgstr "Impossibile aprire il catalogo:\n{0}"
+
+msgid "Cannot open:\n{0}"
+msgstr "Impossibile aprire:\n{0}"
+
+msgid "Catalog"
+msgstr "Catalogo"
+
+msgid "Check"
+msgstr "Controlla"
+
+msgid "Check all again"
+msgstr "Ricontrolla tutte"
+
+msgid "Check the faces before naming: naming confirms all of them."
+msgstr "Controlla i volti prima di dare il nome: con il nome sono tutti confermati."
+
+msgid "Open or create a collection, choose the source, then press Add to catalog."
+msgstr "Apri o crea una raccolta, scegli la sorgente, poi premi Aggiungi al catalogo."
+
+msgid "Choose the application"
+msgstr "Scegli l'applicazione"
+
+msgid "Choose the destination folder"
+msgstr "Cartella di destinazione"
+
+msgid "Choose the source first."
+msgstr "Scegli prima la sorgente."
+
+msgid "Clear all filters"
+msgstr "Togli tutti i filtri"
+
+msgid "Clear tags"
+msgstr "Pulisci etichette"
+
+msgid "Clears search and filters"
+msgstr "Toglie ricerca e filtri"
+
+msgid "CLIP ViT-B/32 (fast)"
+msgstr "CLIP ViT-B/32 (veloce)"
+
+msgid "CLIP ViT-L/14 (more accurate, slower)"
+msgstr "CLIP ViT-L/14 (più accurato, più lento)"
+
+msgid "Close and reopen PhotoLibre to change the language."
+msgstr "Chiudi e riapri PhotoLibre per cambiare lingua."
+
+msgid "Color"
+msgstr "Colore"
+
+msgid "Colors"
+msgstr "Colori"
+
+msgid "Comparing photos…"
+msgstr "Confronto delle foto…"
+
+msgid "Confirm suggestion"
+msgstr "Conferma proposta"
+
+msgid "confirmed {0}° ↻"
+msgstr "confermata {0}° ↻"
+
+msgid "Contrast"
+msgstr "Contrasto"
+
+msgid "Conversion"
+msgstr "Conversione"
+
+msgid "conversion cannot overwrite the original"
+msgstr "la conversione non può sovrascrivere l'originale"
+
+msgid "Conversion failed for {0}: {1}"
+msgstr "Conversione fallita per {0}: {1}"
+
+msgid "Conversion keeps date, GPS and orientation. Originals do not change. Multi-image files (such as burst HEIC) give name_2.jpg, name_3.jpg…"
+msgstr "La conversione conserva data, GPS e orientamento. Gli originali non cambiano. I file multipli (per esempio HEIC a raffica) danno nome_2.jpg, nome_3.jpg…"
+
+msgid "Convert selected…"
+msgstr "Converti selezionate…"
+
+msgid "Converted to JPEG: {0}, in {1}."
+msgstr "Convertite in JPEG: {0}, in {1}."
+
+msgid "Converting…"
+msgstr "Conversione…"
+
+msgid "Coordinates, make, model and size"
+msgstr "Coordinate, marca, modello e dimensioni"
+
+msgid "copied"
+msgstr "copiata"
+
+msgid "Copied without rotation {0}: {1}"
+msgstr "Copiata senza rotazione {0}: {1}"
+
+msgid "Copies light, color, detail and effect to the rows selected in the table"
+msgstr "Copia luce, colore, dettaglio ed effetto alle righe selezionate in tabella"
+
+msgid "Copies only ({0})"
+msgstr "Solo copie ({0})"
+
+msgid "Copies the photos not excluded to the destination."
+msgstr "Copia nella destinazione le foto non escluse."
+
+msgid "Copy"
+msgstr "Copia"
+
+msgid "Copy bad photos"
+msgstr "Copia foto brutte"
+
+msgid "Copy bad photos too"
+msgstr "Copia anche le foto brutte"
+
+msgid "Copy sorted photos"
+msgstr "Copia foto ordinate"
+
+msgid "Copy stopped: {0} of {1} photos copied to {2}, and kept. “Copy sorted photos” resumes with the rest."
+msgstr "Copia interrotta: {0} foto su {1} copiate in {2}, e restano. «Copia foto ordinate» riprende dalle altre."
+
+msgid "Copy the selected rows again"
+msgstr "Copia di nuovo le righe selezionate"
+
+msgid "Copy these adjustments to {0} photos?"
+msgstr "Copiare queste regolazioni a {0} foto?"
+
+msgid "Copying…"
+msgstr "Copia in corso…"
+
+msgid "Counter (001)"
+msgstr "Contatore (001)"
+
+msgid "Country"
+msgstr "Paese"
+
+msgid "country {0}"
+msgstr "paese {0}"
+
+msgid "crop"
+msgstr "ritaglio"
+
+msgid "Crop…"
+msgstr "Ritaglia…"
+
+msgid "dark"
+msgstr "scura"
+
+msgid "Dark"
+msgstr "Scuro"
+
+msgid "date"
+msgstr "data"
+
+msgid "Date"
+msgstr "Data"
+
+msgid "Date (2024-07-15)"
+msgstr "Data (2024-07-15)"
+
+msgid "Date source"
+msgstr "Origine data"
+
+msgid "day"
+msgstr "giorno"
+
+msgid "Day (15)"
+msgstr "Giorno (15)"
+
+msgid "december"
+msgstr "dicembre"
+
+msgid "Defaults for this page"
+msgstr "Predefiniti di questa pagina"
+
+msgid "Defects"
+msgstr "Difetti"
+
+msgid "Delete"
+msgstr "Cancella"
+
+msgid "Delete face data"
+msgstr "Cancella dati dei volti"
+
+msgid "Delete face data…"
+msgstr "Cancella dati dei volti…"
+
+msgid "Delete faces, names and crops from the whole catalog?"
+msgstr "Cancellare volti, nomi e ritagli da tutto il catalogo?"
+
+msgid "Delete Scene, Environment and People?"
+msgstr "Cancellare Scena, Ambiente e Persone?"
+
+msgid "Deletes Scene, Environment and People from the catalog"
+msgstr "Cancella Scena, Ambiente e Persone dal catalogo"
+
+msgid "Descriptions for CLIP, in English, one per line:"
+msgstr "Descrizioni per CLIP, in inglese, una per riga:"
+
+msgid "Destination"
+msgstr "Destinazione"
+
+msgid "Destination folder"
+msgstr "Cartella destinazione"
+
+msgid "Detail"
+msgstr "Dettaglio"
+
+msgid "Detection"
+msgstr "Rilevamento"
+
+msgid "Detector not trained: run\npython -m photolibre.train_rotation <folder with upright photos>"
+msgstr "Rilevatore non addestrato: esegui\npython -m photolibre.train_rotation <cartella con foto dritte>"
+
+msgid "discard"
+msgstr "scarta"
+
+msgid "Discard"
+msgstr "Scarta"
+
+msgid "Discard person"
+msgstr "Scarta persona"
+
+msgid "Discard person (unknown)"
+msgstr "Scarta persona (sconosciuta)"
+
+msgid "Discarded"
+msgstr "Scartate"
+
+msgid "Dissolve"
+msgstr "Sciogli"
+
+msgid "Dissolve this person? Photos do not change; the faces become free at the next grouping."
+msgstr "Sciogliere questa persona? Le foto non cambiano; i volti torneranno liberi al prossimo raggruppamento."
+
+msgid "Do not copy the selected rows"
+msgstr "Non copiare le righe selezionate"
+
+msgid "Double-click a table row to enlarge"
+msgstr "Doppio clic sulla riga della tabella per ingrandire"
+
+msgid "Double-click to reset"
+msgstr "Doppio clic per azzerare"
+
+msgid "Drag a rectangle on the photo"
+msgstr "Trascina un rettangolo sulla foto"
+
+msgid "Drag on the photo the rectangle to keep (Esc to cancel)."
+msgstr "Trascina sulla foto il rettangolo da tenere (Esc per annullare)."
+
+msgid "Duplicate"
+msgstr "Doppione"
+
+msgid "duplicate"
+msgstr "doppione"
+
+msgid "Duplicate groups: {0}, extra copies besides the one to keep: {1}. No file was touched."
+msgstr "{0} gruppi di doppioni, {1} copie oltre a quella da tenere. Nessun file è stato toccato."
+
+msgid "Duplicates"
+msgstr "Doppioni"
+
+msgid "duplicates"
+msgstr "doppioni"
+
+msgid "Duplicates only"
+msgstr "Solo doppioni"
+
+msgid "Effect"
+msgstr "Effetto"
+
+msgid "Enhanced detail"
+msgstr "Dettagli esaltati"
+
+msgid "Environment"
+msgstr "Ambiente"
+
+msgid "Environment and number of people, on this computer"
+msgstr "Ambiente e numero di persone, in locale"
+
+msgid "Environment and people"
+msgstr "Ambiente e persone"
+
+msgid "Error during the analysis:\n{0}"
+msgstr "Errore durante l'analisi:\n{0}"
+
+msgid "error: {0}"
+msgstr "errore: {0}"
+
+msgid "Everyone"
+msgstr "Tutte le persone"
+
+msgid "Everything to JPEG"
+msgstr "Tutto in JPEG"
+
+msgid "Exclude"
+msgstr "Escludi"
+
+msgid "Exclude bad photos"
+msgstr "Escludi foto brutte"
+
+msgid "Exclude duplicates"
+msgstr "Escludi doppioni"
+
+msgid "Exclude from the copy or include again (X)"
+msgstr "Escludi dalla copia o includi di nuovo (X)"
+
+msgid "Exclude quality below {0}"
+msgstr "Escludi qualità sotto {0}"
+
+msgid "Exclude selected"
+msgstr "Escludi selezionate"
+
+msgid "Exclude {0} photos with quality below {1} from the copy?"
+msgstr "Escludere dalla copia {0} foto con qualità sotto {1}?"
+
+msgid "excluded"
+msgstr "escluse"
+
+msgid "Excluded and not copied: {0}."
+msgstr "Escluse e non copiate: {0}."
+
+msgid "Excluded only"
+msgstr "Solo escluse"
+
+msgid "excluded · {0}"
+msgstr "esclusa · {0}"
+
+msgid "Exclusions"
+msgstr "Esclusioni"
+
+msgid "Exclusions chosen by hand are lost too."
+msgstr "Si perdono anche le esclusioni scelte a mano."
+
+msgid "Exclusions, conversion and copy"
+msgstr "Esclusioni, conversione e copia"
+
+msgid "EXIF block too large to add the orientation"
+msgstr "blocco EXIF troppo grande per aggiungere l'orientamento"
+
+msgid "EXIF thumbnail not removed from {0}: {1}"
+msgstr "Miniatura EXIF non rimossa da {0}: {1}"
+
+msgid "Exposure"
+msgstr "Esposizione"
+
+msgid "Extract multiple images"
+msgstr "Estrai le immagini multiple"
+
+msgid "Face"
+msgstr "Volto"
+
+msgid "Face data deleted from the catalog."
+msgstr "Dati dei volti cancellati dal catalogo."
+
+msgid "Face models missing in photolibre/models: "
+msgstr "Mancano i modelli dei volti in photolibre/models: "
+
+msgid "Face search failed for {0}: {1}"
+msgstr "Ricerca dei volti fallita per {0}: {1}"
+
+msgid "Faces"
+msgstr "Volti"
+
+msgid "Faces added automatically can be removed with “Not this person”."
+msgstr "I volti aggiunti da soli si possono togliere con «Non è questa persona»."
+
+msgid "Faces in"
+msgstr "Volti in"
+
+msgid "Faces not searched in this photo yet: AI page → Find faces."
+msgstr "Volti da cercare per questa foto: pagina AI → Cerca volti."
+
+msgid "Faces were already searched in {0} of {1} photos."
+msgstr "In {0} foto su {1} i volti sono già cercati."
+
+msgid "Faces, names and crops saved in the catalog"
+msgstr "Volti, nomi e ritagli salvati nel catalogo"
+
+msgid "Fair (orange) below"
+msgstr "Bruttina (arancione) sotto"
+
+msgid "fair {0}–{1}"
+msgstr "bruttina {0}–{1}"
+
+msgid "february"
+msgstr "febbraio"
+
+msgid "file change"
+msgstr "modifica file"
+
+msgid "file creation"
+msgstr "creazione file"
+
+msgid "File name"
+msgstr "Nome file"
+
+msgid "File not found (disk unplugged?):\n"
+msgstr "File non trovato (disco scollegato?):\n"
+
+msgid "Filters"
+msgstr "Filtri"
+
+msgid "Find"
+msgstr "Cerca"
+
+msgid "Find duplicates"
+msgstr "Trova doppioni"
+
+msgid "Find faces"
+msgstr "Cerca volti"
+
+msgid "Finds faces and groups similar ones, all on this computer"
+msgstr "Trova i volti e raggruppa quelli simili, tutto in locale"
+
+msgid "first "
+msgstr "primi "
+
+msgid "Fit"
+msgstr "Adatta"
+
+msgid "Folder for the converted photos"
+msgstr "Cartella per le foto convertite"
+
+msgid "Folder with the photos"
+msgstr "Cartella con le foto"
+
+msgid "Folders"
+msgstr "Cartelle"
+
+msgid "Format of the copy"
+msgstr "Formato nella copia"
+
+msgid "From"
+msgstr "Dal"
+
+msgid "From files with several images (burst HEIC) also saves name_2.jpg, name_3.jpg…"
+msgstr "Dai file con più immagini (HEIC a raffica) salva anche nome_2.jpg, nome_3.jpg…"
+
+msgid "from {0}"
+msgstr "da {0}"
+
+msgid "from {0} to {1}"
+msgstr "dal {0} al {1}"
+
+msgid "Gamma (midtones)"
+msgstr "Gamma (mezzitoni)"
+
+msgid "Geometry"
+msgstr "Geometria"
+
+msgid "good"
+msgstr "bella"
+
+msgid "Good"
+msgstr "Bella"
+
+msgid "Good ones"
+msgstr "Belle"
+
+msgid "good {0}–100"
+msgstr "bella {0}–100"
+
+msgid "Grouping similar faces…"
+msgstr "Raggruppo i volti simili…"
+
+msgid "HEIC to JPEG"
+msgstr "HEIC in JPEG"
+
+msgid "Height"
+msgstr "Altezza"
+
+msgid "Highlights"
+msgstr "Luci"
+
+msgid "Hold to see the photo without adjustments"
+msgstr "Tieni premuto per vedere la foto senza regolazioni"
+
+msgid "How alike two shots taken within 10 minutes must be.\nHigher: only near-identical photos. Press Find duplicates again."
+msgstr "Quanto devono assomigliarsi due scatti fatti entro 10 minuti.\nPiù alto: solo foto quasi identiche. Premi di nuovo Trova doppioni."
+
+msgid "How copied or converted photos are written."
+msgstr "Come si scrivono le foto copiate o convertite."
+
+msgid "How many photos to show when searching by description"
+msgstr "Quante foto mostrare quando si cerca per descrizione"
+
+msgid "Hue"
+msgstr "Tonalità"
+
+msgid "identical"
+msgstr "identica"
+
+msgid "Identical photos, resized copies and near-identical shots"
+msgstr "Foto identiche, copie ridimensionate e scatti quasi uguali"
+
+msgid "Ignore"
+msgstr "Ignora"
+
+msgid "Ignore (not a face)"
+msgstr "Ignora (non è un volto)"
+
+msgid "Images"
+msgstr "Immagini"
+
+msgid "Include"
+msgstr "Includi"
+
+msgid "Include all"
+msgstr "Includi tutte"
+
+msgid "Include selected"
+msgstr "Includi selezionate"
+
+msgid "indoor"
+msgstr "interno"
+
+msgid "invalid EXIF"
+msgstr "EXIF non valido"
+
+msgid "It is someone else…"
+msgstr "È un'altra persona…"
+
+msgid "It takes about {0} minutes."
+msgstr "Richiede circa {0} minuti."
+
+msgid "january"
+msgstr "gennaio"
+
+msgid "JPEG quality"
+msgstr "Qualità JPEG"
+
+msgid "Judge noise at 100%."
+msgstr "Il rumore si giudica al 100%."
+
+msgid "july"
+msgstr "luglio"
+
+msgid "june"
+msgstr "giugno"
+
+msgid "Language"
+msgstr "Lingua"
+
+msgid "Larger: finds small or distant people, but is slower"
+msgstr "Più grande: trova persone piccole o lontane, ma è più lento"
+
+msgid "Leave as is"
+msgstr "Lascia così"
+
+msgid "left as is"
+msgstr "lasciata così"
+
+msgid "Light"
+msgstr "Chiaro"
+
+msgid "Light and tone"
+msgstr "Luce"
+
+msgid "Loading models…"
+msgstr "Caricamento modelli…"
+
+msgid "Loading model…"
+msgstr "Caricamento modello…"
+
+msgid "Local contrast"
+msgstr "Contrasto locale"
+
+msgid "Looks for rotated photos in this source"
+msgstr "Cerca le foto ruotate in questa sorgente"
+
+msgid "low contrast"
+msgstr "poco contrasto"
+
+msgid "low resolution"
+msgstr "bassa risoluzione"
+
+msgid "Lower: finds more people, with more false positives"
+msgstr "Più bassa: trova più persone, con più falsi positivi"
+
+msgid "Make"
+msgstr "Marca"
+
+msgid "march"
+msgstr "marzo"
+
+msgid "may"
+msgstr "maggio"
+
+msgid "Merge"
+msgstr "Unisci"
+
+msgid "Merge this person with:"
+msgstr "Unisci questa persona con:"
+
+msgid "Merge with…"
+msgstr "Unisci con…"
+
+msgid "Minimum confidence"
+msgstr "Sicurezza minima"
+
+msgid "Minimum detection confidence"
+msgstr "Confidenza minima"
+
+msgid "Mirror"
+msgstr "Specchia"
+
+msgid "Model"
+msgstr "Modello"
+
+msgid "Model and settings…"
+msgstr "Modello e parametri…"
+
+msgid "Model error:\n{0}"
+msgstr "Errore con i modelli:\n{0}"
+
+msgid "Models"
+msgstr "Modelli"
+
+msgid "Models not present yet are downloaded on first use."
+msgstr "I modelli non ancora presenti si scaricano al primo uso."
+
+msgid "month"
+msgstr "mese"
+
+msgid "Month"
+msgstr "Mese"
+
+msgid "Month (07)"
+msgstr "Mese (07)"
+
+msgid "months {0}"
+msgstr "mesi {0}"
+
+msgid "mountain"
+msgstr "montagna"
+
+msgid "Move"
+msgstr "Sposta"
+
+msgid "Move to…"
+msgstr "Sposta in…"
+
+msgid "Multiple images not extracted from {0}: {1}"
+msgstr "Immagini multiple non estratte da {0}: {1}"
+
+msgid "Name"
+msgstr "Nome"
+
+msgid "name"
+msgstr "nome"
+
+msgid "Names and corrections are kept in any case."
+msgstr "Nomi e correzioni restano in ogni caso."
+
+msgid "Names and folders"
+msgstr "Nome e cartelle"
+
+msgid "Names, groups and corrections"
+msgstr "Nomi, gruppi e correzioni"
+
+msgid "Name…"
+msgstr "Dai un nome…"
+
+msgid "Needed for quality, similar photos and search."
+msgstr "Serve per qualità, foto simili e ricerca."
+
+msgid "New name"
+msgstr "Nuovo nome"
+
+msgid "New ones only ({0})"
+msgstr "Solo le nuove ({0})"
+
+msgid "Next (→)"
+msgstr "Successiva (→)"
+
+msgid "no country"
+msgstr "senza paese"
+
+msgid "No discarded person."
+msgstr "Nessuna persona scartata."
+
+msgid "No duplicate found."
+msgstr "Nessun doppione trovato."
+
+msgid "No duplicate to exclude: press Find duplicates first."
+msgstr "Nessun doppione da escludere: premi prima Trova doppioni."
+
+msgid "No face grouped: use “Find faces” in the AI page. At least three similar faces are needed to form a group."
+msgstr "Nessun volto raggruppato: usa «Cerca volti» nella pagina AI. Servono almeno tre volti simili per formare un gruppo."
+
+msgid "No image found in the source."
+msgstr "Nessuna immagine trovata nella sorgente."
+
+msgid "No originals in this Photos library (thumbnails are skipped): the photos may be only in iCloud or in another folder."
+msgstr "Nessun originale in questa libreria Foto (le miniature sono escluse): le foto possono essere solo in iCloud o in un'altra cartella."
+
+msgid "no people"
+msgstr "senza persone"
+
+msgid "No photo in the catalog for this source."
+msgstr "Nessuna foto nel catalogo per questa sorgente."
+
+msgid "No photo to change."
+msgstr "Nessuna foto da cambiare."
+
+msgid "No photo to copy. {0}"
+msgstr "Nessuna foto da copiare. {0}"
+
+msgid "No photo to copy: scan the source first."
+msgstr "Nessuna foto da copiare: analizza prima la sorgente."
+
+msgid "No photo to exclude with quality below {0}. Photos not analyzed have no score."
+msgstr "Nessuna foto da escludere con qualità sotto {0}. Le foto non analizzate non hanno un punteggio."
+
+msgid "No place"
+msgstr "Senza luogo"
+
+msgid "No rotation"
+msgstr "Nessuna rotazione"
+
+msgid "no town"
+msgstr "senza località"
+
+msgid "Noise reduction"
+msgstr "Riduzione rumore"
+
+msgid "None"
+msgstr "Nessuno"
+
+msgid "Not a face, or not interesting"
+msgstr "Non è un volto, o non interessa"
+
+msgid "not a JPEG file"
+msgstr "non è un file JPEG"
+
+msgid "Not this person"
+msgstr "Non è questa persona"
+
+msgid "Not {0}"
+msgstr "Non è {0}"
+
+msgid "november"
+msgstr "novembre"
+
+msgid "october"
+msgstr "ottobre"
+
+msgid "Old_photos"
+msgstr "Vecchie_foto"
+
+msgid "Only between two dates"
+msgstr "Solo tra due date"
+
+msgid "Only quality below"
+msgstr "Solo qualità sotto"
+
+msgid "Only suggestions to review"
+msgstr "Solo proposte da rivedere"
+
+msgid "Only the photo to keep of each group is copied"
+msgstr "Di ogni gruppo si copia solo la foto da tenere"
+
+msgid "Open or create the catalog"
+msgstr "Apri o crea il catalogo"
+
+msgid "Open with"
+msgstr "Apri con"
+
+msgid "Open with{0}"
+msgstr "Apri con{0}"
+
+msgid "Open with…"
+msgstr "Apri con…"
+
+msgid "Opened with {0}: {1}. The program works on the original file."
+msgstr "Aperte con {0}: {1}. Il programma lavora sul file originale."
+
+msgid "Opens the original file in another program"
+msgstr "Apre il file originale in un altro programma"
+
+msgid "Open{0}"
+msgstr "Apri{0}"
+
+msgid "Options"
+msgstr "Opzioni"
+
+msgid "Original file"
+msgstr "File originale"
+
+msgid "Original name"
+msgstr "Nome originale"
+
+msgid "Other application…"
+msgstr "Altra applicazione…"
+
+msgid "outdoor"
+msgstr "esterno"
+
+msgid "overexposed"
+msgstr "sovraesposta"
+
+msgid "Pencil drawing"
+msgstr "Disegno a matita"
+
+msgid "People"
+msgstr "Persone"
+
+msgid "people {0}"
+msgstr "persone {0}"
+
+msgid "People…"
+msgstr "Persone…"
+
+msgid "Person"
+msgstr "Persona"
+
+msgid "photo"
+msgstr "foto"
+
+msgid "Photos analyzed: {0}. Errors: {1}."
+msgstr "Analizzate {0} foto. Errori: {1}."
+
+msgid "Photos and the other catalog data are not touched."
+msgstr "Le foto e gli altri dati del catalogo non vengono toccati."
+
+msgid "Photos are not touched. The names you gave are lost."
+msgstr "Le foto non vengono toccate. I nomi dati si perdono."
+
+msgid "Photos back in the copy"
+msgstr "Foto di nuovo nella copia"
+
+msgid "Photos checked: {0}. Suggestions to review: {1}. Errors: {2}."
+msgstr "Controllate {0} foto: {1} proposte da rivedere. Errori: {2}."
+
+msgid "Photos copied: {0}, to {1}. Errors: {2}."
+msgstr "Copiate {0} foto in {1}. Errori: {2}."
+
+msgid "Photos excluded from the copy"
+msgstr "Foto escluse dalla copia"
+
+msgid "Photos searched: {0}, faces: {1}. Assigned to named people: {2}. Unnamed groups: {3}."
+msgstr "Cercate {0} foto: {1} volti. Assegnati a persone con nome: {2}. Gruppi senza nome: {3}."
+
+msgid "Photos tagged: {0}. Errors: {1}."
+msgstr "Etichettate {0} foto. Errori: {1}."
+
+msgid "Photos without EXIF"
+msgstr "Foto senza EXIF"
+
+msgid "Photos without EXIF use the file date."
+msgstr "Le foto senza EXIF usano la data del file."
+
+msgid "picture “{0}”"
+msgstr "immagine «{0}»"
+
+msgid "Place"
+msgstr "Luogo"
+
+msgid "place"
+msgstr "luogo"
+
+msgid "Place (Rome)"
+msgstr "Luogo (Roma)"
+
+msgid "place {0}"
+msgstr "luogo {0}"
+
+msgid "Places365 ResNet-18 (fast)"
+msgstr "Places365 ResNet-18 (veloce)"
+
+msgid "planned"
+msgstr "pianificata"
+
+msgid "Preferences"
+msgstr "Preferenze"
+
+msgid "Preferences saved."
+msgstr "Preferenze salvate."
+
+msgid "Preferences…"
+msgstr "Preferenze…"
+
+msgid "Preview and adjustments"
+msgstr "Anteprima e regolazioni"
+
+msgid "Preview not available:\n{0}"
+msgstr "Anteprima non disponibile:\n{0}"
+
+msgid "Preview with the suggested rotation ({0}° clockwise). If it is upright, confirm."
+msgstr "Anteprima con la rotazione proposta ({0}° orari). Se è dritta, conferma."
+
+msgid "Previous (←)"
+msgstr "Precedente (←)"
+
+msgid "Programs (*)"
+msgstr "Programmi (*)"
+
+msgid "Put in the Old_photos folder"
+msgstr "Metti in cartella Vecchie_foto"
+
+msgid "Put {0} excluded photos back in the copy?"
+msgstr "Rimettere nella copia {0} foto escluse?"
+
+msgid "quality"
+msgstr "qualità"
+
+msgid "Quality"
+msgstr "Qualità"
+
+msgid "quality below {0}"
+msgstr "qualità sotto {0}"
+
+msgid "quality {0}"
+msgstr "qualità {0}"
+
+msgid "Quality, duplicate fingerprints and search data"
+msgstr "Qualità, impronte per i doppioni e dati per la ricerca"
+
+msgid "Rating"
+msgstr "Voto"
+
+msgid "Rating “{0}”: {1} photos."
+msgstr "Voto «{0}»: {1} foto."
+
+msgid "Reading"
+msgstr "Lettura"
+
+msgid "Reading EXIF…"
+msgstr "Lettura EXIF…"
+
+msgid "Reading stopped, partial result: identical files not read yet are missing. {0}"
+msgstr "Lettura interrotta, risultato parziale: i file identici non ancora letti mancano. {0}"
+
+msgid "Remove crop"
+msgstr "Togli ritaglio"
+
+msgid "Remove rating"
+msgstr "Togli il voto"
+
+msgid "Removes every adjustment"
+msgstr "Toglie tutte le regolazioni"
+
+msgid "Removes every exclusion of this source"
+msgstr "Annulla tutte le esclusioni di questa sorgente"
+
+msgid "Removes name and faces from this person"
+msgstr "Toglie nome e volti da questa persona"
+
+msgid "Removes the selected faces; they will not be given back"
+msgstr "Toglie i volti selezionati; non le verranno ridati"
+
+msgid "Rename…"
+msgstr "Cambia nome…"
+
+msgid "Reset"
+msgstr "Azzera"
+
+msgid "Restore person"
+msgstr "Recupera persona"
+
+msgid "review"
+msgstr "rivedi"
+
+msgid "Review"
+msgstr "Rivedi"
+
+msgid "Rotate (R)"
+msgstr "Ruota (R)"
+
+msgid "Rotate 90° ↻"
+msgstr "Ruota 90° ↻"
+
+msgid "Rotate by hand"
+msgstr "Ruota a mano"
+
+msgid "Rotated photos"
+msgstr "Foto ruotate"
+
+msgid "Rotated {0}° clockwise (confirmed)."
+msgstr "Ruotata di {0}° orari (confermata)."
+
+msgid "Rotation"
+msgstr "Rotazione"
+
+msgid "Rotation check failed for {0}: {1}"
+msgstr "Controllo rotazione fallito per {0}: {1}"
+
+msgid "rotation not supported for {0} files"
+msgstr "rotazione non supportata per i file {0}"
+
+msgid "rotation suggestions"
+msgstr "proposte di rotazione"
+
+msgid "Rotation updated for {0} photos. Applies to the next copies."
+msgstr "Rotazione aggiornata per {0} foto. Vale per le prossime copie."
+
+msgid "Run AI on all again"
+msgstr "Riapplica AI a tutte"
+
+msgid "Same as the original"
+msgstr "Come l'originale"
+
+msgid "Same as the system"
+msgstr "Come il sistema"
+
+msgid "Same as “Show all”"
+msgstr "Come «Mostra tutte»"
+
+msgid "same image"
+msgstr "stessa immagine"
+
+msgid "Saturation"
+msgstr "Saturazione"
+
+msgid "Save"
+msgstr "Salva"
+
+msgid "Saves the selected rows as JPEG in a folder of your choice"
+msgstr "Salva in JPEG le righe selezionate in una cartella a scelta"
+
+msgid "Add to catalog"
+msgstr "Aggiungi al catalogo"
+
+msgid "Scan stopped after {0} of {1} photos, saved. "
+msgstr "Scansione interrotta dopo {0} foto su {1}, salvate. "
+
+msgid "Add the source to the catalog first."
+msgstr "Aggiungi prima la sorgente al catalogo."
+
+msgid "scanned"
+msgstr "analizzata"
+
+msgid "Scene"
+msgstr "Scena"
+
+msgid "Score colors and duplicate photos."
+msgstr "Colori del punteggio e foto doppie."
+
+msgid "sea"
+msgstr "mare"
+
+msgid "Search"
+msgstr "Ricerca"
+
+msgid "search"
+msgstr "ricerca"
+
+msgid "Search all again"
+msgstr "Ricerca di nuovo in tutte"
+
+msgid "Search only the ready ones"
+msgstr "Cerca solo in quelle pronte"
+
+msgid "Search: birthday cake 2010, sea summer…"
+msgstr "Cerca: torta di compleanno 2010, mare estate…"
+
+msgid "Select a photo\nto preview it"
+msgstr "Seleziona una foto\nper l'anteprima"
+
+msgid "Select a valid source folder."
+msgstr "Seleziona una cartella sorgente valida."
+
+msgid "Select in the table the photos to copy the adjustments to."
+msgstr "Seleziona nella tabella le foto a cui copiare le regolazioni."
+
+msgid "Select one or more rows to convert."
+msgstr "Seleziona una o più righe da convertire."
+
+msgid "Select one or more rows."
+msgstr "Seleziona una o più righe."
+
+msgid "Select the destination folder."
+msgstr "Seleziona la cartella di destinazione."
+
+msgid "Selected only ({0})"
+msgstr "Solo selezionate ({0})"
+
+msgid "Selected rows"
+msgstr "Righe selezionate"
+
+msgid "september"
+msgstr "settembre"
+
+msgid "Set the threshold in the Images page or in Preferences"
+msgstr "La soglia si imposta nella pagina Immagini o nelle Preferenze"
+
+msgid "Shadows"
+msgstr "Ombre"
+
+msgid "Sharpness"
+msgstr "Nitidezza"
+
+msgid "Show all"
+msgstr "Mostra tutte"
+
+msgid "Show discarded people"
+msgstr "Mostra le persone scartate"
+
+msgid "Show faces"
+msgstr "Mostra i volti"
+
+msgid "Show photo"
+msgstr "Mostra foto"
+
+msgid "Show technical columns"
+msgstr "Mostra colonne tecniche"
+
+msgid "Show the technical columns"
+msgstr "Mostra le colonne tecniche"
+
+msgid "Showing {0} of {1}  ·  filter: {2}"
+msgstr "Mostrate {0} di {1}  ·  filtro: {2}"
+
+msgid "similar"
+msgstr "simile"
+
+msgid "similar from "
+msgstr "simili dal "
+
+msgid "Similar ones too ({0})"
+msgstr "Anche i simili ({0})"
+
+msgid "Similar shots from"
+msgstr "Scatti simili dal"
+
+msgid "Skip analyzed ones"
+msgstr "Salta già analizzate"
+
+msgid "Skip checked ones"
+msgstr "Salta già controllate"
+
+msgid "Skip tagged ones"
+msgstr "Salta già etichettate"
+
+msgid "Skip those already done, or redo every tag?"
+msgstr "Vuoi saltare quelle già fatte o rifare tutte le etichette?"
+
+msgid "Skip those already done, or redo everything?"
+msgstr "Vuoi saltare quelle già fatte o rifare tutto?"
+
+msgid "Skipped {0}: {1}"
+msgstr "Saltata {0}: {1}"
+
+msgid "Source"
+msgstr "Sorgente"
+
+msgid "Source folder"
+msgstr "Cartella sorgente"
+
+msgid "Source, destination, catalog and file names"
+msgstr "Sorgente, destinazione, catalogo e nomi dei file"
+
+msgid "SQLite (*.sqlite *.db)"
+msgstr "SQLite (*.sqlite *.db)"
+
+msgid "SQLite catalog"
+msgstr "Catalogo SQLite"
+
+msgid "SQLite file"
+msgstr "File SQLite"
+
+msgid "Status"
+msgstr "Stato"
+
+msgid "Stop"
+msgstr "Interrompi"
+
+msgid "Stopped after {0} of {1} photos, saved and grouped. “New ones only” resumes with the rest. {2}"
+msgstr "Interrotta dopo {0} foto su {1}, salvate e raggruppate. «Solo le nuove» riprende dalle altre. {2}"
+
+msgid "Stopped after {0} of {1} photos, saved: {2} suggestions. “Skip checked ones” resumes with the rest."
+msgstr "Interrotto dopo {0} foto su {1}, salvate: {2} proposte. «Salta già controllate» riprende dalle altre."
+
+msgid "Stopped, the files already converted remain. {0}"
+msgstr "Interrotta, i file già convertiti restano. {0}"
+
+msgid "Stopped: tags of {0} of {1} photos saved. “Skip tagged ones” resumes with the rest."
+msgstr "Interrotto: salvate le etichette di {0} foto su {1}. «Salta già etichettate» riprende dalle altre."
+
+msgid "Stopped: {0} of {1} photos saved. “Skip analyzed ones” resumes with the rest."
+msgstr "Interrotta: salvate {0} foto su {1}. «Salta già analizzate» riprende dalle altre."
+
+msgid "Straighten (tenths of a degree)"
+msgstr "Raddrizza (decimi di grado)"
+
+msgid "Style"
+msgstr "Stile"
+
+msgid "Stylized"
+msgstr "Stilizzata"
+
+msgid "Subject, year, month or season, place, people.\nE.g. children in the snow  ·  sea summer at Rimini  ·  blurry photos 2008"
+msgstr "Soggetto, anno, mese o stagione, luogo, persone.\nEs. bambini sulla neve  ·  mare estate a Rimini  ·  foto sfocate 2008"
+
+msgid "suggested rotation {0}°, not confirmed yet"
+msgstr "rotazione proposta {0}°, non ancora confermata"
+
+msgid "suggested {0}° ↻ ({1:.0%})"
+msgstr "proposta {0}° ↻ ({1:.0%})"
+
+msgid "Table"
+msgstr "Tabella"
+
+msgid "Tag with AI"
+msgstr "Etichetta con AI"
+
+msgid "Tagging"
+msgstr "Etichetta"
+
+msgid "Tagging failed for {0}: {1}"
+msgstr "Etichetta fallita per {0}: {1}"
+
+msgid "Tags deleted for {0} photos."
+msgstr "Etichette cancellate per {0} foto."
+
+msgid "Tags: environment and people"
+msgstr "Etichette: ambiente e persone"
+
+msgid "Temperature"
+msgstr "Temperatura"
+
+msgid "That photo is not in the source shown."
+msgstr "Quella foto non è nella sorgente mostrata."
+
+msgid "the default program"
+msgstr "il programma predefinito"
+
+msgid "The file is inside a Photos library: if the program changes it, the library may be damaged."
+msgstr "Il file è dentro una libreria Foto: se il programma lo modifica, la libreria può rovinarsi."
+
+msgid "The folder {0} is not available."
+msgstr "La cartella {0} non è disponibile."
+
+msgid "The language changes the next time PhotoLibre starts."
+msgstr "La lingua cambia al prossimo avvio di PhotoLibre."
+
+msgid "The model that counts people."
+msgstr "Il modello che conta le persone."
+
+msgid "The model that recognizes indoor, sea and mountain."
+msgstr "Il modello che riconosce interno, mare e montagna."
+
+msgid "The name applies to every face of the group"
+msgstr "Il nome vale per tutti i volti del gruppo"
+
+msgid "the name is empty"
+msgstr "il nome è vuoto"
+
+msgid "The photo to keep of each group is copied."
+msgstr "Di ogni gruppo si copia la foto da tenere."
+
+msgid "The red threshold also applies to the “Only quality below” filter, to exclusion from the copy and to the “bad photos” search."
+msgstr "La soglia rossa vale anche per il filtro «Solo qualità sotto», per l'esclusione dalla copia e per la ricerca «foto brutte»."
+
+msgid "The rotations you already decided stay valid."
+msgstr "Le rotazioni che hai già deciso restano comunque valide."
+
+msgid "The score is only technical: check the photos with “Only quality below”, in the Images page."
+msgstr "Il punteggio è solo tecnico: controlla le foto con «Solo qualità sotto», nella pagina Immagini."
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "They are the same person"
+msgstr "Sono la stessa persona"
+
+msgid "They replace light, color, detail and effect of those photos. Each one keeps its crop, straightening and mirroring."
+msgstr "Sostituiscono luce, colore, dettaglio ed effetto di quelle foto. Ritaglio, raddrizzamento e specchiatura di ciascuna restano."
+
+msgid "This is…"
+msgstr "È di…"
+
+msgid "time"
+msgstr "ora"
+
+msgid "Time (183005)"
+msgstr "Ora (183005)"
+
+msgid "Tint (green / magenta)"
+msgstr "Tinta (verde / magenta)"
+
+msgid "To"
+msgstr "Al"
+
+msgid "To another person, also a new one"
+msgstr "A un'altra persona, anche nuova"
+
+msgid "to keep"
+msgstr "da tenere"
+
+msgid "To review"
+msgstr "Da rivedere"
+
+msgid "Town"
+msgstr "Località"
+
+msgid "town {0}"
+msgstr "località {0}"
+
+msgid "Type what to look for: a subject, a year, a place…"
+msgstr "Scrivi cosa cercare: un soggetto, un anno, un luogo…"
+
+msgid "uncertain"
+msgstr "incerto"
+
+msgid "Unknown or not interesting: hidden and not proposed again"
+msgstr "Sconosciuta o che non interessa: sparisce e non viene più riproposta"
+
+msgid "unknown rating: {0}"
+msgstr "voto sconosciuto: {0}"
+
+msgid "Unnamed"
+msgstr "Senza nome"
+
+msgid "Unnamed no. {0}"
+msgstr "Senza nome n. {0}"
+
+msgid "unrated"
+msgstr "senza voto"
+
+msgid "Unrated"
+msgstr "Senza voto"
+
+msgid "Unreadable photo: {0}"
+msgstr "Foto non leggibile: {0}"
+
+msgid "Unreadable stylesheet: {0}"
+msgstr "Foglio di stile non leggibile: {0}"
+
+msgid "Unreadable {0}: {1}"
+msgstr "Non leggibile {0}: {1}"
+
+msgid "Use only the ready ones"
+msgstr "Cerca solo con quelle pronte"
+
+msgid "Use the file creation date"
+msgstr "Usa data di creazione del file"
+
+msgid "Where to copy them, sorted"
+msgstr "Dove copiarle ordinate"
+
+msgid "Who"
+msgstr "Chi"
+
+msgid "Who do the {0} selected faces belong to?"
+msgstr "A chi appartengono i {0} volti scelti?"
+
+msgid "Who is it?"
+msgstr "Chi è?"
+
+msgid "Whole photo (0)"
+msgstr "Tutta la foto (0)"
+
+msgid "Width"
+msgstr "Larghezza"
+
+msgid "with {0}"
+msgstr "con {0}"
+
+msgid "Year"
+msgstr "Anno"
+
+msgid "year"
+msgstr "anno"
+
+msgid "Year  (2024/)"
+msgstr "Anno  (2024/)"
+
+msgid "Year (2024)"
+msgstr "Anno (2024)"
+
+msgid "Year / Month  (2024/2024-07/)"
+msgstr "Anno / Mese  (2024/2024-07/)"
+
+msgid "year {0}"
+msgstr "anno {0}"
+
+msgid "Year, date and place"
+msgstr "Anno, data e luogo"
+
+msgid "YOLO medium (more precise)"
+msgstr "YOLO medium (più preciso)"
+
+msgid "YOLO nano (fast)"
+msgstr "YOLO nano (veloce)"
+
+msgid "YOLO small (balanced)"
+msgstr "YOLO small (bilanciato)"
+
+msgid "You are about to open {0} files at once."
+msgstr "Stai per aprire {0} file insieme."
+
+msgid "{0}\n\nThe copies already made remain."
+msgstr "{0}\n\nLe copie già fatte restano."
+
+msgid "{0}\n\nThe photos already read are saved."
+msgstr "{0}\n\nLe foto già lette sono salvate."
+
+msgid "{0}\n{1} photos"
+msgstr "{0}\n{1} foto"
+
+msgid "{0}  ({1}); click again to remove the rating"
+msgstr "{0}  ({1}); un altro clic toglie il voto"
+
+msgid "{0}  ·  {1} faces"
+msgstr "{0}  ·  {1} volti"
+
+msgid "{0}  ·  {1} photos  (no. {2})"
+msgstr "{0}  ·  {1} foto  (n. {2})"
+
+msgid "{0} of {1}"
+msgstr "{0} di {1}"
+
+msgid "{0} of {1} photos are already analyzed."
+msgstr "{0} foto su {1} sono già analizzate."
+
+msgid "{0} of {1} photos are already checked."
+msgstr "{0} foto su {1} sono già controllate."
+
+msgid "{0} of {1} photos are already tagged."
+msgstr "{0} foto su {1} sono già etichettate."
+
+msgid "{0} of {1} photos are not analyzed yet."
+msgstr "{0} foto su {1} non sono ancora analizzate."
+
+msgid "{0} people"
+msgstr "{0} persone"
+
+msgid "{0} photos  ·  {1}"
+msgstr "{0} foto  ·  {1}"
+
+msgid "{0} photos are identical or the same image. {1} are similar shots, which may be different photos: check them before excluding."
+msgstr "{0} foto sono identiche o la stessa immagine. {1} sono scatti simili, che possono essere foto diverse: controllale prima di escluderle."
+
+msgid "{0} photos in the catalog for this source."
+msgstr "{0} foto nel catalogo per questa sorgente."
+
+msgid "{0} photos scanned: {1} new, {2} already in the catalog (updated)."
+msgstr "{0} foto analizzate: {1} nuove, {2} già nel catalogo (aggiornate)."
+
+msgid "{0}: {1}. Excluded in total: {2}."
+msgstr "{0}: {1}. Escluse in tutto: {2}."
+
+msgid "“Automatic” uses the style of this operating system."
+msgstr "«Automatico» usa lo stile di questo sistema operativo."
+
+msgid "“{0}” already exists: merge the two groups?"
+msgstr "«{0}» esiste già: unire i due gruppi?"
+
+msgid "File"
+msgstr "File"
+
+msgid "Folder"
+msgstr "Cartella"
+
+msgid "Original folder"
+msgstr "Cartella di origine"
+
+msgid "Create or open your photo library"
+msgstr "Crea o apri la tua libreria di foto"
+
+msgid "The library is a folder where PhotoLibre keeps your photos, tidied by date.\nFirst time? Press “New” and choose a name, for example “My photos”. Next times press “Open” and pick that folder."
+msgstr "La libreria è una cartella in cui PhotoLibre conserva le tue foto, ordinate per data.\nÈ la prima volta? Premi «Nuova» e scegli un nome, per esempio «Le mie foto». Le volte successive premi «Apri» e scegli quella cartella."
+
+msgid "Import your photos"
+msgstr "Importa le tue foto"
+
+msgid "Press “…” and choose the folder, card or disk with the photos, write an event name if you like (concert, birthday…), then press “Import”.\nPhotos are copied: your originals are not touched. Identical files are imported only once."
+msgstr "Premi «…» e scegli la cartella, la scheda o il disco con le foto, se vuoi scrivi il nome di un evento (concerto, compleanno…), poi premi «Importa».\nLe foto vengono copiate: gli originali non sono toccati. I file identici vengono importati una sola volta."
+
+msgid "Let PhotoLibre look at the photos"
+msgstr "Fai guardare le foto a PhotoLibre"
+
+msgid "Press “Analyze images” and wait. Then press “Find duplicates”. Faces, tags and rotation are optional.\nYou can press “Stop” at any time and resume later."
+msgstr "Premi «Analizza immagini» e aspetta. Poi premi «Trova doppioni». Volti, tag e rotazione sono facoltativi.\nPuoi premere «Interrompi» in qualsiasi momento e riprendere più tardi."
+
+msgid "Check the results"
+msgstr "Controlla i risultati"
+
+msgid "Tick “Duplicates only” or “Only quality below” to see the problem photos. Click a photo to see it, double-click to enlarge it.\nMark “Good” the ones you surely want to keep, “Discard” the ones you do not want."
+msgstr "Spunta «Solo doppioni» o «Solo qualità sotto» per vedere le foto con problemi. Clicca una foto per vederla, fai doppio clic per ingrandirla.\nSegna «Bella» quelle che vuoi sicuramente tenere, «Scarta» quelle che non vuoi."
+
+msgid "Clean up"
+msgstr "Fai pulizia"
+
+msgid "Tick what to remove, then press “Remove proposed photos”: you see how many before confirming.\nChanged your mind? Press “Undo last removal”."
+msgstr "Spunta che cosa rimuovere, poi premi «Rimuovi le foto proposte»: prima di confermare vedi quante sono.\nHai cambiato idea? Premi «Annulla l’ultima rimozione»."
+
+msgid "◀ Back"
+msgstr "◀ Indietro"
+
+msgid "Next ▶"
+msgstr "Avanti ▶"
+
+msgid "Stops after the current photo: what is done is saved"
+msgstr "Si ferma dopo la foto in corso: il lavoro fatto è salvato"
+
+msgid "New"
+msgstr "Nuova"
+
+msgid "Create a library: a folder with your photos and its database"
+msgstr "Crea una libreria: una cartella con le tue foto e il suo database"
+
+msgid "Open"
+msgstr "Apri"
+
+msgid "Open a library you already have"
+msgstr "Apri una libreria che hai già"
+
+msgid "The library in use is shown in the window title."
+msgstr "La libreria in uso è indicata nel titolo della finestra."
+
+msgid "Library"
+msgstr "Libreria"
+
+msgid "Import from"
+msgstr "Importa da"
+
+msgid "E.g. concert, birthday…"
+msgstr "Es. concerto, compleanno…"
+
+msgid "Added to the name of the destination folder. Leave empty for none."
+msgstr "Aggiunto al nome della cartella di destinazione. Lascia vuoto per non usarlo."
+
+msgid "Import"
+msgstr "Importa"
+
+msgid "Copies into the library the photos it does not have yet"
+msgstr "Copia nella libreria le foto che non ha ancora"
+
+msgid "Show"
+msgstr "Mostra"
+
+msgid "Hide duplicates"
+msgstr "Nascondi doppioni"
+
+msgid "Of each group of duplicates only the photo to keep is shown."
+msgstr "Di ogni gruppo di doppioni si vede solo la foto da tenere."
+
+msgid "Hide discarded"
+msgstr "Nascondi scartate"
+
+msgid "Hides the photos rated “Discard”."
+msgstr "Nasconde le foto votate «Scarta»."
+
+msgid "Hide"
+msgstr "Nascondi"
+
+msgid "The photos rated “Discard”."
+msgstr "Le foto votate «Scarta»."
+
+msgid "Identical files and resized copies: the photo to keep of each group stays."
+msgstr "File identici e copie ridimensionate: di ogni gruppo resta la foto da tenere."
+
+msgid "Similar shots"
+msgstr "Scatti simili"
+
+msgid "Near-identical shots, which may be different photos."
+msgstr "Scatti quasi identici, che possono essere foto diverse."
+
+msgid "Photos with a quality score below the level."
+msgstr "Foto con un punteggio di qualità sotto il livello."
+
+msgid "below "
+msgstr "sotto "
+
+msgid "The same threshold as the Check page and Preferences"
+msgstr "La stessa soglia della pagina Controlla e delle Preferenze"
+
+msgid "A photo rated “Good” is never proposed."
+msgstr "Una foto votata «Bella» non viene mai proposta."
+
+msgid "What to remove"
+msgstr "Che cosa rimuovere"
+
+msgid "Move files to the trash"
+msgstr "Sposta i file nel cestino"
+
+msgid "Ticked: the files are kept in the library trash.\nNot ticked: they are deleted, and “Undo” copies them again from the folder they came from."
+msgstr "Spuntato: i file restano nel cestino della libreria.\nNon spuntato: vengono eliminati, e «Annulla» li ricopia dalla cartella da cui provengono."
+
+msgid "Remove proposed photos…"
+msgstr "Rimuovi le foto proposte…"
+
+msgid "Removes the photos ticked above"
+msgstr "Rimuove le foto indicate dalle spunte qui sopra"
+
+msgid "Remove"
+msgstr "Rimozione"
+
+msgid "Undo"
+msgstr "Annulla"
+
+msgid "Export"
+msgstr "Esporta"
+
+msgid "Folder with the photos to import"
+msgstr "Cartella con le foto da importare"
+
+msgid "Open a library"
+msgstr "Apri una libreria"
+
+msgid "New library"
+msgstr "Nuova libreria"
+
+msgid "Looking for photos…"
+msgstr "Cerco le foto…"
+
+msgid "Importing"
+msgstr "Importazione"
+
+msgid "The files move to the trash of the library. “Undo” brings them back."
+msgstr "I file vanno nel cestino della libreria. «Annulla» li riporta indietro."
+
+msgid "The files are DELETED from the library. “Undo” can only copy them again from the folder they came from: photos whose original is not available now are left where they are."
+msgstr "I file vengono ELIMINATI dalla libreria. «Annulla» può solo ricopiarli dalla cartella da cui provengono: le foto il cui originale ora non è disponibile restano dove sono."
+
+msgid "Removing…"
+msgstr "Rimuovo…"
+
+msgid "Removing"
+msgstr "Rimozione"
+
+msgid "Restore a removal"
+msgstr "Ripristina una rimozione"
+
+msgid "Removal to restore:"
+msgstr "Rimozione da ripristinare:"
+
+msgid "Restoring…"
+msgstr "Ripristino…"
+
+msgid "Restoring"
+msgstr "Ripristino"
+
+msgid "An analysis is running: wait for it or press Stop."
+msgstr "È in corso un’analisi: aspetta che finisca o premi Interrompi."
+
+msgid "1 Library"
+msgstr "1 Libreria"
+
+msgid "2 Import"
+msgstr "2 Importa"
+
+msgid "3 Analyze"
+msgstr "3 Analizza"
+
+msgid "4 Check"
+msgstr "4 Controlla"
+
+msgid "5 Clean up"
+msgstr "5 Pulisci"
+
+msgid "Event name"
+msgstr "Nome evento"
+
+msgid "Remove selected…"
+msgstr "Rimuovi selezionate…"
+
+msgid "Removes the rows selected in the table"
+msgstr "Rimuove le righe selezionate nella tabella"
+
+msgid "Undo last removal"
+msgstr "Annulla l’ultima rimozione"
+
+msgid "Restore a removal…"
+msgstr "Ripristina una rimozione…"
+
+msgid "Create or open a library first (step 1)."
+msgstr "Prima crea o apri una libreria (fase 1)."
+
+msgid "Choose the folder with the photos to import."
+msgstr "Scegli la cartella con le foto da importare."
+
+msgid "Import some photos first (step 2)."
+msgstr "Prima importa delle foto (fase 2)."
+
+msgid "The library is empty: import some photos (step 2)."
+msgstr "La libreria è vuota: importa delle foto (fase 2)."
+
+msgid "Nothing to remove with these choices."
+msgstr "Con queste scelte non c’è niente da rimuovere."
+
+msgid "Nothing to remove with these choices. Quality and duplicates need step 3 first."
+msgstr "Con queste scelte non c’è niente da rimuovere. Per qualità e doppioni serve prima la fase 3."
+
+msgid "Remove photos"
+msgstr "Rimuovi foto"
+
+msgid "Photos removed: {0}."
+msgstr "Foto rimosse: {0}."
+
+msgid "There is no removal to undo."
+msgstr "Non ci sono rimozioni da annullare."
+
+msgid "Photos restored: {0}."
+msgstr "Foto ripristinate: {0}."
+
+msgid "Stopping…"
+msgstr "Interruzione…"
+
+msgid "Step {0} of {1} — {2}"
+msgstr "Fase {0} di {1} — {2}"
+
+msgid "Imported: {0} of {1}. Already in the library: {2}."
+msgstr "Importate: {0} di {1}. Già nella libreria: {2}."
+
+msgid " Warning: {0} duplicate groups would be left with no photo."
+msgstr " Attenzione: {0} gruppi di doppioni resterebbero senza nessuna foto."
+
+msgid " Kept because the original is not available: {0}."
+msgstr " Tenute perché l’originale non è disponibile: {0}."
+
+msgid "  ·  files deleted"
+msgstr "  ·  file eliminati"
+
+msgid " Not restored: {0} (original missing or changed)."
+msgstr " Non ripristinate: {0} (originale mancante o modificato)."
+
+msgid "Rotation updated for {0} photos."
+msgstr "Rotazione aggiornata per {0} foto."
+
+msgid "There is no library in {0}. Use “New” to create one."
+msgstr "In {0} non c’è nessuna libreria. Usa «Nuova» per crearne una."
+
+msgid "No image found in the folder."
+msgstr "Nessuna immagine trovata nella cartella."
+
+msgid " Removed before, not imported again: {0}."
+msgstr " Rimosse in precedenza, non reimportate: {0}."
+
+msgid "Stopped. Press “Import” again to continue. {0}"
+msgstr "Interrotto. Premi di nuovo «Importa» per continuare. {0}"
+
+msgid "{0} photos in the library."
+msgstr "{0} foto nella libreria."
+
+msgid "Proposed: {0} ({1})."
+msgstr "Proposte: {0} ({1})."
+
+msgid "Remove {0} photos from the library?"
+msgstr "Rimuovere {0} foto dalla libreria?"
+
+msgid "duplicates hidden"
+msgstr "doppioni nascosti"
+
+msgid "discarded hidden"
+msgstr "scartate nascoste"
+
+msgid "Cannot create the folder:\n{0}"
+msgstr "Impossibile creare la cartella:\n{0}"
+
+msgid "The library {0} is not available."
+msgstr "La libreria {0} non è disponibile."
+
+msgid "Cannot open the library:\n{0}"
+msgstr "Impossibile aprire la libreria:\n{0}"
+
+msgid "{0}\n\nThe photos already imported remain."
+msgstr "{0}\n\nLe foto già importate restano."
+
+msgid "bad {0}"
+msgstr "brutte {0}"
+
+msgid "duplicates {0}"
+msgstr "doppioni {0}"
+
+msgid "similar shots {0}"
+msgstr "scatti simili {0}"
+
+msgid "low quality {0}"
+msgstr "bassa qualità {0}"
+
+msgid "chosen by hand {0}"
+msgstr "scelte a mano {0}"
+
+msgid "{0}  ·  {1} photos"
+msgstr "{0}  ·  {1} foto"
+
+msgid "imported"
+msgstr "importata"
+
+msgid "How converted photos are written."
+msgstr "Come vengono scritte le foto convertite."
+
+msgid "Conversion keeps date, GPS and orientation. Multi-image files (such as burst HEIC) give name_2.jpg, name_3.jpg…"
+msgstr "La conversione conserva data, GPS e orientamento. I file con più immagini (come le raffiche HEIC) producono nome_2.jpg, nome_3.jpg…"
+
+msgid "Not removed {0}: {1}"
+msgstr "Non rimossa {0}: {1}"
+
+msgid "Not restored {0}: {1}"
+msgstr "Non ripristinata {0}: {1}"
+
+msgid "Not imported {0}: {1}"
+msgstr "Non importata {0}: {1}"
+
+msgid "the original {0} is missing or has changed"
+msgstr "l’originale {0} manca o è cambiato"
+
+msgid "Press “…” and choose the folder, card or disk with the photos, then press “Import”.\nPhotos are copied: your originals are not touched. Identical files are imported only once."
+msgstr "Premi «…» e scegli la cartella, la scheda o il disco con le foto, poi premi «Importa».\nLe foto vengono copiate: gli originali non sono toccati. I file identici vengono importati una sola volta."
+
+msgid "Tick “Duplicates only” or “Only quality below” to see the problem photos, and mark them “Good” or “Discard”.\nTo name an event: select its photos (Shift or {0} for several), then press “Set event…”."
+msgstr "Spunta «Solo doppioni» o «Solo qualità sotto» per vedere le foto con problemi, e segnale «Bella» o «Scarta».\nPer dare il nome a un evento: seleziona le sue foto (Maiusc o {0} per più d’una), poi premi «Assegna evento…»."
+
+msgid "Event"
+msgstr "Evento"
+
+msgid "Set event…"
+msgstr "Assegna evento…"
+
+msgid "Set event"
+msgstr "Assegna evento"
+
+msgid "Gives the selected photos an event name and moves them to its folder"
+msgstr "Dà alle foto selezionate il nome di un evento e le sposta nella sua cartella"
+
+msgid "Select the photos of the event in the table first."
+msgstr "Prima seleziona nella tabella le foto dell’evento."
+
+msgid "Event of the {0} selected photos (e.g. concert, birthday…).\nLeave empty to remove it."
+msgstr "Evento delle {0} foto selezionate (es. concerto, compleanno…).\nLascia vuoto per toglierlo."
+
+msgid "Moving photos…"
+msgstr "Sposto le foto…"
+
+msgid "Moving"
+msgstr "Spostamento"
+
+msgid "Event “{0}” set on {1} photos."
+msgstr "Evento «{0}» assegnato a {1} foto."
+
+msgid "Event removed from {0} photos."
+msgstr "Evento tolto da {0} foto."
+
+msgid "No event"
+msgstr "Nessun evento"
+
+msgid "All events"
+msgstr "Tutti gli eventi"
+
+msgid "event {0}"
+msgstr "evento {0}"
+
+msgid "no event"
+msgstr "senza evento"
+
+msgid "Event not set for {0}: {1}"
+msgstr "Evento non assegnato a {0}: {1}"
+
+msgid "Empty queue"
+msgstr "Svuota la coda"
+
+msgid "The job in progress goes on"
+msgstr "Il lavoro in corso continua"
+
+msgid "Queued: {0}. It starts by itself, on the new photos only."
+msgstr "In coda: {0}. Parte da solo, solo sulle foto nuove."
+
+msgid "Next: {0}"
+msgstr "Poi: {0}"
+
+msgid " Queue emptied: {0} jobs not started."
+msgstr " Coda svuotata: {0} lavori non avviati."
+
+msgid "Import {0}"
+msgstr "Importa {0}"
+
+msgid "Rotation check"
+msgstr "Controllo rotazione"
+
+msgid "Then analyze and find duplicates"
+msgstr "Poi analizza e trova doppioni"
+
+msgid "After importing, step 3 starts by itself."
+msgstr "Dopo l’importazione la fase 3 parte da sola."
+
+msgid "Press “Analyze images”, then “Find duplicates”: you need not wait, jobs queue up. Faces, tags and rotation are optional.\n“Stop” stops everything; you can resume later."
+msgstr "Premi «Analizza immagini», poi «Trova doppioni»: non serve aspettare, i lavori si mettono in coda. Volti, tag e rotazione sono facoltativi.\n«Interrompi» ferma tutto; potrai riprendere più tardi."
+
+msgid "A job is running: wait for it or press Stop."
+msgstr "È in corso un lavoro: aspetta che finisca o premi Interrompi."
+
+msgid "Double-click to open the editor"
+msgstr "Doppio clic per aprire l’editor"
+
+msgid "Hide the guide (you can show it again from Preferences)"
+msgstr "Nascondi la guida (puoi mostrarla di nuovo dalle Preferenze)"
+
+msgid "Hide the guide"
+msgstr "Nascondi la guida"
+
+msgid "Guide hidden: you can show it again from Preferences."
+msgstr "Guida nascosta: puoi mostrarla di nuovo dalle Preferenze."
+
+msgid "Show the guide again"
+msgstr "Mostra di nuovo la guida"
+
+msgid "The step-by-step instructions above the table"
+msgstr "Le istruzioni passo per passo sopra la tabella"
+
+msgid "Guide"
+msgstr "Guida"
+
+msgid "This folder is synced with iCloud or another cloud service."
+msgstr "Questa cartella è sincronizzata con iCloud o un altro servizio cloud."
+
+msgid "The system may remove photos from the disk and download them again when needed: analysis becomes very slow. Better choose an external disk, or a folder outside Desktop and Documents."
+msgstr "Il sistema può togliere le foto dal disco e riscaricarle quando servono: l’analisi diventa molto lenta. Meglio scegliere un disco esterno, o una cartella fuori da Scrivania e Documenti."
+
+msgid "Create it here anyway"
+msgstr "Crea comunque qui"
+
+msgid "This library is synced with the cloud: analysis may become very slow. Better keep it on an external disk, or outside Desktop and Documents."
+msgstr "Questa libreria è sincronizzata con il cloud: l’analisi può diventare molto lenta. Meglio tenerla su un disco esterno, o fuori da Scrivania e Documenti."
+
+msgid "Photos not on this disk now: {0}."
+msgstr "Foto non presenti ora sul disco: {0}."
+
+msgid "Missing photos"
+msgstr "Foto assenti"
+
+msgid "Fix missing photos…"
+msgstr "Sistema le foto assenti…"
+
+msgid "Fix missing photos"
+msgstr "Sistema le foto assenti"
+
+msgid "Photos whose file is missing or empty: copies them again from the original, or removes them"
+msgstr "Foto il cui file manca o è vuoto: le ricopia dall’originale, oppure le toglie"
+
+msgid "No missing photos: every file is in place."
+msgstr "Nessuna foto assente: tutti i file sono al loro posto."
+
+msgid "{0} photos have a missing or empty file."
+msgstr "{0} foto hanno il file mancante o vuoto."
+
+msgid "Where the original is still in its folder and unchanged, it is copied again. The others are removed from the library: “Undo” tries the original again."
+msgstr "Se l’originale è ancora nella sua cartella ed è uguale, viene ricopiato. Le altre vengono tolte dalla libreria: «Annulla» riprova dall’originale."
+
+msgid "Fix"
+msgstr "Sistema"
+
+msgid "Recovered from the original: {0}. Removed: {1}."
+msgstr "Recuperate dall’originale: {0}. Tolte: {1}."
+
+msgid "Stopped. {0}"
+msgstr "Interrotto. {0}"
+
+msgid "Checking photos…"
+msgstr "Controllo le foto…"
+
+msgid "Recovering"
+msgstr "Recupero"
+
+msgid "Missing or empty files: {0}."
+msgstr "File mancanti o vuoti: {0}."
+
+msgid "Every file is in place."
+msgstr "Tutti i file sono al loro posto."
+
+msgid "Photos with a missing or empty file: {0}. Fix them in step 5 (“Fix missing photos…”)."
+msgstr "Foto con il file mancante o vuoto: {0}. Sistemale nella fase 5 («Sistema le foto assenti…»)."
+
+msgid "Not repaired {0}: {1}"
+msgstr "Non sistemata {0}: {1}"
+
+msgid "Remove discarded photos…"
+msgstr "Rimuovi foto scartate…"
+
+msgid "Removes all the photos rated “Discard”"
+msgstr "Toglie tutte le foto con il voto «Scarta»"
+
+msgid "No photo is rated “Discard”."
+msgstr "Nessuna foto ha il voto «Scarta»."
+
+msgid "No duplicates left. There are {0} similar shots: tick “Similar shots” to remove them too."
+msgstr "Non restano doppioni. Ci sono {0} scatti simili: spunta «Scatti simili» per togliere anche quelli."
+
+msgid "Only 100% identical"
+msgstr "Solo identici al 100%"
+
+msgid "Only files with exactly the same bytes: resized or edited copies stay"
+msgstr "Solo i file uguali byte per byte: le copie ridotte o ritoccate restano"
+
+msgid " Kept because the photo to keep of their group is missing or changed: {0}."
+msgstr " Lasciati perché la foto da tenere del loro gruppo manca o è cambiata: {0}."
+
+msgid "{0} photos are not analyzed yet: run step 3 “Analyze images”, then “Find duplicates”."
+msgstr "{0} foto non sono ancora analizzate: esegui la fase 3 «Analizza immagini», poi «Trova doppioni»."
+
+msgid "No 100% identical duplicates left. There are {0} resized or edited copies: untick “Only 100% identical” to remove them too."
+msgstr "Non restano doppioni identici al 100%. Ci sono {0} copie ridotte o ritoccate: togli la spunta da «Solo identici al 100%» per togliere anche quelle."
+
+msgid "Nothing to remove with these choices: no duplicates left. After importing new photos run “Find duplicates” again (step 3)."
+msgstr "Con queste scelte non c’è niente da togliere: non restano doppioni. Dopo aver importato foto nuove esegui di nuovo «Trova doppioni» (fase 3)."
+
+msgid "There are {0} duplicates: tick “Duplicates” to remove them."
+msgstr "Ci sono {0} doppioni: spunta «Doppioni» per toglierli."
+
+msgid "damaged file"
+msgstr "danneggiata"
+
+msgid "macOS does not let PhotoLibre read the Photos library."
+msgstr "macOS non lascia leggere a PhotoLibre la libreria di Foto."
+
+msgid "Two ways:\n\n1. Give PhotoLibre “Full Disk Access”: System Settings → Privacy & Security → Full Disk Access, turn on PhotoLibre (or Terminal, if you start it from there), then close and reopen PhotoLibre.\n\n2. Or, more reliable with iCloud Photos: in Photos select the photos, File → Export → Export Unmodified Originals… into a folder, then import that folder. Photos also downloads from iCloud the ones that are not on this Mac."
+msgstr "Due strade:\n\n1. Dai a PhotoLibre «Accesso completo al disco»: Impostazioni di Sistema → Privacy e sicurezza → Accesso completo al disco, attiva PhotoLibre (o il Terminale, se la avvii da lì), poi chiudi e riapri PhotoLibre.\n\n2. Oppure, più sicura con Foto di iCloud: in Foto seleziona le foto, Archivio → Esporta → Esporta originali non modificati… in una cartella, poi importa quella cartella. Foto scarica da iCloud anche quelle che non sono su questo Mac."
+
+msgid "macOS does not let PhotoLibre read this folder."
+msgstr "macOS non lascia leggere a PhotoLibre questa cartella."
+
+msgid "System Settings → Privacy & Security → Full Disk Access: turn on PhotoLibre (or Terminal, if you start it from there), then close and reopen PhotoLibre."
+msgstr "Impostazioni di Sistema → Privacy e sicurezza → Accesso completo al disco: attiva PhotoLibre (o il Terminale, se la avvii da lì), poi chiudi e riapri PhotoLibre."
+
+msgid "Open System Settings"
+msgstr "Apri Impostazioni di Sistema"
+
+msgid "No originals in this Photos library (thumbnails are skipped): with iCloud Photos they may be only in iCloud. In Photos use File → Export → Export Unmodified Originals…, then import that folder."
+msgstr "Nessun originale in questa libreria di Foto (le miniature si saltano): con Foto di iCloud possono essere solo su iCloud. In Foto usa Archivio → Esporta → Esporta originali non modificati…, poi importa quella cartella."
+
+msgid "document"
+msgstr "documento"
+
+msgid "Origin"
+msgstr "Provenienza"
+
+msgid "from WhatsApp"
+msgstr "da WhatsApp"
+
+msgid "not from WhatsApp"
+msgstr "non da WhatsApp"
+
+msgid "Remove WhatsApp photos…"
+msgstr "Rimuovi foto WhatsApp…"
+
+msgid "Removes the photos saved from WhatsApp, except those rated “Good”"
+msgstr "Toglie le foto salvate da WhatsApp, tranne quelle votate «Bella»"
+
+msgid "from WhatsApp {0}"
+msgstr "da WhatsApp {0}"
+
+msgid "No photo from WhatsApp to remove."
+msgstr "Nessuna foto da WhatsApp da togliere."
+
+msgid "The photos from WhatsApp left ({0}) are rated “Good”: they stay."
+msgstr "Le foto da WhatsApp rimaste ({0}) sono votate «Bella»: restano."

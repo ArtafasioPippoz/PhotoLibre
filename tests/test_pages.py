@@ -1,0 +1,726 @@
+"""Le 10 pagine della barra e i comandi al loro posto.
+
+    .venv/bin/python -m unittest tests.test_pages
+"""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+
+from photolibre import prefs  # noqa: E402
+
+APP = QApplication.instance() or QApplication([])
+
+PAGES = ["folder", "copy", "ai", "twins", "people", "rotate", "calendar", "filter", "wand",
+         "undo"]
+
+
+class Window:
+    """Una finestra con le preferenze in un file temporaneo."""
+
+    def __enter__(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved, prefs.PATH = prefs.PATH, Path(self.tmp.name) / "user.json"
+        from photolibre.app import MainWindow
+        self.window = MainWindow()
+        self.window.resize(1280, 720 - 60)
+        self.window.show()
+        APP.processEvents()
+        return self.window
+
+    def __exit__(self, *exc):
+        self.window.close()
+        prefs.PATH = self.saved
+        self.tmp.cleanup()
+
+
+def page_buttons(window, key: str) -> list[str]:
+    page = window.sidebar.pages[key]
+    return [b.text() for b in page.findChildren(QPushButton)]
+
+
+class PagesTest(unittest.TestCase):
+    def test_ten_pages_in_order_and_all_on_screen(self) -> None:
+        with Window() as window:
+            self.assertEqual(list(window.sidebar.buttons), PAGES)
+            from photolibre.app import STEPS
+            self.assertEqual([step[0] for step in STEPS], PAGES)
+            from photolibre.nav_bar import NavigationBar
+            self.assertIsInstance(window.sidebar, NavigationBar)  # la barra di ChartLibre
+            last = window.sidebar.button("settings")  # Preferenze, in fondo
+            bottom = last.mapTo(window, last.rect().bottomLeft()).y()
+            self.assertLessEqual(bottom, window.height())
+
+    def test_commands_on_their_page(self) -> None:
+        with Window() as window:
+            expect = {
+                "folder": ["Export…", "Convert selected…", "Remove selected…"],
+                "ai": ["Analyze images", "Remove discarded photos…", "Remove low quality…",
+                       "Fix missing photos…", "Tag with AI"],
+                "twins": ["Find duplicates", "Delete duplicates…"],
+                "people": ["Find faces", "People…"],
+                "rotate": ["Check", "Confirm suggestion", "Rotate 90° ↻", "Leave as is"],
+                "calendar": ["Set event…"],
+                "undo": ["Undo last removal", "Restore a removal…"],
+            }
+            for key, texts in expect.items():
+                found = page_buttons(window, key)
+                for text in texts:
+                    self.assertIn(text, found, key)
+            every = [t for key in PAGES for t in page_buttons(window, key)]
+            self.assertNotIn("Remove proposed photos…", every)
+            self.assertIn("Remove WhatsApp photos…", page_buttons(window, "filter"))
+            self.assertEqual(every.count("Remove WhatsApp photos…"), 1)
+
+    def test_removing_commands_are_red(self) -> None:
+        red = {"Clear tags", "Remove discarded photos…", "Remove low quality…",
+               "Delete duplicates…", "Delete face data…", "Remove WhatsApp photos…",
+               "Remove selected…"}
+        with Window() as window:
+            found = {b.text() for key in PAGES
+                     for b in window.sidebar.pages[key].findChildren(QPushButton)
+                     if b.property("danger")}
+            self.assertEqual(found, red)
+            from photolibre import themes
+            for dark in (False, True):
+                sheet = themes.stylesheet("automatic", dark)
+                self.assertIn('QPushButton[danger="true"]', sheet)
+                self.assertIn("#ff6961" if dark else "#d70015", sheet)
+
+    def test_threshold_shared_between_analyze_and_filters(self) -> None:
+        with Window() as window:
+            window.level_spin.setValue(33)
+            self.assertEqual(window.bad_spin.value(), 33)
+            window.bad_spin.setValue(41)
+            self.assertEqual(window.level_spin.value(), 41)
+
+
+class AnalyzeTest(unittest.TestCase):
+    def test_ai_tags_queued_after_analysis_and_remembered(self) -> None:
+        with Window() as window:
+            window.ai_tags_check.setChecked(True)
+            self.assertTrue(prefs.get("window")["ai_tags"])
+            window._src = lambda: Path("/nowhere")
+            window.catalog = object()
+            import photolibre.app as app_module
+            saved = app_module.core.missing_visual
+            app_module.core.missing_visual = lambda catalog, src: (5, 5)
+            window._launch_analysis = lambda *args: setattr(window, "_job", object())
+            try:
+                window.analyze_images()
+            finally:
+                app_module.core.missing_visual = saved
+                window._job, window.catalog = None, None
+            self.assertEqual([name for name, _start in window._queue], ["Tag with AI"])
+
+
+class WhatsAppFilterTest(unittest.TestCase):
+    def test_only_whatsapp_rows_shown(self) -> None:
+        from PIL import Image
+        from photolibre import repository
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "camera"
+            source.mkdir()
+            for name, colour in (("IMG_0001.jpg", "blue"), ("IMG-20230101-WA0001.jpg", "red"),
+                                 ("IMG-20230102-WA0002.jpg", "green")):
+                Image.new("RGB", (40, 30), colour).save(source / name)
+            self.assertTrue(window.open_repository(str(Path(tmp) / "Library"), create=True))
+            repository.import_photos(window.catalog, source, "anno", "{n}", "anno")
+            window.refresh_table()
+            shown = lambda: sum(not window.table.isRowHidden(r)  # noqa: E731
+                                for r in range(window.table.rowCount()))
+            self.assertEqual(shown(), 3)
+            window.whatsapp_check.setChecked(True)
+            self.assertEqual(shown(), 2)
+            self.assertIn("WhatsApp", window.filter_label.text())
+            window.reset_filters()
+            self.assertFalse(window.whatsapp_check.isChecked())
+            self.assertEqual(shown(), 3)
+
+
+class DuplicatesPageTest(unittest.TestCase):
+    def test_thumbnails_keeper_and_delete(self) -> None:
+        from PIL import Image
+        from photolibre import repository
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "camera"
+            source.mkdir()
+            for name, colour in (("A.jpg", "blue"), ("B.jpg", "red"), ("C.jpg", "green"),
+                                 ("D.jpg", "white")):
+                Image.new("RGB", (60, 40), colour).save(source / name)
+            self.assertTrue(window.open_repository(str(Path(tmp) / "Library"), create=True))
+            catalog = window.catalog
+            repository.import_photos(catalog, source, "anno", "{n}", "anno")
+            ids = {Path(r["origin_file"]).stem: r["id"] for r in catalog.conn.execute(
+                "SELECT id, origin_file FROM photos")}
+            catalog.set_duplicates(list(ids.values()), [
+                (ids["A"], 1, "da tenere", True), (ids["B"], 1, "stessa immagine", False),
+                (ids["C"], 1, "simile", False)])
+            window.rm_similar_check.setChecked(False)
+            window.rm_exact_check.setChecked(False)
+            window.sidebar.select("twins")
+            APP.processEvents()
+            view = window.dup_view
+            self.assertIs(window.content.currentWidget(), view)
+            self.assertEqual(len(view.groups), 1)
+            group = view.groups[0]
+            self.assertTrue(group.body.isVisibleTo(view))  # i primi gruppi sono aperti
+            self.assertEqual(group.header.width(), group.header.height())  # quadratino
+            group.header.click()
+            self.assertFalse(group.body.isVisibleTo(view))
+            group.title.mousePressEvent(None)  # anche il titolo apre e chiude
+            self.assertTrue(group.body.isVisibleTo(view))
+            self.assertFalse(group.cards[0].image.pixmap().isNull())
+            self.assertEqual(view.checked_ids(), [ids["B"]])
+            window.rm_similar_check.setChecked(True)
+            self.assertEqual(sorted(view.checked_ids()), sorted([ids["B"], ids["C"]]))
+            self.assertIn("2 copies to delete", view.summary.text())
+
+            # Tieni B: A diventa una copia, il catalogo lo sa
+            card_b = next(c for c in view.groups[0].cards if c.row_id == ids["B"])
+            card_b.keep.click()
+            self.assertEqual(catalog.row(ids["B"])["dup_keep"], 1)
+            self.assertEqual(catalog.row(ids["A"])["dup_keep"], 0)
+            self.assertEqual(catalog.row(ids["C"])["dup_kind"], "simile")
+            card_b = next(c for c in view.groups[0].cards if c.row_id == ids["B"])
+            self.assertFalse(card_b.delete.isEnabled())
+
+            # Elimina solo A, tolta la spunta a C
+            for card in view.groups[0].cards:
+                card.delete.setChecked(card.row_id == ids["A"])
+            window._ask = lambda *args: "Remove"
+            window.remove_duplicates()
+            left = {r["id"] for r in catalog.conn.execute("SELECT id FROM photos")}
+            self.assertNotIn(ids["A"], left)
+            self.assertTrue({ids["B"], ids["C"], ids["D"]} <= left)
+
+            window.sidebar.select("filter")
+            self.assertIs(window.content.currentWidget(), window.table)
+
+
+class PeopleTest(unittest.TestCase):
+    def test_threshold_and_recheck_ignored(self) -> None:
+        import numpy as np
+        from photolibre import core
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            window.match_spin.setValue(40)
+            self.assertEqual(prefs.get("faces")["match"], 40)
+            catalog = core.Catalog(Path(tmp) / "c.sqlite")
+            rng = np.random.default_rng(1)
+            base = rng.normal(size=128).astype(np.float32)
+            base /= np.linalg.norm(base)
+
+            def near(amount: float) -> bytes:
+                v = base + amount * rng.normal(size=128).astype(np.float32)
+                return (v / np.linalg.norm(v)).astype(np.float32).tobytes()
+
+            anna = catalog.add_person("Anna")
+            for photo in range(3):
+                catalog.conn.execute(
+                    "INSERT INTO faces (photo_id, score, side, vector, person_id, confirmed) "
+                    "VALUES (?, 0.9, 80, ?, ?, 1)", (photo, near(0.02), anna))
+            # un volto difficile (somiglianza circa 0,45) e uno ignorato
+            other = rng.normal(size=128).astype(np.float32)
+            other -= (other @ base) * base
+            other /= np.linalg.norm(other)
+            hard = (0.45 * base + np.sqrt(1 - 0.45 ** 2) * other).astype(np.float32).tobytes()
+            catalog.conn.execute("INSERT INTO faces (photo_id, score, side, vector) "
+                                 "VALUES (10, 0.75, 30, ?)", (hard,))
+            catalog.conn.execute("INSERT INTO faces (photo_id, score, side, vector, ignored) "
+                                 "VALUES (11, 0.9, 80, ?, 1)", (near(0.02),))
+            catalog.conn.commit()
+            similarity = float(np.frombuffer(hard, np.float32) @ base)
+            self.assertTrue(0.40 < similarity < 0.50, similarity)
+            self.assertEqual(core.face_counts(catalog), (1, 1))
+            self.assertEqual(core.group_faces(catalog)[0], 0)  # 50 %: non riconosciuto
+            self.assertEqual(core.recheck_faces(catalog, 0.40, False)[0], 1)
+            self.assertEqual(core.recheck_faces(catalog, 0.40, True)[0], 2)  # più l'ignorato
+            self.assertEqual(core.face_counts(catalog), (0, 0))
+            catalog.close()
+
+
+class PeopleWindowTest(unittest.TestCase):
+    def test_quick_bar_sort_and_review_selected(self) -> None:
+        import numpy as np
+        from photolibre.people_window import PeopleWindow, ROLE
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            from PIL import Image
+            from photolibre import repository
+            source = Path(tmp) / "camera"
+            source.mkdir()
+            for n in range(1, 8):
+                Image.new("RGB", (40, 30), (n * 30, 0, 0)).save(source / f"P{n}.jpg")
+            self.assertTrue(window.open_repository(str(Path(tmp) / "Library"), create=True))
+            catalog = window.catalog
+            repository.import_photos(catalog, source, "anno", "{n}", "anno")
+            photo = {int(Path(r["origin_file"]).stem[1:]): r["id"] for r in catalog.conn.execute(
+                "SELECT id, origin_file FROM photos")}
+            vector = np.ones(128, np.float32).tobytes()
+
+            def faces(person, photos) -> None:
+                for n in photos:
+                    catalog.conn.execute(
+                        "INSERT INTO faces (photo_id, score, side, vector, person_id) "
+                        "VALUES (?, 0.9, 80, ?, ?)", (photo[n], vector, person))
+
+            anna, bruno = catalog.add_person("Anna"), catalog.add_person("Bruno")
+            faces(anna, [1, 2])
+            faces(bruno, [3, 4, 5])
+            unknown = catalog.conn.execute("INSERT INTO people (name) VALUES (NULL)").lastrowid
+            faces(unknown, [6, 7])
+            catalog.conn.commit()
+            covers = catalog.person_covers()
+            for person in catalog.people():  # una query: stessi numeri e stesso primo volto
+                faces = catalog.person_faces(person["id"])
+                self.assertEqual(covers[person["id"]], (faces[0]["thumb"], person["photos"]))
+            self.assertEqual(set(catalog.person_covers([photo[1], photo[6]])), {anna, unknown})
+            people = PeopleWindow(window)
+            people.sort_box.setCurrentIndex(people.sort_box.findData("name"))
+            self.assertEqual(prefs.get("window")["people_sort"], "name")
+            names = [people.people.item(i).data(ROLE) for i in range(people.people.count())]
+            self.assertEqual(names, [anna, bruno, unknown])
+            people.sort_box.setCurrentIndex(people.sort_box.findData("photos"))
+            names = [people.people.item(i).data(ROLE) for i in range(people.people.count())]
+            self.assertEqual(names, [bruno, anna, unknown])
+            self.assertEqual([b.text() for b in people.quick], ["1 · Bruno", "2 · Anna"])
+            self.assertIn("[1]", people.people.item(0).text())
+            self.assertNotIn("[", people.people.item(2).text())  # senza nome: nessun tasto
+            people.people.setCurrentRow(2)  # il gruppo senza nome: si sposta tutto
+            self.assertTrue(people.quick[1].isEnabled())
+            people.quick[1].click()
+            self.assertEqual(len(catalog.person_faces(anna)), 4)
+            self.assertNotIn(unknown, [p["id"] for p in catalog.people()])
+            # ora Anna ha più foto: prima nella lista e nella barra
+            self.assertEqual([b.text() for b in people.quick], ["1 · Anna", "2 · Bruno"])
+            people.refresh(bruno)  # Bruno, con nome: solo i volti scelti
+            self.assertFalse(people.quick[0].isEnabled())
+            people.faces.item(0).setSelected(True)
+            self.assertTrue(people.quick[0].isEnabled())
+            self.assertFalse(people.quick[1].isEnabled())  # è lui
+            people._quick_key(0)
+            self.assertEqual(len(catalog.person_faces(bruno)), 2)
+            self.assertEqual(len(catalog.person_faces(anna)), 5)
+            people.set_photos([photo[1], photo[6]])  # solo volti di Anna
+            people.refresh()
+            self.assertEqual(people.people.count(), 1)
+            self.assertEqual(people.people.currentItem().data(ROLE), anna)
+            self.assertEqual({people.faces.item(i).data(ROLE + 1)
+                              for i in range(people.faces.count())}, {photo[1], photo[6]})
+            self.assertFalse(people.show_all.isHidden())
+            people.show_all.click()
+            self.assertIsNone(people.photo_ids)
+            people.resize(1000, 640)
+            self.assertLessEqual(people.minimumSizeHint().width(), 1280)
+            people.close()
+
+
+class EventsTest(unittest.TestCase):
+    def test_names_without_dates(self) -> None:
+        from photolibre.repository import event_from_folder
+        for folder, event in (("2023-08 Vacanze Sardegna", "Vacanze Sardegna"),
+                              ("Natale_2021", "Natale"), ("20230812_Matrimonio", "Matrimonio"),
+                              ("12.08.2023 - Compleanno", "Compleanno"),
+                              ("Gita (2018-05-01)", "Gita"), ("DCIM", ""), ("100APPLE", ""),
+                              ("2019", ""), ("WhatsApp Images", "")):
+            self.assertEqual(event_from_folder(folder), event, folder)
+
+    def test_dialog_sets_edited_names(self) -> None:
+        from PIL import Image
+        from photolibre import repository
+        from photolibre.events_dialog import EventsDialog
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "card"
+            for folder, colour in (("2023-08 Vacanze Sardegna", "red"), ("DCIM", "blue"),
+                                   ("Natale_2021", "green")):
+                (base / folder).mkdir(parents=True)
+                Image.new("RGB", (40, 30), colour).save(base / folder / "IMG_1.jpg")
+            self.assertTrue(window.open_repository(str(Path(tmp) / "Library"), create=True))
+            repository.import_photos(window.catalog, base, "anno", "{n}", "anno")
+            window.refresh_table()
+            proposals = repository.events_from_folders(window.catalog)
+            self.assertEqual(sorted(p["event"] for p in proposals),
+                             ["Natale", "Vacanze Sardegna"])
+
+            def run(dialog: EventsDialog) -> int:
+                for r in range(dialog.table.rowCount()):
+                    item = dialog.table.item(r, 0)
+                    if item.text() == "Natale":
+                        item.setText("Natale in montagna")
+                return EventsDialog.DialogCode.Accepted
+
+            import photolibre.app as app_module
+            saved = app_module.EventsDialog.exec
+            app_module.EventsDialog.exec = run
+            try:
+                window.events_from_folders()
+            finally:
+                app_module.EventsDialog.exec = saved
+            events = sorted(r[0] for r in window.catalog.conn.execute(
+                "SELECT event FROM photos WHERE event IS NOT NULL"))
+            self.assertEqual(events, ["Natale in montagna", "Vacanze Sardegna"])
+            self.assertEqual(repository.events_from_folders(window.catalog), [])
+
+
+class EnhanceTest(unittest.TestCase):
+    def _library(self, window, tmp: str):
+        from PIL import Image
+        from photolibre import repository
+        source = Path(tmp) / "camera"
+        source.mkdir()
+        frames = [Image.new("RGB", (50, 40), c) for c in ("red", "green", "blue")]
+        frames[0].save(source / "BURST.tif", save_all=True, append_images=frames[1:])
+        Image.new("RGB", (50, 40), "white").save(source / "single.jpg")
+        self.assertTrue(window.open_repository(str(Path(tmp) / "Library"), create=True))
+        repository.import_photos(window.catalog, source, "anno", "{n}", "anno")
+        return {Path(r["origin_file"]).stem: r["id"] for r in window.catalog.conn.execute(
+            "SELECT id, origin_file FROM photos")}
+
+    def test_extract_multiple_images_into_library(self) -> None:
+        from photolibre import repository
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            ids = self._library(window, tmp)
+            catalog = window.catalog
+            catalog.conn.execute("UPDATE photos SET event='Gita' WHERE id=?", (ids["BURST"],))
+            catalog.conn.commit()
+            result = repository.extract_into_library(catalog, list(ids.values()))
+            self.assertEqual((result["files"], result["extracted"]), (1, 2))
+            rows = catalog.conn.execute(
+                "SELECT file_name, event FROM photos WHERE file_name LIKE '%\\_%.jpg' "
+                "ESCAPE '\\'").fetchall()
+            self.assertEqual(len(rows), 2)
+            self.assertTrue(all(r["event"] == "Gita" for r in rows))
+            again = repository.extract_into_library(catalog, list(ids.values()))
+            self.assertEqual((again["extracted"], again["skipped"]), (0, 1))
+
+    def test_upscale_pipeline_with_a_small_network(self) -> None:
+        from PIL import Image
+        from photolibre import repository, upscale
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            ids = self._library(window, tmp)
+            saved = upscale._net
+            upscale._net = upscale._build()(nf=8, blocks=1).eval()  # pesi a caso: solo il giro
+            try:
+                result = repository.upscale_into_library(window.catalog, [ids["single"]], 2)
+            finally:
+                upscale._net = saved
+            self.assertEqual(result["done"], 1)
+            row = window.catalog.conn.execute(
+                "SELECT * FROM photos WHERE file_name LIKE '%_x2.jpg'").fetchone()
+            with Image.open(row["src_path"]) as im:
+                self.assertEqual(im.size, (100, 80))
+            self.assertEqual((row["width"], row["height"]), (100, 80))
+
+    def test_straighten_finds_the_tilt(self) -> None:
+        from PIL import Image, ImageDraw
+        from photolibre import tools
+        image = Image.new("RGB", (800, 600), "white")
+        draw = ImageDraw.Draw(image)
+        for y in range(100, 600, 100):  # righe orizzontali, poi la foto si inclina
+            draw.line((40, y, 760, y), fill="black", width=4)
+        tilted = image.rotate(4, resample=Image.Resampling.BICUBIC, fillcolor="white")
+        self.assertAlmostEqual(tools.tilt(tilted), 4, delta=0.5)
+        self.assertAlmostEqual(tools.tilt(tools.straighten(tilted)) or 0, 0, delta=0.5)
+        with self.assertRaises(tools.NothingToDo):
+            tools.straighten(image)
+
+    def test_perspective_makes_verticals_parallel(self) -> None:
+        import cv2
+        import numpy as np
+        from PIL import Image, ImageDraw
+        from photolibre import tools
+        width, height = 800, 600
+        image = Image.new("RGB", (width, height), "white")
+        draw = ImageDraw.Draw(image)
+        for x in range(100, 800, 120):  # un palazzo: verticali e qualche piano
+            draw.line((x, 20, x, 580), fill="black", width=4)
+        # fotografato dal basso: in alto le verticali si stringono (a = 0,8)
+        a = 0.8
+        src = np.float32([[0, 0], [width, 0], [width, height], [0, height]])
+        dst = np.float32([[(1 - a) / 2 * width, 0], [(1 + a) / 2 * width, 0],
+                          [width, height], [0, height]])
+        matrix = cv2.getPerspectiveTransform(src, dst)
+        tilted = Image.fromarray(cv2.warpPerspective(
+            np.asarray(image), matrix, (width, height), borderValue=(255, 255, 255)))
+        found = tools.keystone(tilted)
+        self.assertIsNotNone(found)
+        self.assertAlmostEqual(found[0], a, delta=0.03)
+        fixed = tools.perspective(tilted)
+        again = tools.keystone(fixed)
+        self.assertAlmostEqual(again[0], 1, delta=0.03)
+        with self.assertRaises(tools.NothingToDo):
+            tools.perspective(image)
+
+    def test_geometry_three_axes(self) -> None:
+        import cv2
+        import numpy as np
+        from PIL import Image, ImageDraw
+        from photolibre import tools
+        width, height = 800, 600
+        image = Image.new("RGB", (width, height), "white")
+        draw = ImageDraw.Draw(image)
+        for x in range(100, 800, 120):
+            draw.line((x, 20, x, 580), fill="black", width=4)
+        a = 0.8
+        src = np.float32([[0, 0], [width, 0], [width, height], [0, height]])
+        dst = np.float32([[(1 - a) / 2 * width, 0], [(1 + a) / 2 * width, 0],
+                          [width, height], [0, height]])
+        tilted = Image.fromarray(cv2.warpPerspective(
+            np.asarray(image), cv2.getPerspectiveTransform(src, dst), (width, height),
+            borderValue=(255, 255, 255)))
+        roll, pitch, yaw = tools.auto_geometry(tilted)
+        self.assertNotEqual(pitch, 0)
+        fixed = tools.geometry(tilted, roll, pitch, yaw)
+        self.assertAlmostEqual(tools.keystone(fixed)[0], 1, delta=0.03)
+        self.assertLessEqual(fixed.width, width)
+        self.assertAlmostEqual(fixed.width / fixed.height, width / height, delta=0.02)
+        self.assertEqual(tools.geometry(image, 5, -10, 12, crop=False).size, (width, height))
+        rotated = image.rotate(4, resample=Image.Resampling.BICUBIC, fillcolor="white")
+        self.assertAlmostEqual(tools.tilt(tools.geometry(rotated, -4, 0, 0)) or 0, 0,
+                               delta=0.5)
+
+    def test_geometry_dialog_saves_new_photos(self) -> None:
+        import time
+        from unittest import mock
+        from PySide6.QtWidgets import QDialog
+        from photolibre import app as app_module, geometry_dialog
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            ids = self._library(window, tmp)
+            photos = [(window.catalog.row(i)["src_path"], 0) for i in ids.values()]
+            dialog = geometry_dialog.GeometryDialog(photos)
+            self.assertFalse(dialog.save.isEnabled())
+            self.assertIn("2", dialog.save.text())
+            self.assertFalse(dialog.previous.isEnabled())
+            dialog.next.click()
+            self.assertEqual(dialog.index, 1)
+            self.assertFalse(dialog.next.isEnabled())
+            dialog.spins["yaw"].setValue(8)
+            self.assertEqual(dialog.sliders["yaw"].value(), 80)
+            dialog.sliders["roll"].setValue(-25)
+            self.assertEqual(dialog.values(), (-2.5, 0.0, 8.0))
+            dialog._render()
+            self.assertTrue(dialog.save.isEnabled())
+            size = dialog.sizeHint()
+            self.assertLessEqual(size.width(), 1280)
+            self.assertLessEqual(size.height(), 680)
+            self.assertIn("Rotate and perspective…", page_buttons(window, "wand"))
+            window.refresh_table()
+            window._select_ids(set(ids.values()))
+            compared = []
+            with mock.patch.object(geometry_dialog.GeometryDialog, "exec",
+                                   return_value=QDialog.DialogCode.Accepted), \
+                    mock.patch.object(geometry_dialog.GeometryDialog, "values",
+                                      return_value=(3.0, 0.0, 0.0)), \
+                    mock.patch.object(app_module.CompareDialog, "exec",
+                                      lambda dialog: compared.append(len(dialog.pairs))):
+                window.adjust_geometry()
+                deadline = time.time() + 20
+                while window._job_running() and time.time() < deadline:
+                    APP.processEvents()
+                    time.sleep(0.01)
+                APP.processEvents()
+            new = [r["id"] for r in window.catalog.conn.execute(
+                "SELECT id FROM photos WHERE file_name LIKE '%_adjusted.jpg'")]
+            self.assertEqual(len(new), 2)
+            self.assertEqual(compared, [2])
+            self.assertEqual(set(window.selected_ids()), set(ids.values()) | set(new))
+
+    def test_corrections_into_library(self) -> None:
+        from PIL import Image
+        from photolibre import repository
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            ids = self._library(window, tmp)
+            for kind, suffix in (("enhance", "_auto.jpg"), ("denoise", "_clean.jpg")):
+                result = repository.correct_into_library(window.catalog, [ids["single"]], kind)
+                self.assertEqual(result["done"], 1, kind)
+                row = window.catalog.conn.execute(
+                    "SELECT * FROM photos WHERE file_name LIKE ?", (f"%{suffix}",)).fetchone()
+                with Image.open(row["src_path"]) as im:
+                    self.assertEqual(im.size, (50, 40))
+            result = repository.correct_into_library(window.catalog, [ids["single"]],
+                                                     "straighten")
+            self.assertEqual(result["unchanged"], 1)  # una foto bianca non ha linee
+            buttons = page_buttons(window, "wand")
+            for text in ("Straighten selected", "Fix perspective selected",
+                         "Auto enhance selected",
+                         "Reduce noise selected"):
+                self.assertIn(text, buttons)
+
+    def test_background_blur_and_cutout(self) -> None:
+        import numpy as np
+        from PIL import Image
+        from photolibre import background, repository
+
+        class FakeNet:  # soggetto al centro, come una maschera di U²-Net
+            def setInput(self, blob):  # noqa: N802
+                self.shape = blob.shape
+
+            def getUnconnectedOutLayersNames(self):  # noqa: N802
+                return ("d0", "d1")
+
+            def forward(self, names):
+                out = np.zeros((1, 1, 320, 320), np.float32)
+                out[0, 0, 80:240, 80:240] = 1
+                return [out, out * 0]
+
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            ids = self._library(window, tmp)
+            saved = background._nets.copy()
+            background._nets["u2netp"] = FakeNet()
+            try:
+                for mode in ("blur", "remove"):
+                    result = repository.background_into_library(
+                        window.catalog, [ids["single"]], mode, "u2netp")
+                    self.assertEqual(result["done"], 1, mode)
+            finally:
+                background._nets.clear()
+                background._nets.update(saved)
+            bokeh = window.catalog.conn.execute(
+                "SELECT src_path FROM photos WHERE file_name LIKE '%_bokeh.jpg'").fetchone()
+            cut = window.catalog.conn.execute(
+                "SELECT src_path FROM photos WHERE file_name LIKE '%_cutout.png'").fetchone()
+            self.assertIsNotNone(bokeh)
+            with Image.open(cut[0]) as im:
+                self.assertEqual(im.mode, "RGBA")
+                self.assertEqual(im.getpixel((0, 0))[3], 0)        # sfondo trasparente
+                self.assertEqual(im.getpixel((25, 20))[3], 255)    # soggetto pieno
+            for text in ("Blur background of selected", "Remove background of selected"):
+                self.assertIn(text, page_buttons(window, "wand"))
+            self.assertEqual(background.model_path("u2net").name, "u2net.onnx")
+
+    def test_scattered_lines_do_not_straighten(self) -> None:
+        from PIL import Image, ImageDraw
+        from photolibre import tools
+        image = Image.new("RGB", (800, 600), "white")
+        draw = ImageDraw.Draw(image)
+        for y, slope in ((100, -0.15), (220, 0.12), (340, -0.06), (460, 0.16)):  # archi, prospettiva
+            draw.line((40, y, 760, y + slope * 720), fill="black", width=4)
+        self.assertIsNone(tools.tilt(image))
+        with self.assertRaises(tools.NothingToDo):
+            tools.straighten(image)
+
+    def test_no_subject_is_left_alone(self) -> None:
+        import numpy as np
+        from PIL import Image
+        from photolibre import background, tools
+
+        class Landscape:
+            def setInput(self, blob):  # noqa: N802
+                pass
+
+            def getUnconnectedOutLayersNames(self):  # noqa: N802
+                return ("d0",)
+
+            def forward(self, names):
+                return [np.full((1, 1, 320, 320), 0.05, np.float32)]
+
+        background._nets["test"] = Landscape()
+        try:
+            with self.assertRaises(tools.NothingToDo):
+                background.mask(Image.new("RGB", (60, 40), "blue"), "test")
+        finally:
+            del background._nets["test"]
+
+    def test_before_after_keeps_selection_and_discards(self) -> None:
+        from photolibre import repository
+        import photolibre.app as app_module
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            ids = self._library(window, tmp)
+            result = repository.correct_into_library(window.catalog, [ids["single"]], "enhance")
+            ((before, after),) = result["pairs"]
+            self.assertEqual(before, ids["single"])
+            window.refresh_table()
+            shown = []
+
+            def run(dialog) -> int:
+                shown.append([(b["id"], a["id"]) for b, a in dialog.pairs])
+                self.assertFalse(dialog.after.pixmap().isNull())
+                dialog._discard()  # il risultato non piace
+                return 0
+
+            saved = app_module.CompareDialog.exec
+            app_module.CompareDialog.exec = run
+            try:
+                window._after_derived("Auto enhance", result["pairs"])
+            finally:
+                app_module.CompareDialog.exec = saved
+            self.assertEqual(shown, [[(before, after)]])
+            self.assertIsNone(window.catalog.row(after))
+            self.assertEqual(set(window.selected_ids()), {before})  # resta selezionata
+
+    def test_transparent_parts_shown_on_a_checkerboard(self) -> None:
+        from PIL import Image
+        from photolibre import tools
+        cut = Image.new("RGBA", (120, 120), (255, 0, 0, 0))  # colori sotto, ma trasparenti
+        flat = tools.flatten(cut)
+        self.assertNotEqual(flat.getpixel((0, 0)), (255, 0, 0))
+        self.assertIn(flat.getpixel((0, 0))[0], (200, 236))
+
+    def test_network_matches_the_published_weights(self) -> None:
+        from photolibre import upscale
+        net = upscale._build()()
+        keys = net.state_dict()
+        for key in ("conv_first.weight", "body.22.rdb3.conv5.bias", "conv_body.weight",
+                    "conv_up1.weight", "conv_up2.weight", "conv_hr.weight", "conv_last.bias"):
+            self.assertIn(key, keys)
+        self.assertEqual(sum(p.numel() for p in net.parameters()), 16_697_987)
+
+    def test_too_large_is_skipped(self) -> None:
+        from photolibre import upscale
+        self.assertTrue(upscale.fits(2000, 1500, 4))
+        self.assertFalse(upscale.fits(4032, 3024, 4))
+        self.assertTrue(upscale.fits(4000, 3000, 2))
+
+
+class PlaceTest(unittest.TestCase):
+    def test_find_only_real_places(self) -> None:
+        from photolibre import places
+        found = places.find("Roma", {"IT": 3})
+        self.assertEqual((found[0].name, found[0].country_code), ("Rome", "IT"))
+        self.assertIn("Romania", " ".join(p.label() for p in found))  # c'è anche Roma, RO
+        self.assertEqual(places.find("Xqzzyville"), [])
+        self.assertTrue(places.exists("San Gimignano", "IT"))
+        self.assertFalse(places.exists("Rome", "FR"))
+
+    def test_only_photos_without_place_change(self) -> None:
+        from photolibre import places, repository
+        from photolibre.place_dialog import PlaceDialog
+        import photolibre.app as app_module
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            ids = EnhanceTest._library(self, window, tmp)
+            catalog = window.catalog
+            catalog.conn.execute("UPDATE photos SET city='Paris', country_code='FR' WHERE id=?",
+                                 (ids["single"],))
+            catalog.conn.commit()
+            with self.assertRaises(ValueError):
+                repository.set_place(catalog, [ids["BURST"]], "Atlantis", "XX")
+            window.refresh_table()
+            window._select_ids(set(ids.values()))
+
+            def run(dialog: PlaceDialog) -> int:
+                self.assertIn("1 already have a place", dialog.findChildren(
+                    app_module.QLabel)[0].text())
+                dialog.edit.setText("San Gimign")
+                self.assertTrue(dialog.buttons.button(
+                    dialog.buttons.StandardButton.Ok).isEnabled())
+                return PlaceDialog.DialogCode.Accepted
+
+            saved = app_module.PlaceDialog.exec
+            app_module.PlaceDialog.exec = run
+            try:
+                window.set_place()
+            finally:
+                app_module.PlaceDialog.exec = saved
+            self.assertEqual(catalog.row(ids["BURST"])["city"], "San Gimignano")
+            self.assertEqual(catalog.row(ids["single"])["city"], "Paris")  # non toccata
+            self.assertEqual(set(window.selected_ids()), set(ids.values()))
+            del places
+
+
+if __name__ == "__main__":
+    unittest.main()

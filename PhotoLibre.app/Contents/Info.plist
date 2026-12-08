@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>PhotoLibre</string>
+  <key>CFBundleDisplayName</key><string>PhotoLibre</string>
+  <key>CFBundleIdentifier</key><string>org.photolibre.launcher</string>
+  <key>CFBundleVersion</key><string>1.0</string>
+  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleExecutable</key><string>PhotoLibre</string>
+  <key>CFBundleIconFile</key><string>PhotoLibre</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>LSMinimumSystemVersion</key><string>12.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSDesktopFolderUsageDescription</key><string>PhotoLibre reads the photos in the folders you choose and creates sorted copies in them.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>PhotoLibre reads the photos in the folders you choose and creates sorted copies in them.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>PhotoLibre reads the photos in the folders you choose and creates sorted copies in them.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>PhotoLibre reads the photos in the folders you choose and creates sorted copies in them.</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>PhotoLibre reads the photos in the folders you choose and creates sorted copies in them.</string>
+  <key>NSPhotoLibraryUsageDescription</key><string>PhotoLibre reads the photos in the folders you choose and creates sorted copies in them.</string>
+</dict>
+</plist>
