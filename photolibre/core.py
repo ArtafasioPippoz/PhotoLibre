@@ -115,6 +115,30 @@ CREATE TABLE IF NOT EXISTS removed (
     sha256      TEXT,
     data        TEXT NOT NULL        -- JSON: foto, dati visivi e volti
 );
+-- Foto scartate dall'utente (tolte con la pulizia): chi prova a reimportarle viene
+-- avvisato. Resta anche quando il cestino si svuota; se ne va solo con «Annulla».
+CREATE TABLE IF NOT EXISTS discarded (
+    id           INTEGER PRIMARY KEY,
+    removed_id   INTEGER,           -- la riga di `removed` che la rimette (Annulla)
+    batch        TEXT,
+    discarded_at TEXT NOT NULL,
+    reason       TEXT,
+    file_name    TEXT NOT NULL,     -- nome che aveva nella libreria
+    rel_path     TEXT,              -- dove stava, dentro la libreria
+    origin_dir   TEXT,              -- cartella di provenienza
+    origin_file  TEXT,              -- nome originale
+    size_bytes   INTEGER,
+    sha256       TEXT,
+    width        INTEGER,
+    height       INTEGER,
+    date_taken   TEXT,
+    date_source  TEXT,
+    camera_make  TEXT,
+    camera_model TEXT,
+    exif_id      TEXT               -- ImageUniqueID, o frazioni di secondo dello scatto
+);
+CREATE INDEX IF NOT EXISTS discarded_sha ON discarded (sha256);
+CREATE INDEX IF NOT EXISTS discarded_removed ON discarded (removed_id);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """
 
