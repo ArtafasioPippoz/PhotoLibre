@@ -1503,7 +1503,12 @@ class MainWindow(QMainWindow):
                 self.sidebar.select("ai")
             self.status.setText(message)
             if found:
-                self._ask_discarded(found, layout, template, undated)
+                self._ask_discarded(found, layout, template, undated, result["duplicates"])
+            elif result["duplicates"] and not stopped:
+                QMessageBox.information(
+                    self, _("Import"),
+                    _("{0} photos were already in the library: they were not imported "
+                      "again.").format(result["duplicates"]))
 
         self._start_job(
             _("Looking for photos…"), _("Importing"),
@@ -1519,10 +1524,10 @@ class MainWindow(QMainWindow):
             self._show_queue()
 
     def _ask_discarded(self, found: list[dict], layout: str, template: str,
-                       undated: str) -> None:
+                       undated: str, already: int = 0) -> None:
         """L'importazione ha trovato foto già scartate e non le ha importate: l'utente
         sceglie se buttarle, metterle da parte in «Da valutare» o importarle."""
-        dialog = DiscardedDialog(found, repository.TO_EVALUATE, self)
+        dialog = DiscardedDialog(found, repository.TO_EVALUATE, already, self)
         dialog.exec()
         choice = dialog.choice
         files = [item["path"] for item in found]

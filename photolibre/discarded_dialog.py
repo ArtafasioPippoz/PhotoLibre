@@ -1,4 +1,5 @@
-"""Foto già scartate trovate importando: che cosa farne (Butta, Da valutare, Rivedi, Importa)."""
+"""Foto già scartate trovate importando: che cosa farne (Non importare, Da valutare,
+Rivedi, Importa lo stesso)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -10,7 +11,7 @@ from PySide6.QtWidgets import (
 
 from photolibre.i18n import _
 
-THROW, ASIDE, REVIEW, IMPORT = "throw", "aside", "review", "import"
+SKIP, ASIDE, REVIEW, IMPORT = "skip", "aside", "review", "import"
 
 MATCHES = {"content": _("same content"), "name_size": _("same name and size"),
            "exif": _("same shot (EXIF date, camera and size)")}
@@ -18,13 +19,14 @@ MATCHES = {"content": _("same content"), "name_size": _("same name and size"),
 
 class DiscardedDialog(QDialog):
     """Un QDialog e non un QMessageBox: su macOS quello taglia i testi lunghi quando i
-    pulsanti sono molti. `choice` dice il pulsante premuto (THROW se si chiude)."""
+    pulsanti sono molti. `choice` dice il pulsante premuto (SKIP se si chiude)."""
 
-    def __init__(self, found: list[dict], folder: str, parent=None) -> None:
+    def __init__(self, found: list[dict], folder: str, already: int = 0,
+                 parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle(_("Photos already discarded"))
         self.resize(820, 440)  # sta in un portatile da 1280x720
-        self.choice = THROW
+        self.choice = SKIP
         column = QVBoxLayout(self)
         title = QLabel(_("{0} photos to import had already been discarded from this library: "
                          "they were not imported.").format(len(found)))
@@ -33,9 +35,12 @@ class DiscardedDialog(QDialog):
         font.setBold(True)
         title.setFont(font)
         column.addWidget(title)
+        if already:
+            column.addWidget(QLabel(_("Also, {0} photos were already in the library: they were "
+                                      "not imported again.").format(already)))
         note = QLabel(_(
             "What to do with them?\n\n"
-            "• Throw away: leave them out (the files in the source folder are not touched).\n"
+            "• Don't import: leave them out (the files in the source folder are not touched).\n"
             "• Save to “{0}”: copy them into the library folder “{0}”, outside the "
             "catalog, to look at them calmly.\n"
             "• Import as “Review”: import them with the rating “Review”.\n"
@@ -65,14 +70,14 @@ class DiscardedDialog(QDialog):
         column.addWidget(table, 1)
 
         row = QHBoxLayout()
-        for choice, text in ((THROW, _("Throw away")),
+        for choice, text in ((SKIP, _("Don't import")),
                              (ASIDE, _("Save to “{0}”").format(folder)),
                              (REVIEW, _("Import as “Review”")),
                              (IMPORT, _("Import anyway"))):
             button = QPushButton(text)
             button.clicked.connect(lambda _checked=False, c=choice: self._choose(c))
             row.addWidget(button)
-            if choice == THROW:
+            if choice == SKIP:
                 button.setDefault(True)
                 row.addStretch(1)
         column.addLayout(row)
