@@ -5,8 +5,8 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QInputDialog, QLabel,
-    QListView, QListWidget, QListWidgetItem, QMessageBox, QSizePolicy, QToolButton,
-    QVBoxLayout, QWidget,
+    QListView, QListWidget, QListWidgetItem, QMessageBox, QSizePolicy, QSpinBox,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
 from photolibre import prefs, sidebar
@@ -113,6 +113,24 @@ class PeopleWindow(QWidget):
             row.addWidget(widget)
         row.addStretch(1)
         right.addLayout(row)
+        scan_row = QHBoxLayout()
+        # La stessa soglia della pagina Persone: cambiarla qui la cambia anche lì.
+        source = main.detect_spin
+        self.detect_spin = QSpinBox()
+        self.detect_spin.setRange(source.minimum(), source.maximum())
+        self.detect_spin.setPrefix(source.prefix())
+        self.detect_spin.setSuffix(source.suffix())
+        self.detect_spin.setToolTip(source.toolTip())
+        self.detect_spin.setValue(source.value())
+        self.detect_spin.valueChanged.connect(source.setValue)
+        source.valueChanged.connect(self.detect_spin.setValue)
+        self.rescan_btn = sidebar.button(
+            _("Retry scan"), self.rescan,
+            _("Searches the faces again with this threshold"))
+        scan_row.addWidget(self.detect_spin)
+        scan_row.addWidget(self.rescan_btn)
+        scan_row.addStretch(1)
+        right.addLayout(scan_row)
         self.note = QLabel("")
         self.note.setProperty("muted", True)
         self.note.setWordWrap(True)
@@ -374,6 +392,16 @@ class PeopleWindow(QWidget):
             target = self.main.catalog.add_person(name)
         self.main.catalog.move_faces(faces, target)
         self._changed()
+
+    def rescan(self) -> None:
+        """Cerca di nuovo i volti nelle foto mostrate, con la soglia scelta."""
+        where = (_("all photos") if self.photo_ids is None else
+                 _("the {0} selected photos").format(len(self.photo_ids)))
+        if self._confirm(
+                _("Search the faces again in {0}, from {1} %?\n\nFaces below the threshold "
+                  "are removed, even if already named. The others keep their name.")
+                .format(where, self.detect_spin.value())):
+            self.main.rescan_faces(None if self.photo_ids is None else set(self.photo_ids))
 
     def show_photo(self) -> None:
         item = self.faces.currentItem()

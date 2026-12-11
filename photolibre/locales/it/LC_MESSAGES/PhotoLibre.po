@@ -2360,3 +2360,27 @@ msgstr "Inoltre {0} foto erano già nella libreria: non sono state reimportate."
 
 msgid "{0} photos were already in the library: they were not imported again."
 msgstr "{0} foto erano già nella libreria: non sono state reimportate."
+
+msgid "How sure the detector must be that it is a face.\nLower: also small, blurred or side faces, and some false faces. Higher: leaves out noisy and blurred ones. Default 70 %. Applies when you search faces again."
+msgstr "Quanto il rilevatore deve essere sicuro che sia un volto.\nPiù bassa: anche volti piccoli, sfocati o di profilo, e qualche falso volto. Più alta: esclude quelli rumorosi o sfocati. Predefinita 70 %. Vale quando cerchi di nuovo i volti."
+
+msgid "Retry scan"
+msgstr "Riprova scansione"
+
+msgid "Searches the faces again with this threshold"
+msgstr "Cerca di nuovo i volti con questa soglia"
+
+msgid "all photos"
+msgstr "tutte le foto"
+
+msgid "the {0} selected photos"
+msgstr "le {0} foto selezionate"
+
+msgid "Search the faces again in {0}, from {1} %?\n\nFaces below the threshold are removed, even if already named. The others keep their name."
+msgstr "Cercare di nuovo i volti in {0}, da {1} %?\n\nI volti sotto la soglia vengono tolti, anche se hanno già un nome. Gli altri conservano il nome."
+
+msgid "Stopped after {0} of {1} photos, saved and grouped. {2}"
+msgstr "Interrotto dopo {0} foto di {1}, salvate e raggruppate. {2}"
+
+msgid "find faces from "
+msgstr "trova volti da "
