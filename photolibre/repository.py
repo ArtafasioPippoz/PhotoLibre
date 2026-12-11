@@ -41,6 +41,7 @@ def open_repository(root: Path) -> core.Catalog:
     rinominata, i percorsi salvati la seguono."""
     catalog = core.Catalog(database(root))
     _follow_folder(catalog, Path(root))
+    _fill_discarded(catalog)
     return catalog
 
 
@@ -75,18 +76,41 @@ def import_photos(catalog: core.Catalog, source: Path, layout: str, template: st
                   undated_mode: str, progress: Progress = None) -> dict:
     """Copia nel repository le foto di `source` che non ci sono già.
 
-    I file identici (stesso contenuto) non entrano due volte, e quelli rimossi in
-    precedenza non tornano: si recuperano con «Annulla». Le copie sono byte per byte;
+    I file identici (stesso contenuto) non entrano due volte. Quelli che somigliano a
+    una foto scartata in precedenza (vedi `discarded_match`) non si importano: sono in
+    `discarded`, e l'utente sceglie poi che cosa farne. Le copie sono byte per byte;
     la sorgente non si tocca. Se progress ritorna False si ferma, e quanto copiato resta.
 
-    Ritorna i conteggi: found, imported, duplicates, removed, failed.
+    Ritorna i conteggi found, imported, duplicates, removed, failed, e in `discarded`
+    l'elenco delle foto già scartate trovate (vedi `discarded_match`).
     """
     root = root_of(catalog)  # com'è scritto: i percorsi salvati devono cominciare così
     files = core.find_images(Path(source), progress, skip=root)  # mai il repository in sé
-    count = {"found": len(files), "imported": 0, "duplicates": 0, "removed": 0, "failed": 0}
+    return _import_files(catalog, files, layout, template, undated_mode, progress)
+
+
+def import_files(catalog: core.Catalog, files: list[Path], layout: str, template: str,
+                 undated_mode: str, rating: str | None = None,
+                 progress: Progress = None) -> dict:
+    """Importa proprio questi file, anche se erano stati scartati (scelta dell'utente);
+    i doppioni esatti di foto già nella libreria restano fuori. `rating` è il voto da
+    dare alle foto importate (per esempio «rivedi»)."""
+    return _import_files(catalog, [Path(f) for f in files], layout, template,
+                         undated_mode, progress, check_discarded=False, rating=rating)
+
+
+def _import_files(catalog: core.Catalog, files: list[Path], layout: str, template: str,
+                  undated_mode: str, progress: Progress = None,
+                  check_discarded: bool = True, rating: str | None = None) -> dict:
+    root = root_of(catalog)
+    count = {"found": len(files), "imported": 0, "duplicates": 0, "removed": 0, "failed": 0,
+             "discarded": []}
     present = {r[0] for r in catalog.conn.execute(
         "SELECT sha256 FROM photos WHERE sha256 IS NOT NULL")}
-    removed = {r[0] for r in catalog.conn.execute("SELECT sha256 FROM removed")}
+    # Tolte senza che l'utente le scartasse (file mancanti): non tornano da sole.
+    removed = {r[0] for r in catalog.conn.execute(
+        "SELECT sha256 FROM removed WHERE sha256 IS NOT NULL")} if check_discarded else set()
+    known = DiscardedIndex(catalog) if check_discarded else None
     counters: dict[str, int] = {}
     pending: list[tuple[core.Photo, str]] = []
     read = 0  # file della sorgente già letti
@@ -106,7 +130,7 @@ def import_photos(catalog: core.Catalog, source: Path, layout: str, template: st
                 break
             try:
                 _store(catalog, root, photo, sha, layout, template, undated_mode,
-                       counters, len(files))
+                       counters, len(files), rating)
                 count["imported"] += 1
             except Exception as exc:  # disco pieno, file illeggibile
                 present.discard(sha)
@@ -122,10 +146,15 @@ def import_photos(catalog: core.Catalog, source: Path, layout: str, template: st
                 sha = file_hash(path)
                 if sha in present:
                     count["duplicates"] += 1
+                    continue
+                photo = core.read_photo(path)
+                found = known.match(photo, sha) if known else None
+                if found:
+                    count["discarded"].append(found)
                 elif sha in removed:
                     count["removed"] += 1
                 else:
-                    pending.append((core.read_photo(path), sha))
+                    pending.append((photo, sha))
                     present.add(sha)
             except Exception as exc:
                 count["failed"] += 1
@@ -139,7 +168,7 @@ def import_photos(catalog: core.Catalog, source: Path, layout: str, template: st
 
 def _store(catalog: core.Catalog, root: Path, photo: core.Photo, sha: str, layout: str,
            template: str, undated_mode: str, counters: dict[str, int],
-           total: int) -> None:
+           total: int, rating: str | None = None) -> None:
     origin = photo.src_path
     undated = photo.date_source != "EXIF"
 
@@ -163,14 +192,171 @@ def _store(catalog: core.Catalog, root: Path, photo: core.Photo, sha: str, layou
             catalog.save_photo(photo, root)
             catalog.conn.execute(
                 "UPDATE photos SET origin_dir=?, origin_file=?, sha256=?, dest_folder=?, "
-                "status='importata', processed_at=? WHERE src_path=?",
+                "status='importata', processed_at=?, rating=? WHERE src_path=?",
                 (str(origin.parent), origin.name, sha, folder,
-                 dt.datetime.now().isoformat(timespec="seconds"), str(target)))
+                 dt.datetime.now().isoformat(timespec="seconds"), rating, str(target)))
     except BaseException:
         target.unlink(missing_ok=True)  # il nome era libero: è la nostra copia
         raise
     finally:
         photo.src_path = origin
+
+
+# ----------------------------------------------------------------------
+# Foto già scartate
+# ----------------------------------------------------------------------
+
+TO_EVALUATE = _("To evaluate")  # cartella della libreria per le scartate da rivedere
+
+
+def exif_id(exif: dict | None) -> str | None:
+    """Ciò che distingue uno scatto dagli altri dello stesso secondo: ImageUniqueID, o le
+    frazioni di secondo. None se la foto non ne ha."""
+    exif = exif or {}
+    unique = str(exif.get("ImageUniqueID") or "").strip("\x00 ")
+    if unique:
+        return "uid:" + unique
+    subsec = str(exif.get("SubsecTimeOriginal") or "").strip("\x00 ")
+    return "sub:" + subsec if subsec else None
+
+
+def _exif_key(date_taken, date_source, make, model, width, height) -> tuple | None:
+    """Data dello scatto (solo se viene dall'EXIF), fotocamera e misure (in qualunque
+    verso): una copia ricompressa o rinominata della stessa foto le ha uguali."""
+    if date_source != "EXIF" or not date_taken or not (make or model) or not width:
+        return None
+    if isinstance(date_taken, dt.datetime):
+        date_taken = date_taken.isoformat(sep=" ")
+    return (str(date_taken), (make or "").strip().lower(), (model or "").strip().lower(),
+            tuple(sorted((int(width), int(height or 0)))))
+
+
+class DiscardedIndex:
+    """Le foto scartate, pronte per il confronto con quelle da importare.
+
+    Una foto è già stata scartata se ha: lo stesso contenuto (sha256); oppure lo stesso
+    nome e la stessa dimensione del file; oppure la stessa data di scatto EXIF, la stessa
+    fotocamera e le stesse misure (e, se entrambe lo hanno, lo stesso ImageUniqueID o le
+    stesse frazioni di secondo).
+    """
+
+    def __init__(self, catalog: core.Catalog):
+        self.by_sha: dict[str, sqlite3.Row] = {}
+        self.by_name: dict[tuple[str, int], sqlite3.Row] = {}
+        self.by_exif: dict[tuple, list[sqlite3.Row]] = {}
+        for row in catalog.conn.execute("SELECT * FROM discarded ORDER BY id"):
+            if row["sha256"]:
+                self.by_sha[row["sha256"]] = row
+            if row["size_bytes"]:
+                for name in {row["origin_file"], row["file_name"]} - {None, ""}:
+                    self.by_name[(name.lower(), row["size_bytes"])] = row
+            key = _exif_key(row["date_taken"], row["date_source"], row["camera_make"],
+                            row["camera_model"], row["width"], row["height"])
+            if key:
+                self.by_exif.setdefault(key, []).append(row)
+
+    def __bool__(self) -> bool:
+        return bool(self.by_sha or self.by_name or self.by_exif)
+
+    def match(self, photo: core.Photo, sha: str | None) -> dict | None:
+        """La foto scartata a cui somiglia `photo`, come dizionario per l'interfaccia:
+        path, match ("content", "name_size", "exif"), file_name, discarded_at, reason,
+        origin. None se non ne somiglia nessuna."""
+        found, how = None, None
+        if sha and sha in self.by_sha:
+            found, how = self.by_sha[sha], "content"
+        if found is None:
+            found = self.by_name.get((photo.file_name.lower(), photo.size_bytes))
+            how = "name_size" if found is not None else None
+        if found is None:
+            key = _exif_key(photo.date_taken, photo.date_source, photo.camera_make,
+                            photo.camera_model, photo.width, photo.height)
+            mine = exif_id(photo.exif)
+            for row in self.by_exif.get(key, []) if key else []:
+                if mine is None or row["exif_id"] is None or row["exif_id"] == mine:
+                    found, how = row, "exif"
+                    break
+        if found is None:
+            return None
+        origin = Path(found["origin_dir"] or "") / (found["origin_file"] or "")
+        return {"path": str(photo.src_path), "match": how, "file_name": found["file_name"],
+                "discarded_at": found["discarded_at"], "reason": found["reason"],
+                "origin": str(origin) if found["origin_file"] else None}
+
+
+def _discard(catalog: core.Catalog, row, batch: str, reason: str, relative: str,
+             removed_id: int | None, when: str | None = None) -> None:
+    """Segna la foto `row` (riga di photos) tra quelle scartate."""
+    try:
+        exif = json.loads(row["exif_json"] or "{}")
+    except (TypeError, ValueError):
+        exif = {}
+    _insert(catalog, "discarded", {
+        "removed_id": removed_id, "batch": batch,
+        "discarded_at": when or dt.datetime.now().isoformat(sep=" ", timespec="seconds"),
+        "reason": reason, "file_name": row["file_name"], "rel_path": relative,
+        "origin_dir": row["origin_dir"], "origin_file": row["origin_file"],
+        "size_bytes": row["size_bytes"], "sha256": row["sha256"],
+        "width": row["width"], "height": row["height"], "date_taken": row["date_taken"],
+        "date_source": row["date_source"], "camera_make": row["camera_make"],
+        "camera_model": row["camera_model"], "exif_id": exif_id(exif)})
+
+
+def _fill_discarded(catalog: core.Catalog) -> None:
+    """Una volta sola: le foto tolte prima che esistesse la tabella `discarded` (quelle
+    ancora annullabili) entrano anche lì."""
+    if catalog.conn.execute("SELECT 1 FROM meta WHERE key='discarded_filled'").fetchone():
+        return
+    with catalog.conn:
+        for record in catalog.conn.execute(
+                "SELECT * FROM removed WHERE reason IS NOT 'assente' AND id NOT IN "
+                "(SELECT removed_id FROM discarded WHERE removed_id IS NOT NULL)").fetchall():
+            try:
+                photo = _decode(json.loads(record["data"])["photo"])
+            except (TypeError, ValueError, KeyError):
+                continue
+            photo.update(origin_dir=record["origin_dir"], origin_file=record["origin_file"],
+                         sha256=record["sha256"])
+            photo.setdefault("file_name", Path(record["rel_path"]).name)
+            _discard(catalog, _Row(photo), record["batch"], record["reason"],
+                     record["rel_path"], record["id"], record["removed_at"])
+        catalog.conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('discarded_filled', '1')")
+
+
+class _Row(dict):
+    """Un dizionario che si legge come una riga: le colonne mancanti valgono None."""
+
+    def __getitem__(self, key):
+        return self.get(key)
+
+
+def discarded_count(catalog: core.Catalog) -> int:
+    return catalog.conn.execute("SELECT COUNT(*) FROM discarded").fetchone()[0]
+
+
+def set_aside(catalog: core.Catalog, files: list[str | Path],
+              progress: Progress = None) -> dict:
+    """Copia i file nella cartella «Da valutare» della libreria, senza metterli nel
+    catalogo: l'utente li guarda con calma. La sorgente non si tocca.
+
+    Ritorna: folder, copied, failed.
+    """
+    folder = root_of(catalog) / TO_EVALUATE
+    count = {"folder": str(folder), "copied": 0, "failed": 0}
+    for i, name in enumerate(files, 1):
+        path = Path(name)
+        if progress and progress(i, len(files), path.name) is False:
+            break
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            target = core.unique_path(folder / path.name)
+            shutil.copy2(path, target)
+            count["copied"] += 1
+        except OSError as exc:
+            count["failed"] += 1
+            print(_("Not copied {0}: {1}").format(path, exc))
+    return count
 
 
 # ----------------------------------------------------------------------
@@ -452,7 +638,7 @@ def remove_photos(catalog: core.Catalog, reasons: dict[int, str], to_trash: bool
                 trash = str(kept.relative_to(root))
             try:
                 with catalog.conn:
-                    _record(catalog, row, batch, reason, relative, trash)
+                    _record(catalog, row, batch, reason, relative, trash, discard=True)
             except BaseException:
                 if trash:
                     shutil.move(root / trash, path)
@@ -470,18 +656,22 @@ def remove_photos(catalog: core.Catalog, reasons: dict[int, str], to_trash: bool
 
 
 def _record(catalog: core.Catalog, row, batch: str, reason: str, relative: str,
-            trash: str | None) -> None:
+            trash: str | None, discard: bool = False) -> None:
+    """Toglie la foto dal database, tenendo in `removed` quanto serve per rimetterla.
+    discard: l'ha scartata l'utente, e se torna in un'importazione lo si avvisa."""
     visual = catalog.conn.execute("SELECT * FROM visual WHERE photo_id=?",
                                   (row["id"],)).fetchone()
     faces = catalog.conn.execute("SELECT * FROM faces WHERE photo_id=?",
                                  (row["id"],)).fetchall()
     data = {"photo": _encode(row), "visual": _encode(visual),
             "faces": [_encode(face) for face in faces]}
-    _insert(catalog, "removed", {
+    removed_id = _insert(catalog, "removed", {
         "batch": batch, "removed_at": dt.datetime.now().isoformat(sep=" ", timespec="seconds"),
         "reason": reason, "rel_path": relative, "trash_path": trash,
         "origin_dir": row["origin_dir"], "origin_file": row["origin_file"],
         "sha256": row["sha256"], "data": json.dumps(data, ensure_ascii=False)})
+    if discard:
+        _discard(catalog, row, batch, reason, relative, removed_id)
     for table, column in (("faces", "photo_id"), ("visual", "photo_id"), ("photos", "id")):
         catalog.conn.execute(f"DELETE FROM {table} WHERE {column}=?", (row["id"],))
 
@@ -576,6 +766,7 @@ def _restore(catalog: core.Catalog, record, root: Path, target: Path) -> None:
             face.update(person_id=None, confirmed=0)
         _insert(catalog, "faces", face)
     catalog.conn.execute("DELETE FROM removed WHERE id=?", (record["id"],))
+    catalog.conn.execute("DELETE FROM discarded WHERE removed_id=?", (record["id"],))
 
 
 def _drop_empty_folders(top: Path) -> None:

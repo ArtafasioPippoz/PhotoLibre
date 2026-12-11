@@ -1490,13 +1490,18 @@ class MainWindow(QMainWindow):
                 result["imported"], result["found"], result["duplicates"])
             if result["removed"]:
                 message += _(" Removed before, not imported again: {0}.").format(result["removed"])
+            found = result.get("discarded") or []
+            if found:
+                message += _(" Already discarded, not imported: {0}.").format(len(found))
             if result["failed"]:
                 message += _(" Errors: {0}.").format(result["failed"])
             if stopped:
                 message = _("Stopped. Press “Import” again to continue. {0}").format(message)
-            elif result["imported"] and not self._queue:
+            elif result["imported"] and not self._queue and not found:
                 self.sidebar.select("ai")
             self.status.setText(message)
+            if found:
+                self._ask_discarded(found, layout, template, undated)
 
         self._start_job(
             _("Looking for photos…"), _("Importing"),
@@ -1510,6 +1515,98 @@ class MainWindow(QMainWindow):
             self._queue += [item for item in waiting
                             if item[0] not in (_("Analyze images"), _("Find duplicates"))]
             self._show_queue()
+
+    _MATCHES = {"content": _("same content"), "name_size": _("same name and size"),
+                "exif": _("same shot (EXIF date, camera and size)")}
+
+    def _ask_discarded(self, found: list[dict], layout: str, template: str,
+                       undated: str) -> None:
+        """L'importazione ha trovato foto già scartate e non le ha importate: l'utente
+        sceglie se buttarle, metterle da parte in «Da valutare» o importarle."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(_("Photos already discarded"))
+        box.setText(_("{0} photos to import had already been discarded from this library: "
+                      "they were not imported.").format(len(found)))
+        box.setInformativeText(_(
+            "What to do with them?\n\n"
+            "• Throw away: leave them out (the files in the source folder are not touched).\n"
+            "• Save to “{0}”: copy them into the library folder “{0}”, outside the "
+            "catalog, to look at them calmly.\n"
+            "• Import as “Review”: import them with the rating “Review”.\n"
+            "• Import anyway: import them like the others.").format(repository.TO_EVALUATE))
+        lines = []
+        for item in found:
+            line = _("{0}  —  {1}, discarded on {2} as {3}").format(
+                item["path"], self._MATCHES.get(item["match"], item["match"]),
+                item["discarded_at"] or "?", item["file_name"])
+            if item.get("reason"):
+                line += _(" (reason: {0})").format(item["reason"])
+            lines.append(line)
+        box.setDetailedText("\n".join(lines))
+        discard = box.addButton(_("Throw away"), QMessageBox.ButtonRole.RejectRole)
+        aside = box.addButton(_("Save to “{0}”").format(repository.TO_EVALUATE),
+                              QMessageBox.ButtonRole.ActionRole)
+        review = box.addButton(_("Import as “Review”"), QMessageBox.ButtonRole.ActionRole)
+        anyway = box.addButton(_("Import anyway"), QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(discard)
+        box.setEscapeButton(discard)
+        box.exec()
+        choice = box.clickedButton()
+        files = [item["path"] for item in found]
+        if choice in (review, anyway):
+            rating = core.RATE_REVIEW if choice is review else None
+            start = lambda: self._import_discarded(files, layout, template, undated, rating)
+        elif choice is aside:
+            start = lambda: self._set_aside(files)
+        else:
+            self.status.setText(_("Already discarded photos left out: {0}.").format(len(files)))
+            return
+        if not self._enqueue(_("Photos already discarded"), start):
+            start()
+
+    def _import_discarded(self, files: list[str], layout: str, template: str, undated: str,
+                          rating: str | None) -> None:
+        def finished(result, stopped, error) -> None:
+            self.refresh_table()
+            if error:
+                QMessageBox.critical(self, _("Import"),
+                                     _("{0}\n\nThe photos already imported remain.").format(error))
+                return
+            message = (_("Already discarded photos imported as “Review”: {0} of {1}.")
+                       if rating else _("Already discarded photos imported: {0} of {1}.")
+                       ).format(result["imported"], result["found"])
+            if result["duplicates"]:
+                message += _(" Already in the library: {0}.").format(result["duplicates"])
+            if result["failed"]:
+                message += _(" Errors: {0}.").format(result["failed"])
+            if stopped:
+                message = _("Stopped. {0}").format(message)
+            self.status.setText(message)
+
+        self._start_job(
+            _("Importing…"), _("Importing"),
+            lambda catalog, tick: repository.import_files(
+                catalog, files, layout, template, undated, rating, tick),
+            finished)
+
+    def _set_aside(self, files: list[str]) -> None:
+        def finished(result, stopped, error) -> None:
+            if error:
+                QMessageBox.critical(self, _("Import"), str(error))
+                return
+            message = _("Copied to “{0}”: {1} of {2}. They are not in the catalog.").format(
+                result["folder"], result["copied"], len(files))
+            if result["failed"]:
+                message += _(" Errors: {0}.").format(result["failed"])
+            if stopped:
+                message = _("Stopped. {0}").format(message)
+            self.status.setText(message)
+
+        self._start_job(
+            _("Copying…"), _("Copying"),
+            lambda catalog, tick: repository.set_aside(catalog, files, tick),
+            finished)
 
     def tag(self) -> None:
         if self._enqueue(_("Tag with AI"), self.tag):
