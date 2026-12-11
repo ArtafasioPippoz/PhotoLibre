@@ -29,6 +29,8 @@ from photolibre.compare_dialog import CompareDialog
 from photolibre.geometry_dialog import GeometryDialog
 from photolibre.duplicates_view import DuplicatesView
 from photolibre.events_dialog import EventsDialog
+from photolibre import discarded_dialog
+from photolibre.discarded_dialog import DiscardedDialog
 from photolibre.place_dialog import PlaceDialog
 from photolibre.export_dialog import ExportDialog
 from photolibre.people_window import PeopleWindow
@@ -1516,48 +1518,18 @@ class MainWindow(QMainWindow):
                             if item[0] not in (_("Analyze images"), _("Find duplicates"))]
             self._show_queue()
 
-    _MATCHES = {"content": _("same content"), "name_size": _("same name and size"),
-                "exif": _("same shot (EXIF date, camera and size)")}
-
     def _ask_discarded(self, found: list[dict], layout: str, template: str,
                        undated: str) -> None:
         """L'importazione ha trovato foto già scartate e non le ha importate: l'utente
         sceglie se buttarle, metterle da parte in «Da valutare» o importarle."""
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle(_("Photos already discarded"))
-        box.setText(_("{0} photos to import had already been discarded from this library: "
-                      "they were not imported.").format(len(found)))
-        box.setInformativeText(_(
-            "What to do with them?\n\n"
-            "• Throw away: leave them out (the files in the source folder are not touched).\n"
-            "• Save to “{0}”: copy them into the library folder “{0}”, outside the "
-            "catalog, to look at them calmly.\n"
-            "• Import as “Review”: import them with the rating “Review”.\n"
-            "• Import anyway: import them like the others.").format(repository.TO_EVALUATE))
-        lines = []
-        for item in found:
-            line = _("{0}  —  {1}, discarded on {2} as {3}").format(
-                item["path"], self._MATCHES.get(item["match"], item["match"]),
-                item["discarded_at"] or "?", item["file_name"])
-            if item.get("reason"):
-                line += _(" (reason: {0})").format(item["reason"])
-            lines.append(line)
-        box.setDetailedText("\n".join(lines))
-        discard = box.addButton(_("Throw away"), QMessageBox.ButtonRole.RejectRole)
-        aside = box.addButton(_("Save to “{0}”").format(repository.TO_EVALUATE),
-                              QMessageBox.ButtonRole.ActionRole)
-        review = box.addButton(_("Import as “Review”"), QMessageBox.ButtonRole.ActionRole)
-        anyway = box.addButton(_("Import anyway"), QMessageBox.ButtonRole.AcceptRole)
-        box.setDefaultButton(discard)
-        box.setEscapeButton(discard)
-        box.exec()
-        choice = box.clickedButton()
+        dialog = DiscardedDialog(found, repository.TO_EVALUATE, self)
+        dialog.exec()
+        choice = dialog.choice
         files = [item["path"] for item in found]
-        if choice in (review, anyway):
-            rating = core.RATE_REVIEW if choice is review else None
+        if choice in (discarded_dialog.REVIEW, discarded_dialog.IMPORT):
+            rating = core.RATE_REVIEW if choice == discarded_dialog.REVIEW else None
             start = lambda: self._import_discarded(files, layout, template, undated, rating)
-        elif choice is aside:
+        elif choice == discarded_dialog.ASIDE:
             start = lambda: self._set_aside(files)
         else:
             self.status.setText(_("Already discarded photos left out: {0}.").format(len(files)))

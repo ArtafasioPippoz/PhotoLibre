@@ -2307,9 +2307,6 @@ msgstr "{0} foto da importare erano già state scartate da questa libreria: non 
 msgid "What to do with them?\n\n• Throw away: leave them out (the files in the source folder are not touched).\n• Save to “{0}”: copy them into the library folder “{0}”, outside the catalog, to look at them calmly.\n• Import as “Review”: import them with the rating “Review”.\n• Import anyway: import them like the others."
 msgstr "Che cosa farne?\n\n• Butta: restano fuori (i file nella cartella di provenienza non si toccano).\n• Salva in «{0}»: si copiano nella cartella «{0}» della libreria, fuori dal catalogo, per valutarle con calma.\n• Importa e segna «Rivedi»: si importano con il voto «Rivedi».\n• Importa lo stesso: si importano come le altre."
 
-msgid "{0}  —  {1}, discarded on {2} as {3}"
-msgstr "{0}  —  {1}, scartata il {2} come {3}"
-
 msgid " (reason: {0})"
 msgstr " (motivo: {0})"
 
@@ -2348,3 +2345,12 @@ msgstr "Copiate in «{0}»: {1} di {2}. Non sono nel catalogo."
 
 msgid "Not copied {0}: {1}"
 msgstr "Non copiata {0}: {1}"
+
+msgid "Why"
+msgstr "Perché"
+
+msgid "Discarded on"
+msgstr "Scartata il"
+
+msgid "Name in the library"
+msgstr "Nome nella libreria"
