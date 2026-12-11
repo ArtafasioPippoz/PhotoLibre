@@ -84,7 +84,7 @@ class DiscardedTest(unittest.TestCase):
         files = [item["path"] for item in found]
         aside = repository.set_aside(self.catalog, files)
         self.assertEqual(aside["copied"], 1)
-        self.assertTrue((self.root / repository.TO_EVALUATE / "again.jpg").is_file())
+        self.assertTrue((self.root / repository.QUARANTINE / "again.jpg").is_file())
         result = repository.import_files(self.catalog, files, "anno", "{n}", "anno",
                                          core.RATE_REVIEW)
         self.assertEqual(result["imported"], 1)

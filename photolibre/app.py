@@ -1,6 +1,7 @@
 """Interfaccia PySide6 di PhotoLibre (stile macOS da ChartLibre)."""
 from __future__ import annotations
 
+import html
 import json
 import os
 import signal
@@ -243,6 +244,18 @@ def _label(text: str, **props) -> QLabel:
     for key, value in props.items():
         lab.setProperty(key, value)
     return lab
+
+
+def _import_status(name: str, count: dict) -> str:
+    """La riga di avanzamento dell'importazione: nome del file e conteggi colorati."""
+    parts = [f"<b>{html.escape(name)}</b>"]
+    for text, number, colour in (
+            (_("imported: {0}"), count.get("imported", 0), "#007aff"),
+            (_("discarded: {0}"), len(count.get("discarded", ())), "#b8860b"),
+            (_("duplicates: {0}"), count.get("duplicates", 0), "#e0342a")):
+        parts.append(f'<span style="color:{colour}">{text.format(number)}</span>')
+    parts.append(_("total: {0}").format(count.get("found", 0)))
+    return " · ".join(parts)
 
 
 class Job(QThread):
@@ -500,6 +513,8 @@ class MainWindow(QMainWindow):
         job_row = QHBoxLayout(self.job_box)
         job_row.setContentsMargins(0, 0, 0, 0)
         self.job_label = _label("", muted="true")
+        # Un nome lungo non allarga la finestra.
+        self.job_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.job_bar = QProgressBar()
         self.job_bar.setFixedWidth(180)
         self.job_stop = sidebar.button(_("Stop"), self._stop_job,
@@ -1488,7 +1503,7 @@ class MainWindow(QMainWindow):
                 self.status.setText(NO_ORIGINALS if ".photoslibrary" in str(source)
                                     else _("No image found in the folder."))
                 return
-            message = _("Imported: {0} of {1}. Already in the library: {2}.").format(
+            message = _("Imported: {0} of {1}. Already imported: {2}.").format(
                 result["imported"], result["found"], result["duplicates"])
             if result["removed"]:
                 message += _(" Removed before, not imported again: {0}.").format(result["removed"])
@@ -1502,19 +1517,19 @@ class MainWindow(QMainWindow):
             elif result["imported"] and not self._queue and not found:
                 self.sidebar.select("ai")
             self.status.setText(message)
-            if found:
-                self._ask_discarded(found, layout, template, undated, result["duplicates"])
-            elif result["duplicates"] and not stopped:
+            if result["duplicates"] and not stopped:
                 QMessageBox.information(
                     self, _("Import"),
-                    _("{0} photos were already in the library: they were not imported "
-                      "again.").format(result["duplicates"]))
+                    _("{0} photos already imported.").format(result["duplicates"]))
+            if found:
+                self._ask_discarded(found, layout, template, undated)
 
+        live: dict = {}  # i conteggi, aggiornati mentre si importa
         self._start_job(
             _("Looking for photos…"), _("Importing"),
             lambda catalog, tick: repository.import_photos(
-                catalog, source, layout, template, undated, tick),
-            finished)
+                catalog, source, layout, template, undated, tick, live),
+            finished, lambda name: _import_status(name, live))
         if then:  # subito dopo questa importazione, prima di quanto era già in coda
             waiting, self._queue = self._queue, []
             self._enqueue(_("Analyze images"), self.analyze_images)
@@ -1524,23 +1539,26 @@ class MainWindow(QMainWindow):
             self._show_queue()
 
     def _ask_discarded(self, found: list[dict], layout: str, template: str,
-                       undated: str, already: int = 0) -> None:
+                       undated: str) -> None:
         """L'importazione ha trovato foto già scartate e non le ha importate: l'utente
-        sceglie se buttarle, metterle da parte in «Da valutare» o importarle."""
-        dialog = DiscardedDialog(found, repository.TO_EVALUATE, already, self)
+        sceglie se lasciarle fuori, metterle in quarantena, segnarle o importarle."""
+        dialog = DiscardedDialog(found, repository.QUARANTINE, self)
         dialog.exec()
-        choice = dialog.choice
-        files = [item["path"] for item in found]
-        if choice in (discarded_dialog.REVIEW, discarded_dialog.IMPORT):
+        choice, files = dialog.choice, dialog.paths
+        jobs = []
+        if dialog.picked:
+            jobs.append(lambda picked=dialog.picked: self._import_discarded(
+                picked, layout, template, undated, None))
+        if files and choice in (discarded_dialog.REVIEW, discarded_dialog.IMPORT):
             rating = core.RATE_REVIEW if choice == discarded_dialog.REVIEW else None
-            start = lambda: self._import_discarded(files, layout, template, undated, rating)
-        elif choice == discarded_dialog.ASIDE:
-            start = lambda: self._set_aside(files)
-        else:
+            jobs.append(lambda: self._import_discarded(files, layout, template, undated, rating))
+        elif files and choice == discarded_dialog.ASIDE:
+            jobs.append(lambda: self._set_aside(files))
+        elif files:
             self.status.setText(_("Already discarded photos left out: {0}.").format(len(files)))
-            return
-        if not self._enqueue(_("Photos already discarded"), start):
-            start()
+        for start in jobs:  # il primo parte, il secondo si mette in coda
+            if not self._enqueue(_("Photos already discarded"), start):
+                start()
 
     def _import_discarded(self, files: list[str], layout: str, template: str, undated: str,
                           rating: str | None) -> None:
@@ -2820,9 +2838,10 @@ class MainWindow(QMainWindow):
         self.queue_label.setText(_("Next: {0}").format(
             "  →  ".join(name for name, _start in self._queue)))
 
-    def _start_job(self, label: str, verb: str, work, finished) -> None:
+    def _start_job(self, label: str, verb: str, work, finished, describe=None) -> None:
         """Avvia `work(catalog, tick)` in secondo piano; a fine lavoro chiama
-        `finished(risultato, fermato, errore)` nella finestra."""
+        `finished(risultato, fermato, errore)` nella finestra. `describe(nome)`, se
+        c'è, scrive la riga di avanzamento al posto di quella standard."""
         if self._job_running() or not self.catalog:
             return
         self._flush_viewer()
@@ -2837,8 +2856,13 @@ class MainWindow(QMainWindow):
             self.job_bar.setRange(0, n)
             self.job_bar.setValue(i - 1)
             count = f"{i}/{n}" if n else str(i)  # n = 0: il totale non si sa ancora
-            self.job_label.setText(_("Stopping…") if job.cancelled
-                                   else f"{verb} {name} ({count})")
+            if job.cancelled:
+                text = _("Stopping…")
+            elif describe:
+                text = describe(name)
+            else:
+                text = f"{verb} {name} ({count})"
+            self.job_label.setText(text)
 
         def done() -> None:
             stopped = job.cancelled

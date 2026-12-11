@@ -2360,3 +2360,66 @@ msgstr "Inoltre {0} foto erano già nella libreria: non sono state reimportate."
 
 msgid "{0} photos were already in the library: they were not imported again."
 msgstr "{0} foto erano già nella libreria: non sono state reimportate."
+
+msgid "Quarantine"
+msgstr "Quarantena"
+
+msgid "{0} photos to import had already been discarded. What to do with them?"
+msgstr "{0} foto da importare erano già state scartate. Che cosa farne?"
+
+msgid "Import them like the others"
+msgstr "Le importa come le altre"
+
+msgid "Import and flag"
+msgstr "Importa e segnala"
+
+msgid "Import them with the rating “Review”"
+msgstr "Le importa con il voto «Rivedi»"
+
+msgid "Move to quarantine"
+msgstr "Metti in quarantena"
+
+msgid "Copy them into the library folder “{0}”, outside the catalog"
+msgstr "Le copia nella cartella «{0}» della libreria, fuori dal catalogo"
+
+msgid "Leave them out: the files in the source folder are not touched"
+msgstr "Restano fuori: i file nella cartella di provenienza non si toccano"
+
+msgid "Import discarded photos"
+msgstr "Importa foto scartate"
+
+msgid "Really import photos you had discarded?"
+msgstr "Importare davvero foto che avevi scartato?"
+
+msgid "Yes, import them"
+msgstr "Sì, importale"
+
+msgid "Imported: {0} of {1}. Already imported: {2}."
+msgstr "Importate: {0} di {1}. Già importate: {2}."
+
+msgid "{0} photos already imported."
+msgstr "{0} foto già importate."
+
+msgid "imported: {0}"
+msgstr "importate: {0}"
+
+msgid "discarded: {0}"
+msgstr "scartate: {0}"
+
+msgid "duplicates: {0}"
+msgstr "doppie: {0}"
+
+msgid "total: {0}"
+msgstr "totali: {0}"
+
+msgid "View"
+msgstr "Vedi"
+
+msgid "Shows the selected photo"
+msgstr "Mostra la foto selezionata"
+
+msgid "Import selected"
+msgstr "Importa"
+
+msgid "Imports only the selected photos"
+msgstr "Importa solo le foto selezionate"

@@ -73,7 +73,8 @@ def file_hash(path: Path) -> str:
 # ----------------------------------------------------------------------
 
 def import_photos(catalog: core.Catalog, source: Path, layout: str, template: str,
-                  undated_mode: str, progress: Progress = None) -> dict:
+                  undated_mode: str, progress: Progress = None,
+                  count: dict | None = None) -> dict:
     """Copia nel repository le foto di `source` che non ci sono già.
 
     I file identici (stesso contenuto) non entrano due volte. Quelli che somigliano a
@@ -82,11 +83,13 @@ def import_photos(catalog: core.Catalog, source: Path, layout: str, template: st
     la sorgente non si tocca. Se progress ritorna False si ferma, e quanto copiato resta.
 
     Ritorna i conteggi found, imported, duplicates, removed, failed, e in `discarded`
-    l'elenco delle foto già scartate trovate (vedi `discarded_match`).
+    l'elenco delle foto già scartate trovate (vedi `discarded_match`). Se si passa
+    `count`, i conteggi si aggiornano lì mentre si importa.
     """
     root = root_of(catalog)  # com'è scritto: i percorsi salvati devono cominciare così
     files = core.find_images(Path(source), progress, skip=root)  # mai il repository in sé
-    return _import_files(catalog, files, layout, template, undated_mode, progress)
+    return _import_files(catalog, files, layout, template, undated_mode, progress,
+                         count=count)
 
 
 def import_files(catalog: core.Catalog, files: list[Path], layout: str, template: str,
@@ -101,10 +104,12 @@ def import_files(catalog: core.Catalog, files: list[Path], layout: str, template
 
 def _import_files(catalog: core.Catalog, files: list[Path], layout: str, template: str,
                   undated_mode: str, progress: Progress = None,
-                  check_discarded: bool = True, rating: str | None = None) -> dict:
+                  check_discarded: bool = True, rating: str | None = None,
+                  count: dict | None = None) -> dict:
     root = root_of(catalog)
-    count = {"found": len(files), "imported": 0, "duplicates": 0, "removed": 0, "failed": 0,
-             "discarded": []}
+    count = {} if count is None else count
+    count.update(found=len(files), imported=0, duplicates=0, removed=0, failed=0,
+                 discarded=[])
     present = {r[0] for r in catalog.conn.execute(
         "SELECT sha256 FROM photos WHERE sha256 IS NOT NULL")}
     # Tolte senza che l'utente le scartasse (file mancanti): non tornano da sole.
@@ -206,7 +211,7 @@ def _store(catalog: core.Catalog, root: Path, photo: core.Photo, sha: str, layou
 # Foto già scartate
 # ----------------------------------------------------------------------
 
-TO_EVALUATE = _("To evaluate")  # cartella della libreria per le scartate da rivedere
+QUARANTINE = _("Quarantine")  # cartella della libreria per le scartate messe da parte
 
 
 def exif_id(exif: dict | None) -> str | None:
@@ -337,12 +342,12 @@ def discarded_count(catalog: core.Catalog) -> int:
 
 def set_aside(catalog: core.Catalog, files: list[str | Path],
               progress: Progress = None) -> dict:
-    """Copia i file nella cartella «Da valutare» della libreria, senza metterli nel
+    """Copia i file nella cartella di quarantena della libreria, senza metterli nel
     catalogo: l'utente li guarda con calma. La sorgente non si tocca.
 
     Ritorna: folder, copied, failed.
     """
-    folder = root_of(catalog) / TO_EVALUATE
+    folder = root_of(catalog) / QUARANTINE
     count = {"folder": str(folder), "copied": 0, "failed": 0}
     for i, name in enumerate(files, 1):
         path = Path(name)

@@ -27,17 +27,26 @@ def _dark() -> bool:
     return QApplication.palette().color(QPalette.ColorRole.Window).lightness() < 128
 
 
-def line_icon(kind: str) -> QIcon:
-    """Icona per la barra: tratto nel colore del testo, accenti colorati; il tratto
-    diventa del colore di evidenziazione quando la voce è scelta."""
-    palette = QApplication.palette()
-    text = palette.color(QPalette.ColorRole.WindowText)
-    window = palette.color(QPalette.ColorRole.Window)
-    # il testo un po' attenuato verso lo sfondo (in SVG un colore semplice, senza alfa)
-    normal = QColor(*(round(t * 0.8 + w * 0.2) for t, w in (
-        (text.red(), window.red()), (text.green(), window.green()),
-        (text.blue(), window.blue()))))
-    return SVG.icon(kind, normal.name(), "#0a84ff" if _dark() else "#007aff")
+#: Un colore per voce della barra, come le righe della barra di ChartLibre (stessa tinta
+#: per la stessa funzione: cartella arancio, dati blu, analisi verde, ecc.).
+NAV_COLOURS: dict[str, str] = {
+    "folder": "#C26A12",    # Libreria: come nav_file
+    "copy": "#2F6FE4",      # Importa: come nav_data
+    "ai": "#178A58",        # Analizza: come nav_analysis
+    "twins": "#6A4BD6",     # Duplicati: come nav_chart_options
+    "people": "#C2417A",    # Persone: come assistant
+    "rotate": "#0F7C8C",    # Rotazione: come sql_workpad
+    "calendar": "#3E5A8A",  # Eventi: come database_info
+    "filter": "#B7791F",    # Filtri: come nav_guided
+    "wand": "#B7791F",      # Migliora: ambra come la bacchetta
+    "undo": "#5B6474",      # Annulla: grigio come nav_workspace
+    "settings": "#5B6474",  # Preferenze: grigio come settings
+}
+
+
+def nav_icon(kind: str) -> QIcon:
+    """Icona della barra: bianca su un riquadro del colore della voce, come in ChartLibre."""
+    return SVG.tile(kind, NAV_COLOURS.get(kind, "#5B6474"), 20)
 
 
 def tile_icon(kind: str, colour: str, size: int = 24) -> QIcon:
@@ -174,14 +183,14 @@ class SideBar(NavigationBar):
         return {key: item.panel for key, item in self._steps.items()}
 
     def add_page(self, key: str, title: str, tooltip: str, page: QWidget) -> None:
-        self._steps[key] = NavBarItem(title, line_icon(key), page, tooltip)
+        self._steps[key] = NavBarItem(title, nav_icon(key), page, tooltip)
         self._update()
         if self.selected_key is None:
             self.select(key)
 
     def add_action(self, kind: str, title: str, tooltip: str, slot) -> None:
         """Una voce senza pagina, in fondo (le Preferenze)."""
-        self._actions[kind] = NavBarItem(title, line_icon(kind), None, tooltip)
+        self._actions[kind] = NavBarItem(title, nav_icon(kind), None, tooltip)
         self._slots[kind] = slot
         self._update()
 
@@ -195,5 +204,5 @@ class SideBar(NavigationBar):
         """Le icone si disegnano con i colori del tema: da rifare quando cambia."""
         for items in (self._steps, self._actions):
             for key, item in items.items():
-                items[key] = NavBarItem(item.title, line_icon(key), item.panel, item.tooltip)
+                items[key] = NavBarItem(item.title, nav_icon(key), item.panel, item.tooltip)
         self._update()
