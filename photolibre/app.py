@@ -16,6 +16,7 @@ from PySide6.QtGui import (
     QShortcut,
 )
 from PySide6.QtWidgets import (
+    QButtonGroup, QPushButton,
     QToolButton,
     QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
@@ -30,7 +31,7 @@ from photolibre.compare_dialog import CompareDialog
 from photolibre.geometry_dialog import GeometryDialog
 from photolibre.duplicates_view import DuplicatesView
 from photolibre.events_dialog import EventsDialog
-from photolibre import discarded_dialog
+from photolibre import discarded_dialog, gallery
 from photolibre.discarded_dialog import DiscardedDialog
 from photolibre.place_dialog import PlaceDialog
 from photolibre.export_dialog import ExportDialog
@@ -86,7 +87,6 @@ COLUMNS = [
     ("source", _("Origin")),
     ("origin_dir", _("Original folder")),
     ("origin_file", _("Original name")),
-    ("status", _("Status")),
 ]
 # Subito dopo il nome, perché si controllano riga per riga guardando l'anteprima.
 COLUMNS[1:1] = [
@@ -346,9 +346,10 @@ class MainWindow(QMainWindow):
         self.table.currentCellChanged.connect(lambda *_unused: self.show_preview())
         self.table.cellDoubleClicked.connect(lambda r, _c: self.open_viewer(r))
         for rating, (*_unused, key) in sidebar.RATINGS.items():
-            QShortcut(QKeySequence(key), self.table,
-                      lambda r=rating: self.toggle_rating(r),
-                      context=Qt.ShortcutContext.WidgetShortcut)
+            for view in (self.table, self.mosaic, self.single):
+                QShortcut(QKeySequence(key), view,
+                          lambda r=rating: self.toggle_rating(r),
+                          context=Qt.ShortcutContext.WidgetShortcut)
         self.table.horizontalHeader().sortIndicatorChanged.connect(lambda *_unused: self.apply_filter())
 
         options_menu = self.menuBar().addMenu(_("Options"))
@@ -371,6 +372,9 @@ class MainWindow(QMainWindow):
         self.preview.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.preview.customContextMenuRequested.connect(self._preview_menu)
 
+        saved = prefs.get("window").get("view", "table")
+        if saved in self.view_buttons:
+            self.set_view(saved)
         self.open_repository(self.repository_path)
         self.sidebar.select("copy" if self.catalog else "folder")
 
@@ -475,6 +479,28 @@ class MainWindow(QMainWindow):
             _("Show all"), self.reset_filters, _("Clears search and filters")))
         column.addLayout(search_bar)
 
+        # Come vedere le foto: tabella, mosaico o una alla volta.
+        self.view_switch = QWidget()
+        switch = QHBoxLayout(self.view_switch)
+        switch.setContentsMargins(0, 0, 0, 0)
+        switch.setSpacing(2)
+        switch.addStretch(1)
+        self.view_buttons: dict[str, QPushButton] = {}
+        group = QButtonGroup(self)
+        for mode, text in (("table", _("Table")), ("mosaic", _("Mosaic")),
+                           ("single", _("Single photo"))):
+            button = QPushButton(text)
+            button.setCheckable(True)
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _checked=False, m=mode: self.set_view(m))
+            group.addButton(button)
+            self.view_buttons[mode] = button
+            switch.addWidget(button)
+        self.view_mode = "table"
+        self.view_buttons["table"].setChecked(True)
+        self._syncing = False
+        column.addWidget(self.view_switch)
+
         # I filtri si accendono in pagine diverse: qui si vede sempre quali sono attivi.
         self.filter_label = _label("", muted="true")
         self.filter_label.setVisible(False)
@@ -500,6 +526,19 @@ class MainWindow(QMainWindow):
         self.content = QStackedWidget()
         self.content.addWidget(self.table)
         self.content.addWidget(self.dup_view)
+        self.mosaic = gallery.Mosaic()
+        self.mosaic.itemSelectionChanged.connect(self._mosaic_selected)
+        self.mosaic.itemDoubleClicked.connect(lambda _item: self.set_view("single"))
+        self.mosaic.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.mosaic.customContextMenuRequested.connect(self._mosaic_menu)
+        self.content.addWidget(self.mosaic)
+        self.single = gallery.SinglePhoto()
+        self.single.step.connect(self._step_photo)
+        self.single.opened.connect(self._edit_current)
+        self.single.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.single.customContextMenuRequested.connect(
+            lambda pos: self.row_menu().exec(self.single.mapToGlobal(pos)))
+        self.content.addWidget(self.single)
         column.addWidget(self.content, 1)
 
         self.status = _label("", muted="true")
@@ -1947,10 +1986,113 @@ class MainWindow(QMainWindow):
     # ---------- pagina Doppioni: gruppi di miniature ----------
     def _page_changed(self, key: str) -> None:
         on = key == "twins"
-        self.content.setCurrentWidget(self.dup_view if on else self.table)
+        self.view_switch.setVisible(not on)
+        if on:
+            self.content.setCurrentWidget(self.dup_view)
+        else:
+            self._show_view()
         if on:
             root = self._root()
             self._fill_duplicates(self.catalog.rows(root) if root else [])
+
+    # ---------- tabella, mosaico, foto singola ----------
+    def set_view(self, mode: str) -> None:
+        self.view_mode = mode
+        self.view_buttons[mode].setChecked(True)
+        prefs.update("window", {"view": mode})
+        if self.content.currentWidget() is not self.dup_view:
+            self._show_view()
+
+    def _show_view(self) -> None:
+        widget = {"table": self.table, "mosaic": self.mosaic,
+                  "single": self.single}[self.view_mode]
+        self.content.setCurrentWidget(widget)
+        self._refresh_view()
+        widget.setFocus()
+
+    def _refresh_view(self) -> None:
+        """Mosaico e foto singola seguono righe, filtri e ordine della tabella."""
+        if self.view_mode == "mosaic":
+            photos = []
+            for r in range(self.table.rowCount()):
+                if not self.table.isRowHidden(r):
+                    first = self.table.item(r, 0)
+                    degrees = self.table.item(r, ROTATION_COL).data(Qt.ItemDataRole.UserRole)[0]
+                    photos.append((first.data(Qt.ItemDataRole.UserRole), first.text(),
+                                   first.toolTip(), degrees or 0))
+            self.mosaic.set_photos(photos)
+            self._select_in_mosaic()
+        elif self.view_mode == "single":
+            visible = [r for r in range(self.table.rowCount()) if not self.table.isRowHidden(r)]
+            if visible and not self._selected_rows():
+                self.table.selectRow(visible[0])  # chiama show_preview
+            else:
+                self._show_single()
+
+    def _current_row(self) -> int | None:
+        selected = self._selected_rows()
+        if not selected:
+            return None
+        current = self.table.currentRow()
+        return current if current in selected else selected[0]
+
+    def _select_in_mosaic(self) -> None:
+        row = self._current_row()
+        current = None if row is None else self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+        self.mosaic.select(set(self.selected_ids()), current)
+
+    def _mosaic_selected(self) -> None:
+        ids, current = self.mosaic.selected_ids(), self.mosaic.current_id()
+        self._syncing = True
+        self.table.clearSelection()
+        for r in range(self.table.rowCount()):
+            if self.table.item(r, 0).data(Qt.ItemDataRole.UserRole) == current:
+                self.table.selectionModel().setCurrentIndex(
+                    self.table.model().index(r, 0), QItemSelectionModel.SelectionFlag.NoUpdate)
+        self._select_ids(ids)
+        self._syncing = False
+        self.show_preview()
+
+    def _mosaic_menu(self, position) -> None:
+        self.row_menu().exec(self.mosaic.viewport().mapToGlobal(position))
+
+    def _step_photo(self, step: int) -> None:
+        visible = [r for r in range(self.table.rowCount()) if not self.table.isRowHidden(r)]
+        row = self._current_row()
+        if not visible:
+            return
+        at = visible.index(row) + step if row in visible else 0
+        self.table.selectRow(visible[max(0, min(len(visible) - 1, at))])
+
+    def _show_single(self) -> None:
+        row = self._current_row()
+        if row is None:
+            self.single.show_photo(QPixmap(), "", _("No photo to show"))
+            return
+        name = self.table.item(row, 0).text()
+        try:
+            self.single.show_photo(self._row_pixmap(row, 1600, 1200), name)
+        except Exception as exc:
+            self.single.show_photo(QPixmap(), name,
+                                   _("Preview not available:\n{0}").format(exc))
+
+    def _row_pixmap(self, r: int, width: int, height: int) -> QPixmap:
+        """La foto della riga `r` con rotazione e regolazioni, entro width x height.
+        Usa Pillow, così funziona anche con HEIC."""
+        path = self.table.item(r, 0).toolTip()
+        degrees, pending = self.table.item(r, ROTATION_COL).data(Qt.ItemDataRole.UserRole)
+        edits = adjust.loads(self.table.item(r, EDITS_COL).data(Qt.ItemDataRole.UserRole))
+        with Image.open(path) as im:
+            im = tools.flatten(ImageOps.exif_transpose(im))  # orientamento del telefono
+            if degrees:
+                im = im.rotate(-degrees, expand=True)
+            if edits and not pending:  # il ritaglio vale sulla rotazione confermata
+                im.thumbnail((max(800, width), max(800, height)))
+                im = adjust.apply(im, edits)
+            im.thumbnail((width, height))
+            qimg = QImage(im.tobytes(), im.width, im.height, im.width * 3,
+                          QImage.Format.Format_RGB888).copy()
+        return QPixmap.fromImage(qimg)
 
     def _fill_duplicates(self, rows) -> None:
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -2491,7 +2633,7 @@ class MainWindow(QMainWindow):
         if row is None or items is None:
             return
         self.table.setSortingEnabled(False)  # le righe non devono muoversi durante le modifiche
-        for key in ("rotation", "edits", "status", "face_count", "rating"):
+        for key in ("rotation", "edits", "face_count", "rating"):
             item = items[KEYS.index(key)]
             text, item.key = cell_value(row, key, {})
             item.setText(text)
@@ -2789,6 +2931,8 @@ class MainWindow(QMainWindow):
         self.filter_label.setVisible(bool(active))
         self.filter_label.setText(
             _("Showing {0} of {1}  ·  filter: {2}").format(len(shown), self.table.rowCount(), ', '.join(active)))
+        if self.content.currentWidget() is not self.dup_view:
+            self._refresh_view()
 
     def _sort_by(self, column: int) -> None:
         # Passare dall'intestazione aggiorna insieme freccia e ordine (SortItem lo legge).
@@ -3154,6 +3298,12 @@ class MainWindow(QMainWindow):
 
         Usa Pillow, così funziona anche con HEIC.
         """
+        if self._syncing:
+            return
+        if self.view_mode == "mosaic" and self.content.currentWidget() is self.mosaic:
+            self._select_in_mosaic()
+        elif self.view_mode == "single" and self.content.currentWidget() is self.single:
+            self._show_single()
         selected = self._selected_rows() if self.table.selectionModel() else []
         self._caption("")
         self.rating_bar.setEnabled(bool(selected))
@@ -3169,22 +3319,11 @@ class MainWindow(QMainWindow):
             self.preview.setText(_("Select a photo\nto preview it"))
             return
         r = self.table.currentRow() if self.table.currentRow() in selected else selected[0]
-        path = self.table.item(r, 0).toolTip()
         degrees, pending = self.table.item(r, ROTATION_COL).data(Qt.ItemDataRole.UserRole)
-        edits = adjust.loads(self.table.item(r, EDITS_COL).data(Qt.ItemDataRole.UserRole))
         try:
-            with Image.open(path) as im:
-                im = tools.flatten(ImageOps.exif_transpose(im))  # orientamento del telefono
-                if degrees:
-                    im = im.rotate(-degrees, expand=True)
-                if edits and not pending:  # il ritaglio vale sulla rotazione confermata
-                    im.thumbnail((800, 800))
-                    im = adjust.apply(im, edits)
-                im.thumbnail((sidebar.PANEL_WIDTH - 28, PREVIEW_HEIGHT - 8))
-                qimg = QImage(im.tobytes(), im.width, im.height, im.width * 3,
-                              QImage.Format.Format_RGB888).copy()
+            pixmap = self._row_pixmap(r, sidebar.PANEL_WIDTH - 28, PREVIEW_HEIGHT - 8)
             self.preview.setText("")
-            self.preview.setPixmap(QPixmap.fromImage(qimg))
+            self.preview.setPixmap(pixmap)
             if pending:
                 self._caption(
                     _("Preview with the suggested rotation ({0}° clockwise). If it is "

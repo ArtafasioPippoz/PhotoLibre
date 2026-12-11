@@ -2423,3 +2423,18 @@ msgstr "Importa"
 
 msgid "Imports only the selected photos"
 msgstr "Importa solo le foto selezionate"
+
+msgid "Mosaic"
+msgstr "Mosaico"
+
+msgid "Single photo"
+msgstr "Foto singola"
+
+msgid "Previous photo"
+msgstr "Foto precedente"
+
+msgid "Next photo"
+msgstr "Foto successiva"
+
+msgid "No photo to show"
+msgstr "Nessuna foto da mostrare"
