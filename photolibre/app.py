@@ -671,10 +671,7 @@ class MainWindow(QMainWindow):
             self.ai_tags_check, note)
         self.tag_btn = sidebar.button(
             _("Tag with AI"), self.tag, _("Environment and number of people, on this computer"))
-        self.clear_btn = sidebar.button(
-            _("Clear tags"), self.clear_tags,
-            _("Deletes Scene, Environment and People from the catalog"), danger=True)
-        panel.section(_("Environment and people"), self.tag_btn, self.clear_btn,
+        panel.section(_("Environment and people"), self.tag_btn,
                       sidebar.button(_("Model and settings…"), self.open_model_dialog))
         self.level_spin = QSpinBox()
         self.level_spin.setRange(1, 99)
@@ -750,10 +747,7 @@ class MainWindow(QMainWindow):
                            _("Finds faces and groups similar ones, all on this computer"),
                            primary=True),
             sidebar.button(_("People…"), lambda: self.open_people(), _("Names, groups and corrections")),
-            sidebar.button(_("Review selected…"), self.review_selected_people,
-                           _("Only the people and faces of the photos selected in the table")),
-            sidebar.button(_("Delete face data…"), self.delete_faces,
-                           _("Faces, names and crops saved in the catalog"), danger=True))
+            )
 
         def spin(key: str, low: int, high: int, prefix: str, tip: str) -> QSpinBox:
             box = QSpinBox()
@@ -774,16 +768,14 @@ class MainWindow(QMainWindow):
             _("How sure the detector must be that it is a face.\nLower: also small, blurred "
               "or side faces, and some false faces. Default 70 %. Applies when you search "
               "faces again."))
-        note = _label(_("Lower values help with difficult photos; check the result in "
-                        "“People…”."), muted="true")
-        note.setWordWrap(True)
-        panel.section(_("Thresholds"), self.match_spin, self.detect_spin, note)
+        # Le due soglie stanno nella finestra Persone (people_window.py): lì si vede subito
+        # l'effetto. Qui restano gli widget, da cui le funzioni leggono i valori.
         self.recheck_note = _label("", muted="true")
         self.recheck_note.setWordWrap(True)
         panel.section(_("Check again"), sidebar.button(
             _("Re-check unassigned faces…"), self.recheck_faces,
             _("Tries again the faces without a person, and if you want the ignored ones, "
-              "with the threshold above")), self.recheck_note)
+              "with the threshold set in “People…”")), self.recheck_note)
         return panel
 
     def _set_face_pref(self, key: str, value: int) -> None:
@@ -2474,6 +2466,8 @@ class MainWindow(QMainWindow):
         # Dal menu arriva False (il segnale "triggered"), non il nome di una pagina.
         dialog = PreferencesDialog(self, current, page or "appearance")
         dialog.show_guide.connect(lambda: self._set_guide(True))
+        dialog.delete_faces.connect(self.delete_faces)
+        dialog.clear_tags.connect(self.clear_tags)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.apply_preferences(current, dialog.values())
 
@@ -2706,13 +2700,6 @@ class MainWindow(QMainWindow):
         self.people_window.show()
         self.people_window.raise_()
         self.people_window.refresh()
-
-    def review_selected_people(self) -> None:
-        ids = self.selected_ids()
-        if not ids:
-            self.status.setText(_("Select the photos to review in the table first."))
-            return
-        self.open_people(ids)
 
     def people_changed(self) -> None:
         """Nomi o volti cambiati: aggiorna colonne, filtro e anteprima."""

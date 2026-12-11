@@ -25,6 +25,8 @@ PAGES = {
     "environment": (_("Environment"), "images", "#8b5cf6",
                     _("The model that recognizes indoor, sea and mountain.")),
     "people": (_("People"), "people", "#c2410c", _("The model that counts people.")),
+    "privacy": (_("Privacy"), "privacy", "#475569",
+                _("What PhotoLibre keeps about the people in your photos.")),
 }
 
 
@@ -65,6 +67,8 @@ def _muted(text: str) -> QLabel:
 
 class PreferencesDialog(QDialog):
     show_guide = Signal()  # subito, senza aspettare «Salva»
+    delete_faces = Signal()  # idem: cancella i dati dei volti dal catalogo
+    clear_tags = Signal()    # idem: cancella scena, ambiente e persone dal catalogo
 
     def __init__(self, parent: QWidget | None, current: dict, page: str = "appearance") -> None:
         """current: {"appearance", "technical", "guide", "quality", "conversion", "ai"}."""
@@ -96,6 +100,7 @@ class PreferencesDialog(QDialog):
         self._build_copy()
         self._build_environment()
         self._build_people()
+        self._build_privacy()
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -265,6 +270,22 @@ class PreferencesDialog(QDialog):
         form.addRow(_("Minimum detection confidence"), self.person_conf)
         form.addRow(_("Analysis resolution"), self.size_box)
         form.addRow(_muted(_("Models not present yet are downloaded on first use.")))
+
+    def _build_privacy(self) -> None:
+        form = self._page("privacy")
+        self.delete_faces_btn = sidebar.button(
+            _("Delete face data…"), self.delete_faces.emit,
+            _("Faces, names and crops saved in the catalog"), danger=True)
+        form.addRow(_("Faces"), self.delete_faces_btn)
+        form.addRow(_muted(_("Face recognition runs only on this computer. This removes the "
+                             "faces, the names you gave and the face crops from the catalog; "
+                             "the photos are not touched.")))
+        self.clear_tags_btn = sidebar.button(
+            _("Clear tags"), self.clear_tags.emit,
+            _("Deletes Scene, Environment and People from the catalog"), danger=True)
+        form.addRow(_("Tags"), self.clear_tags_btn)
+        form.addRow(_muted(_("Removes the scene, environment and number of people found by "
+                             "the AI; you can tag the photos again.")))
 
     def _toggle_prompts(self) -> None:
         self.prompt_tabs.setEnabled(self.scene_box.currentData() in tagging.CLIP_WEIGHTS)

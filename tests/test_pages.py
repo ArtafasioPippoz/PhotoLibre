@@ -78,9 +78,29 @@ class PagesTest(unittest.TestCase):
             self.assertIn("Remove WhatsApp photos…", page_buttons(window, "filter"))
             self.assertEqual(every.count("Remove WhatsApp photos…"), 1)
 
+    def test_data_deleting_commands_are_in_privacy(self) -> None:
+        from photolibre import tagging
+        from photolibre.preferences import PreferencesDialog
+        with Window() as window:
+            for key in PAGES:
+                self.assertNotIn("Clear tags", page_buttons(window, key))
+                self.assertNotIn("Delete face data…", page_buttons(window, key))
+            current = {"appearance": prefs.get("appearance"), "technical": False,
+                       "guide": True, "quality": prefs.get("quality"),
+                       "conversion": prefs.get("conversion"), "ai": tagging.load_settings()}
+            dialog = PreferencesDialog(window, current, "privacy")
+            asked = []
+            dialog.delete_faces.connect(lambda: asked.append("faces"))
+            dialog.clear_tags.connect(lambda: asked.append("tags"))
+            for button in (dialog.delete_faces_btn, dialog.clear_tags_btn):
+                self.assertTrue(button.property("danger"))
+                button.click()
+            self.assertEqual(asked, ["faces", "tags"])
+
     def test_removing_commands_are_red(self) -> None:
-        red = {"Clear tags", "Remove discarded photos…", "Remove low quality…",
-               "Delete duplicates…", "Delete face data…", "Remove WhatsApp photos…",
+        # «Clear tags» e «Delete face data…» stanno in Preferenze > Privacy.
+        red = {"Remove discarded photos…", "Remove low quality…",
+               "Delete duplicates…", "Remove WhatsApp photos…",
                "Remove selected…"}
         with Window() as window:
             found = {b.text() for key in PAGES
@@ -288,16 +308,16 @@ class PeopleWindowTest(unittest.TestCase):
             people.sort_box.setCurrentIndex(people.sort_box.findData("photos"))
             names = [people.people.item(i).data(ROLE) for i in range(people.people.count())]
             self.assertEqual(names, [bruno, anna, unknown])
-            self.assertEqual([b.text() for b in people.quick], ["1 · Bruno", "2 · Anna"])
-            self.assertIn("[1]", people.people.item(0).text())
-            self.assertNotIn("[", people.people.item(2).text())  # senza nome: nessun tasto
+            self.assertEqual([b.text() for b in people.quick], ["Bruno", "Anna"])
+            self.assertNotIn("[", people.people.item(0).text())  # niente numeri a vista
+            self.assertIn("1", people.quick[0].toolTip())  # il tasto resta nel suggerimento
             people.people.setCurrentRow(2)  # il gruppo senza nome: si sposta tutto
             self.assertTrue(people.quick[1].isEnabled())
             people.quick[1].click()
             self.assertEqual(len(catalog.person_faces(anna)), 4)
             self.assertNotIn(unknown, [p["id"] for p in catalog.people()])
             # ora Anna ha più foto: prima nella lista e nella barra
-            self.assertEqual([b.text() for b in people.quick], ["1 · Anna", "2 · Bruno"])
+            self.assertEqual([b.text() for b in people.quick], ["Anna", "Bruno"])
             people.refresh(bruno)  # Bruno, con nome: solo i volti scelti
             self.assertFalse(people.quick[0].isEnabled())
             people.faces.item(0).setSelected(True)

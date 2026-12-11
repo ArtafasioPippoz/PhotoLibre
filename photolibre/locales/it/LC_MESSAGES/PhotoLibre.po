@@ -2471,3 +2471,42 @@ msgstr "Togli evento"
 
 msgid "Photos"
 msgstr "Foto"
+
+msgid "Review selected"
+msgstr "Rivedi selezionate"
+
+msgid "Only the people and faces of the photos selected in the main window"
+msgstr "Solo le persone e i volti delle foto selezionate nella finestra principale"
+
+msgid "Select the photos to review in the main window first."
+msgstr "Prima seleziona le foto da rivedere nella finestra principale."
+
+msgid "Recognition thresholds:"
+msgstr "Soglie di riconoscimento:"
+
+msgid "Lower values help with difficult photos, but allow more mistakes. “Recognize” applies when you name or re-check faces."
+msgstr "Valori più bassi aiutano con le foto difficili, ma ammettono più errori. «Riconosci da» vale quando dai un nome o ricontrolli i volti."
+
+msgid "Tries again the faces without a person, and if you want the ignored ones, with the threshold set in “People…”"
+msgstr "Riprova i volti senza persona e, se vuoi, quelli ignorati, con la soglia impostata in «Persone…»"
+
+msgid "Privacy"
+msgstr "Privacy"
+
+msgid "What PhotoLibre keeps about the people in your photos."
+msgstr "Che cosa PhotoLibre conserva delle persone nelle tue foto."
+
+msgid "Face recognition runs only on this computer. This removes the faces, the names you gave and the face crops from the catalog; the photos are not touched."
+msgstr "Il riconoscimento dei volti avviene solo su questo computer. Questo toglie dal catalogo i volti, i nomi che hai dato e i ritagli dei volti; le foto non vengono toccate."
+
+msgid "recognize from "
+msgstr "riconosci da "
+
+msgid "find faces from "
+msgstr "trova volti da "
+
+msgid "Tags"
+msgstr "Etichette"
+
+msgid "Removes the scene, environment and number of people found by the AI; you can tag the photos again."
+msgstr "Toglie scena, ambiente e numero di persone trovati dall'IA; puoi etichettare di nuovo le foto."

@@ -65,6 +65,8 @@ ICONS: dict[str, str] = {
     "quality": f'<path d="{_STAR}" fill="{AMBER}" fill-opacity=".35" stroke="{AMBER}"/>',
     # pattumiera rossa
     "trash": f'<g stroke="{RED}"><path d="M3.5 6.5h17M9 6.5V4h6v2.5M6 6.5l1.2 14h9.6l1.2-14M10 10.5v6.5M14 10.5v6.5"/></g>',
+    # scudo con la spunta verde
+    "privacy": f'<path d="M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z"/><path d="M9 12l2.2 2.2L15.5 10" stroke="{GREEN}"/>',
     # matita ambra
     "pen": f'<g stroke="{AMBER}"><path d="M4 20l1.2-4.5L16 4.7l3.3 3.3L8.5 18.8z"/><path d="M13.8 6.9l3.3 3.3"/></g>',
 }

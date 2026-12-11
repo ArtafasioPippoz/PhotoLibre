@@ -71,8 +71,13 @@ class PeopleWindow(QWidget):
         self.scope = QLabel("")
         self.show_all = sidebar.button(_("Show all"), lambda: (self.set_photos(None),
                                                                self.refresh()))
+        self.review_btn = sidebar.button(
+            _("Review selected"), self.review_selected,
+            _("Only the people and faces of the photos selected in the main window"))
         scope_row = QHBoxLayout()
-        scope_row.addWidget(self.scope, 1)
+        scope_row.addWidget(self.scope)
+        scope_row.addStretch(1)  # i pulsanti restano a destra anche senza la frase
+        scope_row.addWidget(self.review_btn)
         scope_row.addWidget(self.show_all)
         right.addLayout(scope_row)
         self.title = QLabel("")
@@ -113,6 +118,19 @@ class PeopleWindow(QWidget):
             row.addWidget(widget)
         row.addStretch(1)
         right.addLayout(row)
+        # Le soglie del riconoscimento: gli widget sono della finestra principale, che ne
+        # legge i valori quando cerca e riconosce i volti.
+        thresholds = QHBoxLayout()
+        thresholds.addWidget(QLabel(_("Recognition thresholds:")))
+        thresholds.addWidget(main.match_spin)
+        thresholds.addWidget(main.detect_spin)
+        thresholds.addStretch(1)
+        right.addLayout(thresholds)
+        hint = QLabel(_("Lower values help with difficult photos, but allow more mistakes. "
+                        "“Recognize” applies when you name or re-check faces."))
+        hint.setProperty("muted", True)
+        hint.setWordWrap(True)
+        right.addWidget(hint)
         self.note = QLabel("")
         self.note.setProperty("muted", True)
         self.note.setWordWrap(True)
@@ -128,6 +146,17 @@ class PeopleWindow(QWidget):
                            _("Only the {0} selected photos").format(len(self.photo_ids)))
         self.scope.setVisible(photo_ids is not None)
         self.show_all.setVisible(photo_ids is not None)
+
+    def review_selected(self) -> None:
+        """Si limita alle foto scelte ora nella finestra principale."""
+        ids = self.main.selected_ids()
+        if not ids:
+            self.set_photos(None)
+            self.scope.setText(_("Select the photos to review in the main window first."))
+            self.scope.setVisible(True)
+            return
+        self.set_photos(ids)
+        self.refresh()
 
     def _faces_of(self, person: int) -> list:
         rows = self.main.catalog.person_faces(person)
@@ -169,12 +198,6 @@ class PeopleWindow(QWidget):
             self.people.setCurrentRow(min(max(row_before, 0), self.people.count() - 1))
         self.people.blockSignals(False)
         self._fill_quick(everyone if not discarded else self.main.catalog.people())
-        keys = {b.property("person"): b.property("key") for b in self.quick}
-        for row in range(self.people.count()):
-            item = self.people.item(row)
-            if item.data(ROLE) in keys:
-                name, count = item.text().split("\n", 1)
-                item.setText(f"{name}  [{keys[item.data(ROLE)]}]\n{count}")
         self.show_faces()
         if not self.people.count() and self.photo_ids is not None:
             self.note.setText(_("No face found in the selected photos."))
@@ -239,7 +262,7 @@ class PeopleWindow(QWidget):
             key = (i + 1) % 10
             button = QToolButton()
             button.setObjectName("quickPerson")
-            button.setText(f"{key} · {person['name']}")
+            button.setText(person["name"])  # il tasto 1…9, 0 resta nel suggerimento
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             button.setProperty("person", person["id"])
             button.setProperty("key", key)
