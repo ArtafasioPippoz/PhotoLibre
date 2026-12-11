@@ -5,6 +5,7 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -243,6 +244,58 @@ class PeopleTest(unittest.TestCase):
             self.assertEqual(core.recheck_faces(catalog, 0.40, True)[0], 2)  # più l'ignorato
             self.assertEqual(core.face_counts(catalog), (0, 0))
             catalog.close()
+
+
+class RescanTest(unittest.TestCase):
+    def test_retry_scan_with_new_threshold(self) -> None:
+        import numpy as np
+        from PIL import Image
+        from photolibre import faces, repository
+        from photolibre.people_window import PeopleWindow
+
+        # Un volto per foto, con sicurezza 0,75: sopra il 70 %, sotto l'80 %.
+        def fake_find(_image) -> list:
+            if faces.MIN_SCORE > 0.75:
+                return []
+            return [faces.Face((0.1, 0.1, 0.5, 0.5), 0.75, 80, np.ones(128, np.float32))]
+
+        saved = faces.find, faces._load, faces.MIN_SCORE
+        faces.find, faces._load = fake_find, lambda: None
+        try:
+            with Window() as window, tempfile.TemporaryDirectory() as tmp:
+                source = Path(tmp) / "camera"
+                source.mkdir()
+                for n in range(1, 4):
+                    Image.new("RGB", (40, 30), (n * 60, 0, 0)).save(source / f"P{n}.jpg")
+                self.assertTrue(window.open_repository(str(Path(tmp) / "Library"), create=True))
+                catalog = window.catalog
+                repository.import_photos(catalog, source, "anno", "{n}", "anno")
+                ids = [r[0] for r in catalog.conn.execute("SELECT id FROM photos ORDER BY id")]
+                people = PeopleWindow(window)
+
+                def scan(threshold: int, photos=None) -> list:
+                    people.set_photos(photos)
+                    people.detect_spin.setValue(threshold)
+                    people._confirm = lambda _text: True
+                    people.rescan_btn.click()
+                    deadline = time.monotonic() + 20
+                    while window._job is not None and time.monotonic() < deadline:
+                        APP.processEvents()
+                        time.sleep(0.01)
+                    self.assertIsNone(window._job)
+                    return [r[0] for r in catalog.conn.execute(
+                        "SELECT photo_id FROM faces ORDER BY photo_id")]
+
+                self.assertEqual(scan(70), ids)
+                self.assertEqual(window.detect_spin.value(), 70)
+                self.assertEqual(scan(80, ids[:1]), ids[1:])  # solo la foto scelta
+                self.assertEqual(window.detect_spin.value(), 80)  # stessa soglia
+                self.assertEqual(scan(80), [])
+                window.detect_spin.setValue(60)
+                self.assertEqual(people.detect_spin.value(), 60)
+        finally:
+            faces.find, faces._load = saved[:2]
+            faces.set_min_score(saved[2])
 
 
 class PeopleWindowTest(unittest.TestCase):

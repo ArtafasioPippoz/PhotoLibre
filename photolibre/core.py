@@ -1191,15 +1191,18 @@ def missing_faces(catalog: Catalog, src: Path) -> tuple[int, int]:
 
 
 def find_faces(catalog: Catalog, src: Path, only_missing: bool,
-               progress: Callable[[int, int, str], bool | None] | None = None
-               ) -> tuple[int, int, int]:
-    """Cerca i volti nelle foto della sorgente. Ritorna (foto, volti, errori)."""
+               progress: Callable[[int, int, str], bool | None] | None = None,
+               photo_ids: set[int] | None = None) -> tuple[int, int, int]:
+    """Cerca i volti nelle foto della sorgente (con photo_ids, solo in quelle).
+    Ritorna (foto, volti, errori)."""
     from PIL import ImageOps
 
     from photolibre import faces  # import pesante: solo quando serve
 
     faces._load()  # senza modelli meglio saperlo subito
-    rows = [r for r in _worth(catalog.rows(src)) if not only_missing or _needs_faces(r)]
+    rows = [r for r in _worth(catalog.rows(src))
+            if (not only_missing or _needs_faces(r))
+            and (photo_ids is None or r["id"] in photo_ids)]
     done = found = failed = 0
     for i, row in enumerate(rows, 1):
         if progress and progress(i, len(rows), row["file_name"]) is False:

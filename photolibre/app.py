@@ -718,8 +718,8 @@ class MainWindow(QMainWindow):
         self.detect_spin = spin(
             "detect", 40, 95, _("find faces from "),
             _("How sure the detector must be that it is a face.\nLower: also small, blurred "
-              "or side faces, and some false faces. Default 70 %. Applies when you search "
-              "faces again."))
+              "or side faces, and some false faces. Higher: leaves out noisy and blurred "
+              "ones. Default 70 %. Applies when you search faces again."))
         note = _label(_("Lower values help with difficult photos; check the result in "
                         "“People…”."), muted="true")
         note.setWordWrap(True)
@@ -2510,14 +2510,30 @@ class MainWindow(QMainWindow):
             if picked is None:
                 return
             only_missing = picked == only_new
-        todo = missing if only_missing else total
+        self._search_faces(src, only_missing, missing if only_missing else total)
 
+    def rescan_faces(self, photo_ids: set[int] | None = None) -> None:
+        """Cerca di nuovo i volti, anche nelle foto già fatte, con le soglie di adesso.
+        Con photo_ids solo in quelle foto."""
+        if self._enqueue(_("Retry scan"), lambda: self.rescan_faces(photo_ids)):
+            return
+        src = self._src()
+        if not src or not self.catalog:
+            return
+        total = core.missing_faces(self.catalog, src)[1]
+        if photo_ids is not None:
+            total = len(photo_ids)
+        self._search_faces(src, False, total, photo_ids, rescan=True)
+
+    def _search_faces(self, src: Path, only_missing: bool, todo: int,
+                      photo_ids: set[int] | None = None, rescan: bool = False) -> None:
         detect, match = self.detect_spin.value() / 100, self.match_spin.value() / 100
 
         def work(catalog, tick):
             from photolibre import faces
             faces.set_min_score(detect)
-            done, found, failed = core.find_faces(catalog, src, only_missing, tick)
+            done, found, failed = core.find_faces(catalog, src, only_missing, tick,
+                                                  photo_ids)
             assigned, groups = core.group_faces(catalog, match)
             return done, found, failed, assigned, groups
 
@@ -2531,11 +2547,18 @@ class MainWindow(QMainWindow):
                            "Unnamed groups: {3}.").format(done, found, assigned, groups))
             if failed:
                 message += _(" Errors: {0}.").format(failed)
-            if stopped:
+            if stopped and rescan:
+                message = _("Stopped after {0} of {1} photos, saved and grouped. {2}").format(
+                    done, todo, message)
+            elif stopped:
                 message = (_("Stopped after {0} of {1} photos, saved and grouped. “New ones "
                                "only” resumes with the rest. {2}").format(done, todo, message))
             self.status.setText(message)
-            if self.catalog.people() and not self._close_requested and not self._queue:
+            if rescan:
+                # La finestra resta com'è, anche se mostra solo alcune foto.
+                if self.people_window is not None and self.people_window.isVisible():
+                    self.people_window.refresh()
+            elif self.catalog.people() and not self._close_requested and not self._queue:
                 self.open_people()
 
         self._start_job(_("Loading models…"), _("Faces in"), work, finished)
