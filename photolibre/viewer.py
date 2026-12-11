@@ -341,10 +341,15 @@ class PhotoViewer(QWidget):
         left.addWidget(self.view, 1)
 
         bar = QHBoxLayout()
-        self.previous_btn = sidebar.button("◀", lambda: self.step(-1), _("Previous (←)"))
-        self.next_btn = sidebar.button("▶", lambda: self.step(1), _("Next (→)"))
+        self.previous_btn = sidebar.glyph(
+            sidebar.button("", lambda: self.step(-1), _("Previous (←)")), "chevron_left")
+        self.previous_btn.setAccessibleName(_("Previous"))
+        self.next_btn = sidebar.glyph(
+            sidebar.button("", lambda: self.step(1), _("Next (→)")), "chevron_right")
+        self.next_btn.setAccessibleName(_("Next"))
         self.position = QLabel("")
-        self.rotate_btn = sidebar.button(_("Rotate 90° ↻"), self.rotate, _("Rotate (R)"))
+        self.rotate_btn = sidebar.glyph(
+            sidebar.button(_("Rotate 90°"), self.rotate, _("Rotate (R)")), "rotate")
         for widget in (self.previous_btn, self.position, self.next_btn):
             bar.addWidget(widget)
         bar.addStretch(1)

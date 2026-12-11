@@ -49,6 +49,13 @@ _TOKENS = {
     "NEUTRAL_RGB": ("127, 127, 127", "127, 127, 127"),
     # Comandi che tolgono qualcosa: il rosso di «Scarta».
     "DANGER": ("#d70015", "#ff6961"),
+    "DANGER_RGB": ("215, 0, 21", "255, 105, 97"),
+    # Il segmento scelto: bianco sul chiaro, un grigio più chiaro del binario sullo scuro.
+    "SEGMENT_ON": ("#ffffff", "#636366"),
+    # Lo stato delle voci della barra: fatto (verde) e da guardare (ambra).
+    "DONE": ("#178a58", "#4cc38a"),
+    "TODO": ("#9a5b00", "#ffb340"),
+    "TODO_RGB": ("232, 147, 12", "255, 179, 64"),
 }
 _DISABLED = ("#9a9a9a", "#6f6f6f")
 

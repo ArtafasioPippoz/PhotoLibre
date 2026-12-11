@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
-from photolibre import prefs, sidebar
+from photolibre import core, prefs, sidebar
 from photolibre.i18n import _
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -71,13 +71,9 @@ class PeopleWindow(QWidget):
         self.scope = QLabel("")
         self.show_all = sidebar.button(_("Show all"), lambda: (self.set_photos(None),
                                                                self.refresh()))
-        self.review_btn = sidebar.button(
-            _("Review selected"), self.review_selected,
-            _("Only the people and faces of the photos selected in the main window"))
         scope_row = QHBoxLayout()
         scope_row.addWidget(self.scope)
-        scope_row.addStretch(1)  # i pulsanti restano a destra anche senza la frase
-        scope_row.addWidget(self.review_btn)
+        scope_row.addStretch(1)  # il pulsante resta a destra anche senza la frase
         scope_row.addWidget(self.show_all)
         right.addLayout(scope_row)
         self.title = QLabel("")
@@ -116,6 +112,12 @@ class PeopleWindow(QWidget):
         ]
         for widget in self.face_buttons:
             row.addWidget(widget)
+        self.review_btn = sidebar.button(
+            _("Review person"), self.review_person,
+            _("Checks this person again with the thresholds below. Named: selects the faces "
+              "no longer recognized. Unnamed: moves the faces found to the right person and "
+              "leaves the others selected."))
+        row.addWidget(self.review_btn)
         row.addStretch(1)
         right.addLayout(row)
         # Le soglie del riconoscimento: gli widget sono della finestra principale, che ne
@@ -147,16 +149,41 @@ class PeopleWindow(QWidget):
         self.scope.setVisible(photo_ids is not None)
         self.show_all.setVisible(photo_ids is not None)
 
-    def review_selected(self) -> None:
-        """Si limita alle foto scelte ora nella finestra principale."""
-        ids = self.main.selected_ids()
-        if not ids:
-            self.set_photos(None)
-            self.scope.setText(_("Select the photos to review in the main window first."))
-            self.scope.setVisible(True)
+    def review_person(self) -> None:
+        """Rivede la persona scelta con le soglie impostate qui sotto."""
+        person = self.current_person()
+        if person is None or self.show_discarded.isChecked():
             return
-        self.set_photos(ids)
-        self.refresh()
+        names = {p["id"]: p["name"] for p in self.main.catalog.people()}
+        before = names.get(person)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            result = core.review_person(self.main.catalog, person,
+                                        self.main.match_spin.value() / 100)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._changed(person)
+        wanted = set(result["weak"] if result["named"] else result["left"])
+        first = None
+        for i in range(self.faces.count()):
+            item = self.faces.item(i)
+            if item.data(ROLE) in wanted:
+                item.setSelected(True)
+                first = first or item
+        if first is not None:
+            self.faces.scrollToItem(first)
+        if result["named"]:
+            text = (_("{0} faces are no longer recognized as {1}: they are selected.")
+                    .format(len(wanted), before) if wanted else
+                    _("Every face is still recognized as {0}.").format(before))
+        else:
+            moved = ", ".join(f"{names.get(p) or '?'} ({n})" for p, n in
+                              sorted(result["moved"].items(), key=lambda e: -e[1]))
+            text = (_("Moved: {0}.").format(moved) + " " if moved else "")
+            text += (_("{0} faces without a person are selected: delete them by hand if you "
+                       "do not want them.").format(len(wanted)) if wanted
+                     else _("No face is left without a person."))
+        self.note.setText(text)
 
     def _faces_of(self, person: int) -> list:
         rows = self.main.catalog.person_faces(person)
@@ -237,6 +264,7 @@ class PeopleWindow(QWidget):
         item = self.people.currentItem()
         self.name_btn.setText(_("Rename…") if item is not None and item.data(ROLE + 1)
                               else _("Name…"))
+        self.review_btn.setEnabled(person and not discarded)
         chosen = bool(self.faces.selectedItems()) and not discarded
         for widget in self.face_buttons:
             widget.setEnabled(chosen)

@@ -2510,3 +2510,177 @@ msgstr "Etichette"
 
 msgid "Removes the scene, environment and number of people found by the AI; you can tag the photos again."
 msgstr "Toglie scena, ambiente e numero di persone trovati dall'IA; puoi etichettare di nuovo le foto."
+
+msgid "Review person"
+msgstr "Rivedi persona"
+
+msgid "Checks this person again with the thresholds below. Named: selects the faces no longer recognized. Unnamed: moves the faces found to the right person and leaves the others selected."
+msgstr "Ricontrolla questa persona con le soglie qui sotto. Con un nome: seleziona i volti non più riconosciuti. Senza nome: sposta i volti trovati nella persona giusta e lascia selezionati gli altri."
+
+msgid "{0} faces are no longer recognized as {1}: they are selected."
+msgstr "{0} volti non sono più riconosciuti come {1}: sono selezionati."
+
+msgid "Every face is still recognized as {0}."
+msgstr "Tutti i volti sono ancora riconosciuti come {0}."
+
+msgid "Moved: {0}."
+msgstr "Spostati: {0}."
+
+msgid "{0} faces without a person are selected: delete them by hand if you do not want them."
+msgstr "{0} volti senza persona sono selezionati: cancellali a mano se non li vuoi."
+
+msgid "No face is left without a person."
+msgstr "Nessun volto è rimasto senza persona."
+
+msgid "Corrections"
+msgstr "Correzioni"
+
+msgid "Background"
+msgstr "Sfondo"
+
+msgid "Multiple images"
+msgstr "Immagini multiple"
+
+msgid "AI upscaling"
+msgstr "Ingrandimento con IA"
+
+msgid "Straighten"
+msgstr "Raddrizza"
+
+msgid "Horizon and verticals level, up to 10°"
+msgstr "Orizzonte e verticali in bolla, fino a 10°"
+
+msgid "Levels the horizon and the vertical lines (up to 10°) and crops the empty corners. Saves name_straight.jpg"
+msgstr "Mette in bolla l'orizzonte e le linee verticali (fino a 10°) e ritaglia gli angoli vuoti. Salva nome_straight.jpg"
+
+msgid "Fix perspective"
+msgstr "Correggi la prospettiva"
+
+msgid "Buildings shot from below stand upright"
+msgstr "Gli edifici ripresi dal basso tornano dritti"
+
+msgid "Makes the vertical lines of buildings photographed from below parallel again. Saves name_upright.jpg"
+msgstr "Rende di nuovo parallele le linee verticali degli edifici fotografati dal basso. Salva nome_upright.jpg"
+
+msgid "Rotate and perspective…"
+msgstr "Rotazione e prospettiva…"
+
+msgid "By hand on three axes, with a preview"
+msgstr "A mano su tre assi, con anteprima"
+
+msgid "Rotates the selected photos by hand on three axes, with a preview: rotation, vertical and horizontal perspective. The same values apply to all"
+msgstr "Ruota a mano le foto selezionate su tre assi, con anteprima: rotazione, prospettiva verticale e orizzontale. Gli stessi valori valgono per tutte"
+
+msgid "Auto enhance"
+msgstr "Miglioramento automatico"
+
+msgid "Removes a colour cast, opens shadows and highlights"
+msgstr "Toglie la dominante, apre ombre e luci"
+
+msgid "Corrects a colour cast and brings out detail in shadows and highlights. Saves name_auto.jpg"
+msgstr "Corregge la dominante di colore e fa emergere i dettagli in ombre e luci. Salva nome_auto.jpg"
+
+msgid "Reduce noise"
+msgstr "Riduci il rumore"
+
+msgid "Less grain in photos taken in the dark"
+msgstr "Meno grana nelle foto scattate al buio"
+
+msgid "Less grain in photos taken in the dark or with old phones. Saves name_clean.jpg"
+msgstr "Meno grana nelle foto scattate al buio o con vecchi telefoni. Salva nome_clean.jpg"
+
+msgid "On the selected photos, without AI. The original is not changed: a new file is saved next to it."
+msgstr "Sulle foto selezionate, senza IA. L'originale non cambia: accanto viene salvato un nuovo file."
+
+msgid "Blur background"
+msgstr "Sfoca lo sfondo"
+
+msgid "The subject stays sharp"
+msgstr "Il soggetto resta nitido"
+
+msgid "The subject stays sharp, the background is blurred. Saves name_bokeh.jpg"
+msgstr "Il soggetto resta nitido, lo sfondo viene sfocato. Salva nome_bokeh.jpg"
+
+msgid "Remove background"
+msgstr "Togli lo sfondo"
+
+msgid "The subject on a transparent background"
+msgstr "Il soggetto su sfondo trasparente"
+
+msgid "The subject on a transparent background, as PNG. Saves name_cutout.png"
+msgstr "Il soggetto su sfondo trasparente, in PNG. Salva nome_cutout.png"
+
+msgid "Finds the subject with U²-Net (the rembg models), on this computer. The first time downloads the model."
+msgstr "Trova il soggetto con U²-Net (i modelli di rembg), su questo computer. La prima volta scarica il modello."
+
+msgid "The light model is quicker to download and less precise on hair and fine edges"
+msgstr "Il modello leggero si scarica prima ed è meno preciso su capelli e bordi sottili"
+
+msgid "Upscale selected…"
+msgstr "Ingrandisci le selezionate…"
+
+msgid "Best on small photos: WhatsApp, old cameras, crops"
+msgstr "Ideale per foto piccole: WhatsApp, vecchie fotocamere, ritagli"
+
+msgid "Enlarges the selected photos with Real-ESRGAN"
+msgstr "Ingrandisce le foto selezionate con Real-ESRGAN"
+
+msgid "Enlarge {0}×"
+msgstr "Ingrandisci {0}×"
+
+msgid "Extract from selected"
+msgstr "Estrai dalle selezionate"
+
+msgid "The other shots of a burst, as photos"
+msgstr "Gli altri scatti di una raffica, come foto"
+
+msgid "Only the rows selected in the table"
+msgstr "Solo le righe selezionate nella tabella"
+
+msgid "Extract from all"
+msgstr "Estrai da tutte"
+
+msgid "Every photo of the library; files already extracted are skipped"
+msgstr "Tutte le foto della libreria; i file già estratti si saltano"
+
+msgid "From files with several images (burst HEIC, MPO) saves the others as name_2.jpg, name_3.jpg… next to it, in the library."
+msgstr "Dai file con più immagini (raffiche HEIC, MPO) salva le altre come nome_2.jpg, nome_3.jpg… accanto, nella libreria."
+
+msgid "Back"
+msgstr "Indietro"
+
+msgid "Next"
+msgstr "Avanti"
+
+msgid "Previous"
+msgstr "Precedente"
+
+msgid "Rotate 90°"
+msgstr "Ruota 90°"
+
+msgid "Analyze"
+msgstr "Analizza"
+
+msgid "Events"
+msgstr "Eventi"
+
+msgid "Enhance"
+msgstr "Migliora"
+
+msgid "Library open"
+msgstr "Libreria aperta"
+
+msgid "{0} photos in the library"
+msgstr "{0} foto nella libreria"
+
+msgid "{0} photos to analyze"
+msgstr "{0} foto da analizzare"
+
+msgid "Every photo is analyzed"
+msgstr "Tutte le foto sono analizzate"
+
+msgid "{0} extra copies to delete"
+msgstr "{0} copie in più da cancellare"
+
+msgid "{0} rotations to review"
+msgstr "{0} rotazioni da rivedere"

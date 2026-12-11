@@ -223,3 +223,115 @@ def square_toggle_icon(*, opened: bool, color: QtGui.QColor) -> QIcon:
     finally:
         painter.end()
     return QIcon(pixmap)
+
+
+#: La figura di una scheda strumento, in punti.
+TOOL_PICTURE = 36
+
+
+class ToolCard(QtWidgets.QPushButton):
+    """Uno strumento come scheda: figura, nome e una riga su cosa fa.
+
+    Copiata dalle domande dell'analisi guidata di ChartLibre (QuestionCard in
+    app/widgets/guided_panel.py): sotto è un pulsante, quindi prende il fuoco e si
+    clicca come uno; il suo testo resta vuoto e le etichette dentro disegnano le parole,
+    a capo nella larghezza del pannello. ``text()`` dà comunque il nome, come un pulsante.
+    """
+
+    def __init__(self, picture: QPixmap, title: str, hint: str = "",
+                 parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._title = title
+        self.setObjectName("toolCard")
+        self.setAccessibleName(title)
+        if hint:
+            self.setAccessibleDescription(hint)
+        # macOS dispone un pulsante in un rettangolo più piccolo (lo spazio per l'anello
+        # del fuoco): le schede impilate si sovrapporrebbero.
+        self.setAttribute(Qt.WidgetAttribute.WA_LayoutUsesWidgetRect)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAutoDefault(False)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 8, 10, 8)
+        row.setSpacing(10)
+        self.picture = QtWidgets.QLabel(self)
+        self.picture.setPixmap(picture)
+        self.picture.setFixedSize(TOOL_PICTURE, TOOL_PICTURE)
+        row.addWidget(self.picture, 0, Qt.AlignmentFlag.AlignVCenter)
+        words = QVBoxLayout()
+        words.setSpacing(1)
+        self.title_label = QtWidgets.QLabel(title, self)
+        self.title_label.setObjectName("toolCardTitle")
+        self.title_label.setWordWrap(True)
+        words.addWidget(self.title_label)
+        self.hint_label: QtWidgets.QLabel | None = None
+        if hint:
+            self.hint_label = QtWidgets.QLabel(hint, self)
+            self.hint_label.setWordWrap(True)
+            self.hint_label.setProperty("muted", True)
+            self.hint_label.setObjectName("toolCardHint")
+            words.addWidget(self.hint_label)
+        row.addLayout(words, 1)
+        for label in self.findChildren(QtWidgets.QLabel):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def text(self) -> str:  # type: ignore[override]
+        return self._title
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        layout = self.layout()
+        return layout.heightForWidth(width) if layout is not None else super().heightForWidth(width)
+
+    def sizeHint(self) -> QSize:
+        layout = self.layout()
+        return layout.sizeHint() if layout is not None else super().sizeHint()
+
+    def minimumSizeHint(self) -> QSize:
+        layout = self.layout()
+        return layout.minimumSize() if layout is not None else super().minimumSizeHint()
+
+
+class StepBar(QWidget):
+    """La barretta dei passi della guida: un trattino per passo, quelli fatti nel colore
+    d'accento, quello attuale nel colore della sua pagina, gli altri grigi.
+    Dice dove sei senza scrivere il numero."""
+
+    SEGMENT = 18
+    GAP = 4
+    HEIGHT = 4
+
+    def __init__(self, count: int, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._count = count
+        self._current = 0
+        self._colour = QtGui.QColor("#2f6fe4")
+        self.setFixedSize(count * self.SEGMENT + (count - 1) * self.GAP, self.HEIGHT + 2)
+
+    def set_current(self, index: int, colour: str) -> None:
+        self._current = index
+        self._colour = QtGui.QColor(colour)
+        self.setAccessibleName(f"{index + 1} / {self._count}")
+        self.update()
+
+    def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
+        painter = QtGui.QPainter(self)
+        painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        palette = self.palette()
+        accent = palette.color(QtGui.QPalette.ColorRole.Highlight)
+        rest = QtGui.QColor(palette.color(QtGui.QPalette.ColorRole.WindowText))
+        rest.setAlphaF(0.15)
+        for index in range(self._count):
+            if index < self._current:
+                painter.setBrush(accent)
+            elif index == self._current:
+                painter.setBrush(self._colour)
+            else:
+                painter.setBrush(rest)
+            x = index * (self.SEGMENT + self.GAP)
+            painter.drawRoundedRect(QRectF(x, 1, self.SEGMENT, self.HEIGHT), 2, 2)
+        painter.end()

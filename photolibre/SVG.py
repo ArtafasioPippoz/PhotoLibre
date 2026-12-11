@@ -69,6 +69,29 @@ ICONS: dict[str, str] = {
     "privacy": f'<path d="M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z"/><path d="M9 12l2.2 2.2L15.5 10" stroke="{GREEN}"/>',
     # matita ambra
     "pen": f'<g stroke="{AMBER}"><path d="M4 20l1.2-4.5L16 4.7l3.3 3.3L8.5 18.8z"/><path d="M13.8 6.9l3.3 3.3"/></g>',
+    # --- i segni dentro i pulsanti, al posto di ◀ ▶ ✕ (sidebar.glyph) ---
+    "chevron_left": '<path d="M15 5l-7 7 7 7" stroke-width="2.4"/>',
+    "chevron_right": '<path d="M9 5l7 7-7 7" stroke-width="2.4"/>',
+    "close": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" stroke-width="2.2"/>',
+    # --- gli strumenti di Migliora, disegnati per le schede (ToolCard) ---
+    # foto inclinata e la linea dell'orizzonte in bolla
+    "straighten": f'<rect x="4" y="5" width="16" height="13" rx="2" transform="rotate(-8 12 11.5)"/><path d="M2 20.5h20" stroke="{BLUE}" stroke-width="2.2"/>',
+    # un edificio che si stringe in alto, l'asse dritto
+    "perspective": f'<path d="M6 20.5L8.5 3.5h7L18 20.5z"/><path d="M12 2v20" stroke="{BLUE}" stroke-dasharray="2 2"/>',
+    # sole: luci e ombre
+    "enhance": f'<circle cx="12" cy="12" r="4" fill="{AMBER}" fill-opacity=".35" stroke="{AMBER}"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
+    # grana: puntini che si diradano
+    "denoise": f'<rect x="3" y="3" width="18" height="18" rx="3"/><g stroke-width="2.4"><path d="M7 7v.01M11 7v.01M7 11v.01M9 9v.01M13 9v.01M7 15v.01"/></g><path d="M12.5 17.5l5-5" stroke="{GREEN}" stroke-width="2"/>',
+    # un riquadro che ruota su tre assi
+    "geometry": f'<path d="M5 7.5L12 4l7 3.5v9L12 20l-7-3.5z"/><path d="M5 7.5L12 11l7-3.5M12 11v9" stroke="{BLUE}"/>',
+    # soggetto nitido, sfondo a puntini
+    "blur": f'<circle cx="12" cy="9" r="3.2"/><path d="M6 20a6 6 0 0 1 12 0"/><g stroke="{BLUE}" stroke-width="2.4"><path d="M3.5 4v.01M3.5 9v.01M3.5 14v.01M20.5 4v.01M20.5 9v.01M20.5 14v.01"/></g>',
+    # soggetto su sfondo a scacchi (trasparente)
+    "cutout": f'<path d="M3 3h4v4H3zM11 3h4v4h-4zM7 7h4v4H7zM15 7h4v4h-4zM3 11h4v4H3z" {_FILL} stroke="none"/><circle cx="14" cy="13" r="3"/><path d="M8.5 21.5a5.5 5.5 0 0 1 11 0" stroke="{BLUE}"/>',
+    # tre fotogrammi uno dietro l'altro, la freccia che li separa
+    "frames": f'<rect x="8" y="8" width="13" height="11" rx="2"/><path d="M5.5 16.5V7A1.5 1.5 0 0 1 7 5.5h9.5M3 14V4.5A1.5 1.5 0 0 1 4.5 3H14"/><path d="M12 13.5h5M15 11.5l2 2-2 2" stroke="{BLUE}"/>',
+    # un riquadro piccolo che diventa grande
+    "upscale": f'<rect x="3" y="13" width="8" height="8" rx="1.5"/><path d="M3 9V4.5A1.5 1.5 0 0 1 4.5 3h15A1.5 1.5 0 0 1 21 4.5v15a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M13 11l5-5M14 6h4v4" stroke="{BLUE}" stroke-width="2"/>',
 }
 
 #: Le icone dei tre voti: piene, nel colore del voto.
@@ -124,6 +147,15 @@ def tile(key: str, background: str, size: int = 24) -> QIcon:
     for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected):  # la selezione non lo ricolora
         result.addPixmap(pixmap(body, "white", size), mode)
     return result
+
+
+def soft_tile(key: str, colour: str, size: int = 36) -> QPixmap:
+    """L'icona nel colore `colour` su un riquadro dello stesso colore, tenue: la figura
+    delle schede degli strumenti, come le domande dell'analisi guidata di ChartLibre."""
+    body = (f'<rect x="0" y="0" width="24" height="24" rx="6.5" fill="{colour}" fill-opacity=".14" '
+            f'stroke="none"/><g transform="translate(5 5) scale(.5833)" stroke-width="2.6">'
+            f'{monochrome(ICONS[key], colour)}</g>')
+    return pixmap(body, colour, size)
 
 
 def rating(key: str, colour: str, size: int = 20) -> QIcon:

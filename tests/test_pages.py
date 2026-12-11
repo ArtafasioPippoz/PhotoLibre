@@ -65,7 +65,7 @@ class PagesTest(unittest.TestCase):
                        "Fix missing photos…", "Tag with AI"],
                 "twins": ["Find duplicates", "Delete duplicates…"],
                 "people": ["Find faces", "People…"],
-                "rotate": ["Check", "Confirm suggestion", "Rotate 90° ↻", "Leave as is"],
+                "rotate": ["Check", "Confirm suggestion", "Rotate 90°", "Leave as is"],
                 "calendar": ["Set event…"],
                 "undo": ["Undo last removal", "Restore a removal…"],
             }
@@ -262,6 +262,60 @@ class PeopleTest(unittest.TestCase):
             self.assertEqual(core.recheck_faces(catalog, 0.40, False)[0], 1)
             self.assertEqual(core.recheck_faces(catalog, 0.40, True)[0], 2)  # più l'ignorato
             self.assertEqual(core.face_counts(catalog), (0, 0))
+            catalog.close()
+
+
+class ReviewPersonTest(unittest.TestCase):
+    """«Rivedi persona»: con un nome seleziona chi non somiglia più; senza nome sposta
+    i volti trovati e lascia gli altri."""
+
+    def test_named_and_unnamed(self) -> None:
+        import numpy as np
+        from PIL import Image
+        from photolibre import core, repository
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "camera"
+            source.mkdir()
+            for n in range(1, 10):
+                Image.new("RGB", (40, 30), (n * 25, 0, 0)).save(source / f"P{n}.jpg")
+            catalog = repository.open_repository(Path(tmp) / "Library")
+            repository.import_photos(catalog, source, "anno", "{n}", "anno")
+            photo = {int(Path(r["origin_file"]).stem[1:]): r["id"] for r in catalog.conn.execute(
+                "SELECT id, origin_file FROM photos")}
+
+            def unit(axis: int) -> bytes:
+                vector = np.zeros(128, np.float32)
+                vector[axis] = 1
+                return vector.tobytes()
+
+            def face(n: int, axis: int, person: int, confirmed: int) -> int:
+                return catalog.conn.execute(
+                    "INSERT INTO faces (photo_id, score, side, vector, person_id, confirmed) "
+                    "VALUES (?, 0.9, 80, ?, ?, ?)", (photo[n], unit(axis), person, confirmed)
+                ).lastrowid
+
+            anna, bruno = catalog.add_person("Anna"), catalog.add_person("Bruno")
+            for n in (1, 2, 3):
+                face(n, 0, anna, 1)
+            stray = face(4, 1, anna, 0)          # in Anna, ma non le somiglia
+            for n in (5, 6, 7):
+                face(n, 2, bruno, 1)
+            group = catalog.add_person(None)
+            looks_like_anna = face(8, 0, group, 0)
+            nobody = face(9, 3, group, 0)
+            catalog.conn.commit()
+
+            result = core.review_person(catalog, anna, 0.5)
+            self.assertEqual(result["weak"], [stray])
+            self.assertEqual(core.review_person(catalog, bruno, 0.5)["weak"], [])
+
+            result = core.review_person(catalog, group, 0.5)
+            self.assertEqual(result["moved"], {anna: 1})
+            self.assertEqual(result["left"], [nobody])
+            owner = {r["id"]: r["person_id"] for r in catalog.conn.execute(
+                "SELECT id, person_id FROM faces")}
+            self.assertEqual(owner[looks_like_anna], anna)
+            self.assertEqual(owner[nobody], group)
             catalog.close()
 
 
@@ -566,9 +620,7 @@ class EnhanceTest(unittest.TestCase):
                                                      "straighten")
             self.assertEqual(result["unchanged"], 1)  # una foto bianca non ha linee
             buttons = page_buttons(window, "wand")
-            for text in ("Straighten selected", "Fix perspective selected",
-                         "Auto enhance selected",
-                         "Reduce noise selected"):
+            for text in ("Straighten", "Fix perspective", "Auto enhance", "Reduce noise"):
                 self.assertIn(text, buttons)
 
     def test_background_blur_and_cutout(self) -> None:
@@ -609,7 +661,7 @@ class EnhanceTest(unittest.TestCase):
                 self.assertEqual(im.mode, "RGBA")
                 self.assertEqual(im.getpixel((0, 0))[3], 0)        # sfondo trasparente
                 self.assertEqual(im.getpixel((25, 20))[3], 255)    # soggetto pieno
-            for text in ("Blur background of selected", "Remove background of selected"):
+            for text in ("Blur background", "Remove background"):
                 self.assertIn(text, page_buttons(window, "wand"))
             self.assertEqual(background.model_path("u2net").name, "u2net.onnx")
 

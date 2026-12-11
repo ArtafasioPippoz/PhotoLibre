@@ -960,6 +960,12 @@ def _needs_visual(row, data) -> bool:
             or data["rotation"] != (row["rotation"] or 0))
 
 
+def count_missing_visual(catalog: Catalog, rows: list) -> int:
+    """Quante delle foto `rows` (già lette) sono ancora da analizzare."""
+    known = catalog.visual()
+    return sum(_needs_visual(r, known.get(r["id"])) for r in _worth(rows))
+
+
 def missing_visual(catalog: Catalog, src: Path) -> tuple[int, int]:
     """Ritorna (foto ancora da analizzare, foto totali) per questa sorgente."""
     known = catalog.visual()
@@ -1250,6 +1256,57 @@ def recheck_faces(catalog: Catalog, threshold: float, with_ignored: bool) -> tup
         if with_ignored:
             catalog.conn.execute("UPDATE faces SET ignored=0 WHERE ignored=1")
         return _group_faces(catalog, threshold)
+
+
+def review_person(catalog: Catalog, person_id: int, threshold: float) -> dict:
+    """Rivede una persona con la soglia data, senza togliere niente.
+
+    Con un nome: i volti che non somigliano più agli altri volti confermati (non cambia
+    nulla: lo si lascia decidere). Gruppo senza nome: ogni volto che somiglia a una
+    persona con nome va a quella (non confermato, come in group_faces); gli altri restano.
+    Ritorna {"named": bool, "weak": [volti], "moved": {persona: quanti}, "left": [volti]}.
+    """
+    import numpy as np
+
+    from photolibre import people
+
+    conn = catalog.conn
+    me = conn.execute("SELECT name FROM people WHERE id=?", (person_id,)).fetchone()
+    faces = conn.execute(
+        "SELECT id, photo_id, vector, confirmed, rejected FROM faces "
+        "WHERE person_id=? AND ignored=0 ORDER BY id", (person_id,)).fetchall()
+    result = {"named": bool(me and me["name"]), "weak": [], "moved": {}, "left": []}
+    if not faces:
+        return result
+    vectors = np.stack([np.frombuffer(f["vector"], np.float32) for f in faces])
+    if result["named"]:
+        confirmed = [i for i, f in enumerate(faces) if f["confirmed"]]
+        for i, face in enumerate(faces):
+            others = [j for j in confirmed if j != i]
+            if not people.recognised(vectors[i] @ vectors[others].T, threshold):
+                result["weak"].append(face["id"])
+        return result
+    references: dict[int, list] = {}
+    for person, blob in conn.execute(
+            "SELECT f.person_id, f.vector FROM faces f JOIN people p ON p.id=f.person_id "
+            "WHERE p.name IS NOT NULL AND p.discarded=0 AND f.confirmed=1 AND f.ignored=0"):
+        references.setdefault(person, []).append(np.frombuffer(blob, np.float32))
+    refused = [{int(x) for x in (f["rejected"] or "").split(",") if x} for f in faces]
+    found = people.match_named(vectors, {p: np.stack(v) for p, v in references.items()},
+                               refused, threshold)
+    # Nella stessa foto una persona compare una volta sola.
+    taken = {(r[0], r[1]) for r in conn.execute(
+        "SELECT photo_id, person_id FROM faces WHERE person_id IS NOT NULL")}
+    with conn:
+        for face, person in zip(faces, found):
+            if person is None or (face["photo_id"], person) in taken:
+                result["left"].append(face["id"])
+                continue
+            conn.execute("UPDATE faces SET person_id=? WHERE id=?", (person, face["id"]))
+            taken.add((face["photo_id"], person))
+            result["moved"][person] = result["moved"].get(person, 0) + 1
+        catalog._drop_empty_people()
+    return result
 
 
 def _group_faces(catalog: Catalog, threshold: float | None = None) -> tuple[int, int]:

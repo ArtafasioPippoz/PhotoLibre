@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
 )
 
-from photolibre import tools
+from photolibre import sidebar, tools
 from photolibre.i18n import _
 
 SIDE = (460, 440)  # ognuna delle due immagini: il dialogo sta in 1280x720
@@ -62,10 +62,10 @@ class CompareDialog(QDialog):
             images.addLayout(side)
         column.addLayout(images)
         buttons = QHBoxLayout()
-        self.back = QPushButton(_("◀ Previous"))
+        self.back = sidebar.glyph(QPushButton(_("Previous")), "chevron_left")
         self.back.clicked.connect(lambda: self.show_pair(self.index - 1))
         self.position = QLabel()
-        self.forward = QPushButton(_("Next ▶"))
+        self.forward = sidebar.glyph(QPushButton(_("Next")), "chevron_right", trailing=True)
         self.forward.clicked.connect(lambda: self.show_pair(self.index + 1))
         self.discard_btn = QPushButton(_("Delete this result"))
         self.discard_btn.setProperty("danger", True)

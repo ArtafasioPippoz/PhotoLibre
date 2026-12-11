@@ -10,13 +10,13 @@ from collections import Counter
 from pathlib import Path
 
 from PIL import Image, ImageOps
-from PySide6.QtCore import QDate, QItemSelectionModel, QThread, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QDate, QItemSelectionModel, QSize, QThread, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QBrush, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPainter, QPixmap,
     QShortcut,
 )
 from PySide6.QtWidgets import (
-    QButtonGroup, QPushButton,
+    QPushButton,
     QToolButton,
     QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from photolibre import (adjust, core, labels, openwith, prefs, search, sidebar,
                          tagging, themes)
+from photolibre.cards import StepBar
 from photolibre.compare_dialog import CompareDialog
 from photolibre.geometry_dialog import GeometryDialog
 from photolibre.duplicates_view import DuplicatesView
@@ -114,6 +115,9 @@ DATE_COL = KEYS.index("date_taken")
 PREVIEW_HEIGHT = 190
 
 # La guida: (pagina della barra, titolo, che cosa fare). Le pagine seguono quest'ordine.
+#: La figura della pagina nel riquadro della guida, in punti.
+GUIDE_PICTURE = 40
+
 STEPS = (
     ("folder", _("Create or open your photo library"),
      _("The library is a folder where PhotoLibre keeps your photos, tidied by date.\n"
@@ -394,16 +398,16 @@ class MainWindow(QMainWindow):
         self.sidebar.selected.connect(self._page_changed)
         # I campi dell'importazione nascono per primi; i filtri (bad_spin) prima di Analizza.
         pages = (
-            ("folder", _("1 Library"), STEPS[0][1], self._repository_panel),
-            ("copy", _("2 Import"), STEPS[1][1], self._import_panel),
-            ("ai", _("3 Analyze"), STEPS[2][1], self._analyze_panel),
-            ("twins", _("4 Duplicates"), STEPS[3][1], self._duplicates_panel),
-            ("people", _("5 People"), STEPS[4][1], self._people_panel),
-            ("rotate", _("6 Rotation"), STEPS[5][1], self._rotation_panel),
-            ("calendar", _("7 Events"), STEPS[6][1], self._events_panel),
-            ("filter", _("8 Filters"), STEPS[7][1], self._filter_panel),
-            ("wand", _("9 Enhance"), STEPS[8][1], self._enhance_panel),
-            ("undo", _("10 Undo"), STEPS[9][1], self._undo_panel),
+            ("folder", _("Library"), STEPS[0][1], self._repository_panel),
+            ("copy", _("Import"), STEPS[1][1], self._import_panel),
+            ("ai", _("Analyze"), STEPS[2][1], self._analyze_panel),
+            ("twins", _("Duplicates"), STEPS[3][1], self._duplicates_panel),
+            ("people", _("People"), STEPS[4][1], self._people_panel),
+            ("rotate", _("Rotation"), STEPS[5][1], self._rotation_panel),
+            ("calendar", _("Events"), STEPS[6][1], self._events_panel),
+            ("filter", _("Filters"), STEPS[7][1], self._filter_panel),
+            ("wand", _("Enhance"), STEPS[8][1], self._enhance_panel),
+            ("undo", _("Undo"), STEPS[9][1], self._undo_panel),
         )
         # Le soglie dei filtri servono ad Analizza: la loro pagina nasce prima.
         filters = self._filter_panel()
@@ -426,31 +430,50 @@ class MainWindow(QMainWindow):
         self.guide.setObjectName("inspectorSectionBody")
         self.guide.setProperty("card", True)
         self.guide.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        guide = QVBoxLayout(self.guide)
-        guide.setContentsMargins(12, 8, 12, 8)
-        guide.setSpacing(4)
+        # Come il riquadro dell'analisi guidata di ChartLibre: la figura della pagina a
+        # sinistra, titolo, testo e la barretta dei passi; Indietro e Avanti a destra.
+        guide = QHBoxLayout(self.guide)
+        guide.setContentsMargins(12, 10, 8, 10)
+        guide.setSpacing(12)
+        self.guide_picture = QLabel()
+        self.guide_picture.setFixedSize(GUIDE_PICTURE, GUIDE_PICTURE)
+        self.guide_steps = StepBar(len(STEPS))
         self.guide_title = _label("", sectionTitle=True)
         self.guide_text = _label("")
         self.guide_text.setWordWrap(True)
-        self.guide_back = sidebar.button(_("◀ Back"), lambda: self._move_step(-1))
-        self.guide_next = sidebar.button(_("Next ▶"), lambda: self._move_step(1), primary=True)
-        buttons = QHBoxLayout()
+        self.guide_back = sidebar.glyph(
+            sidebar.button(_("Back"), lambda: self._move_step(-1)), "chevron_left")
+        self.guide_next = sidebar.glyph(
+            sidebar.button(_("Next"), lambda: self._move_step(1), primary=True),
+            "chevron_right", trailing=True)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        for button in (self.guide_back, self.guide_next):
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            row.addWidget(button)
+        buttons = QVBoxLayout()  # in basso, accanto alla barretta dei passi
         buttons.addStretch(1)
-        buttons.addWidget(self.guide_back)
-        buttons.addWidget(self.guide_next)
+        buttons.addLayout(row)
         close = QToolButton()
-        close.setText("✕")
         close.setAutoRaise(True)
+        sidebar.glyph(close, "close", size=12)
         close.setToolTip(_("Hide the guide (you can show it again from Preferences)"))
         close.setAccessibleName(_("Hide the guide"))
         close.clicked.connect(lambda: self._set_guide(False))
         self.guide_close = close
-        head = QHBoxLayout()
-        head.addWidget(self.guide_title, 1)
-        head.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
-        guide.addLayout(head)
-        guide.addWidget(self.guide_text)
+        words = QVBoxLayout()
+        words.setSpacing(4)
+        words.addWidget(self.guide_title)
+        words.addWidget(self.guide_text)
+        words.addSpacing(2)
+        words.addWidget(self.guide_steps)
+        words.addStretch(1)
+        for label in (self.guide_title, self.guide_text):
+            label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        guide.addWidget(self.guide_picture, 0, Qt.AlignmentFlag.AlignTop)
+        guide.addLayout(words, 1)
         guide.addLayout(buttons)
+        guide.addWidget(close, 0, Qt.AlignmentFlag.AlignTop)
         column.addWidget(self.guide)
         self.cloud_label = _label("")
         self.cloud_label.setWordWrap(True)
@@ -476,7 +499,7 @@ class MainWindow(QMainWindow):
         search_bar.addWidget(self.limit_spin)
         search_bar.addWidget(sidebar.button(_("Find"), self.run_search))
         search_bar.addWidget(sidebar.button(
-            _("Show all"), self.reset_filters, _("Clears search and filters")))
+            _("Show all"), self.reset_filters, _("Clears search and filters"), quiet=True))
         column.addLayout(search_bar)
 
         # Come vedere le foto: tabella, mosaico o una alla volta.
@@ -486,16 +509,14 @@ class MainWindow(QMainWindow):
         switch.setSpacing(2)
         switch.addStretch(1)
         self.view_buttons: dict[str, QPushButton] = {}
-        group = QButtonGroup(self)
+        # Tabella, Mosaico, Foto singola: un controllo a segmenti, uno solo acceso.
+        segments = sidebar.Segmented()
         for mode, text in (("table", _("Table")), ("mosaic", _("Mosaic")),
                            ("single", _("Single photo"))):
             button = QPushButton(text)
-            button.setCheckable(True)
-            button.setAutoDefault(False)
             button.clicked.connect(lambda _checked=False, m=mode: self.set_view(m))
-            group.addButton(button)
-            self.view_buttons[mode] = button
-            switch.addWidget(button)
+            self.view_buttons[mode] = segments.add(button)
+        switch.addWidget(segments)
         self.view_mode = "table"
         self.view_buttons["table"].setChecked(True)
         self._syncing = False
@@ -570,7 +591,7 @@ class MainWindow(QMainWindow):
         self.queue_label.setWordWrap(True)
         queue_row.addWidget(self.queue_label, 1)
         queue_row.addWidget(sidebar.button(
-            _("Empty queue"), self._empty_queue, _("The job in progress goes on")))
+            _("Empty queue"), self._empty_queue, _("The job in progress goes on"), quiet=True))
         self.queue_box.setVisible(False)
         column.addWidget(self.queue_box)
         return main
@@ -835,7 +856,8 @@ class MainWindow(QMainWindow):
         panel.section(
             _("Decide"), self.review_check,
             sidebar.button(_("Confirm suggestion"), self.accept_rotation, _("Accepts the suggestion")),
-            sidebar.button(_("Rotate 90° ↻"), self.turn_rotation, _("Rotate by hand")),
+            sidebar.glyph(sidebar.button(_("Rotate 90°"), self.turn_rotation,
+                                         _("Rotate by hand")), "rotate"),
             sidebar.button(_("Leave as is"), self.reject_rotation, _("No rotation")))
         return panel
 
@@ -862,39 +884,38 @@ class MainWindow(QMainWindow):
 
     def _enhance_panel(self) -> sidebar.Panel:
         panel = sidebar.Panel()
-        note = _label(_("From files with several images (burst HEIC, MPO) saves the others "
-                        "as name_2.jpg, name_3.jpg… next to it, in the library."), muted="true")
-        note.setWordWrap(True)
-        panel.section(
-            _("Multiple images"),
-            sidebar.button(_("Extract from selected"), lambda: self.extract_frames(True),
-                           _("Only the rows selected in the table")),
-            sidebar.button(_("Extract from all"), lambda: self.extract_frames(False),
-                           _("Every photo of the library; files already extracted are "
-                             "skipped")),
-            note)
-        note = _label(_("Without AI, on this computer. A new file is saved next to the "
-                        "original (name_straight.jpg, name_upright.jpg, name_auto.jpg, "
-                        "name_clean.jpg, name_adjusted.jpg)."),
-                      muted="true")
+        # Gli strumenti come schede, come le domande dell'analisi guidata di ChartLibre:
+        # figura, nome e una riga; la spiegazione lunga resta nel tooltip.
+        note = _label(_("On the selected photos, without AI. The original is not changed: "
+                        "a new file is saved next to it."), muted="true")
         note.setWordWrap(True)
         panel.section(
             _("Corrections"),
-            sidebar.button(_("Straighten selected"), lambda: self.correct("straighten"),
-                           _("Levels the horizon and the vertical lines (up to 10°) and "
-                             "crops the empty corners")),
-            sidebar.button(_("Fix perspective selected"), lambda: self.correct("perspective"),
-                           _("Makes the vertical lines of buildings photographed from "
-                             "below parallel again")),
-            sidebar.button(_("Rotate and perspective…"), self.adjust_geometry,
-                           _("Rotates the selected photos by hand on three axes, with a "
-                             "preview: rotation, vertical and horizontal perspective. "
-                             "The same values apply to all")),
-            sidebar.button(_("Auto enhance selected"), lambda: self.correct("enhance"),
-                           _("Corrects a colour cast and brings out detail in shadows and "
-                             "highlights")),
-            sidebar.button(_("Reduce noise selected"), lambda: self.correct("denoise"),
-                           _("Less grain in photos taken in the dark or with old phones")),
+            sidebar.tool("straighten", "#2F6FE4", _("Straighten"),
+                         _("Horizon and verticals level, up to 10°"),
+                         lambda: self.correct("straighten"),
+                         _("Levels the horizon and the vertical lines (up to 10°) and "
+                           "crops the empty corners. Saves name_straight.jpg")),
+            sidebar.tool("perspective", "#6A4BD6", _("Fix perspective"),
+                         _("Buildings shot from below stand upright"),
+                         lambda: self.correct("perspective"),
+                         _("Makes the vertical lines of buildings photographed from "
+                           "below parallel again. Saves name_upright.jpg")),
+            sidebar.tool("geometry", "#0F7C8C", _("Rotate and perspective…"),
+                         _("By hand on three axes, with a preview"), self.adjust_geometry,
+                         _("Rotates the selected photos by hand on three axes, with a "
+                           "preview: rotation, vertical and horizontal perspective. "
+                           "The same values apply to all")),
+            sidebar.tool("enhance", "#B7791F", _("Auto enhance"),
+                         _("Removes a colour cast, opens shadows and highlights"),
+                         lambda: self.correct("enhance"),
+                         _("Corrects a colour cast and brings out detail in shadows and "
+                           "highlights. Saves name_auto.jpg")),
+            sidebar.tool("denoise", "#178A58", _("Reduce noise"),
+                         _("Less grain in photos taken in the dark"),
+                         lambda: self.correct("denoise"),
+                         _("Less grain in photos taken in the dark or with old phones. "
+                           "Saves name_clean.jpg")),
             note)
         self.bg_model_box = QComboBox()
         for name, (_mb, text) in background.MODELS.items():
@@ -906,16 +927,19 @@ class MainWindow(QMainWindow):
         self.bg_model_box.currentIndexChanged.connect(
             lambda _i: self._set_conversion("background_model", self.bg_model_box.currentData()))
         note = _label(_("Finds the subject with U²-Net (the rembg models), on this computer. "
-                        "The first time downloads the model. Saves name_bokeh.jpg or "
-                        "name_cutout.png (transparent) next to the original."), muted="true")
+                        "The first time downloads the model."), muted="true")
         note.setWordWrap(True)
         panel.section(
             _("Background"),
-            sidebar.button(_("Blur background of selected"), lambda: self.change_background("blur"),
-                           _("The subject stays sharp, the background is blurred")),
-            sidebar.button(_("Remove background of selected"),
-                           lambda: self.change_background("remove"),
-                           _("The subject on a transparent background, as PNG")),
+            sidebar.tool("blur", "#C2417A", _("Blur background"),
+                         _("The subject stays sharp"), lambda: self.change_background("blur"),
+                         _("The subject stays sharp, the background is blurred. "
+                           "Saves name_bokeh.jpg")),
+            sidebar.tool("cutout", "#3E5A8A", _("Remove background"),
+                         _("The subject on a transparent background"),
+                         lambda: self.change_background("remove"),
+                         _("The subject on a transparent background, as PNG. "
+                           "Saves name_cutout.png")),
             self.bg_model_box, note)
         self.factor_box = QComboBox()
         for factor in (2, 4):
@@ -929,9 +953,23 @@ class MainWindow(QMainWindow):
                         "to the original, which is not changed.").format(upscale.MODEL_MB),
                       muted="true")
         note.setWordWrap(True)
-        panel.section(_("AI upscaling"), self.factor_box, sidebar.button(
-            _("Upscale selected…"), self.upscale_selected,
-            _("Best on small photos: WhatsApp, old cameras, crops"), primary=True), note)
+        panel.section(_("AI upscaling"), sidebar.tool(
+            "upscale", "#178A58", _("Upscale selected…"),
+            _("Best on small photos: WhatsApp, old cameras, crops"), self.upscale_selected,
+            _("Enlarges the selected photos with Real-ESRGAN")), self.factor_box, note)
+        note = _label(_("From files with several images (burst HEIC, MPO) saves the others "
+                        "as name_2.jpg, name_3.jpg… next to it, in the library."), muted="true")
+        note.setWordWrap(True)
+        panel.section(
+            _("Multiple images"),
+            sidebar.tool("frames", "#5B6474", _("Extract from selected"),
+                         _("The other shots of a burst, as photos"),
+                         lambda: self.extract_frames(True),
+                         _("Only the rows selected in the table")),
+            sidebar.button(_("Extract from all"), lambda: self.extract_frames(False),
+                           _("Every photo of the library; files already extracted are "
+                             "skipped"), quiet=True),
+            note)
         return panel
 
     def extract_frames(self, selected: bool) -> None:
@@ -1310,6 +1348,11 @@ class MainWindow(QMainWindow):
         _key, title, text = STEPS[index]
         self.guide_title.setText(title)
         self.guide_text.setText(text)
+        colour = sidebar.NAV_COLOURS.get(key, "#5B6474")
+        self.guide_picture.setPixmap(
+            sidebar.tile_icon(key, colour, GUIDE_PICTURE).pixmap(
+                QSize(GUIDE_PICTURE, GUIDE_PICTURE), self.guide_picture.devicePixelRatioF()))
+        self.guide_steps.set_current(index, colour)
         self.guide_back.setEnabled(index > 0)
         self.guide_next.setEnabled(index < len(STEPS) - 1
                                    and getattr(self, "catalog", None) is not None)
@@ -1728,6 +1771,29 @@ class MainWindow(QMainWindow):
         finally:
             QApplication.restoreOverrideCursor()
 
+    def _update_badges(self, rows: list) -> None:
+        """Lo stato accanto alle voci della barra: ✓ quando il passo è fatto, il numero
+        di cose da guardare quando ce ne sono. Le pagine senza un «fatto» non ne hanno."""
+        bar = self.sidebar
+        opened = getattr(self, "catalog", None) is not None
+        bar.set_badge("folder", "✓" if opened else "", "done",
+                      _("Library open") if opened else "")
+        bar.set_badge("copy", "✓" if rows else "", "done",
+                      _("{0} photos in the library").format(len(rows)) if rows else "")
+        missing = core.count_missing_visual(self.catalog, rows) if rows else 0
+        if missing:
+            bar.set_badge("ai", str(missing), "todo",
+                          _("{0} photos to analyze").format(missing))
+        else:
+            bar.set_badge("ai", "✓" if rows else "", "done",
+                          _("Every photo is analyzed") if rows else "")
+        extra = sum(1 for r in rows if r["dup_group"] is not None and not r["dup_keep"])
+        bar.set_badge("twins", str(extra) if extra else "", "todo",
+                      _("{0} extra copies to delete").format(extra) if extra else "")
+        pending = sum(1 for r in rows if rotation_state(r)[2])
+        bar.set_badge("rotate", str(pending) if pending else "", "todo",
+                      _("{0} rotations to review").format(pending) if pending else "")
+
     def _fill_table(self) -> None:
         self.table.setSortingEnabled(False)  # altrimenti le righe si spostano mentre si riempie
         self.table.setRowCount(0)
@@ -1735,6 +1801,7 @@ class MainWindow(QMainWindow):
         if root is None:
             self._show_cloud([])
             self._show_removal_count()
+            self._update_badges([])
             self.table.setSortingEnabled(True)
             return
         rows = self.catalog.rows(root)
@@ -1748,6 +1815,7 @@ class MainWindow(QMainWindow):
         self._who = self.catalog.photo_people()
         self._extra_duplicates = {r["id"] for r in rows
                                   if r["dup_group"] is not None and not r["dup_keep"]}
+        self._update_badges(rows)
         self._fill_filters()
         self._fill_people()
         self.table.setRowCount(len(rows))
@@ -2503,8 +2571,10 @@ class MainWindow(QMainWindow):
         themes.apply(QApplication.instance(), look["style"], look["theme"])
         self.sidebar.refresh_icons()
         self.rating_bar.refresh_icons()
+        sidebar.refresh_glyphs(self)
         if self.viewer is not None:
             self.viewer.rating_bar.refresh_icons()
+            sidebar.refresh_glyphs(self.viewer)
 
     def _system_scheme_changed(self, *_args) -> None:
         """Il Mac è passato da chiaro a scuro (o viceversa), magari da solo la sera:

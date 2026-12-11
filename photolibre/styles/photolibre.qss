@@ -54,30 +54,105 @@ QDateEdit::down-arrow {
   height: 10px;
 }
 
-/* Voto della foto: Bella, Rivedi, Scarta. */
-QToolButton#rating {
-  background: rgba(@SHADOW_RGB@, 0.05);
+/* Controlli a segmenti (sidebar.Segmented): la vista e il voto della foto.
+   Un binario grigio arrotondato; il segmento scelto in rilievo, bianco sul chiaro. */
+QFrame#segmented {
+  background: rgba(@SHADOW_RGB@, 0.07);
+  border: none;
+  border-radius: 8px;
+}
+QFrame#segmented QPushButton,
+QFrame#segmented QToolButton {
+  background: transparent;
   border: 1px solid transparent;
   border-radius: 6px;
-  padding: 3px 2px;
+  padding: 3px 12px;
+  min-height: 18px;
 }
-QToolButton#rating:hover {
-  background: rgba(@SHADOW_RGB@, 0.10);
+QFrame#segmented QToolButton#rating {
+  padding: 3px 4px;
 }
-QToolButton#rating:checked {
-  background: rgba(@ACCENT_RGB@, 0.18);
-  border: 1px solid rgb(@ACCENT_RGB@);
+QFrame#segmented QPushButton:hover,
+QFrame#segmented QToolButton:hover {
+  background: rgba(@SHADOW_RGB@, 0.06);
+}
+QFrame#segmented QPushButton:checked,
+QFrame#segmented QToolButton:checked {
+  background: @SEGMENT_ON@;
+  border: 1px solid rgba(@SHADOW_RGB@, 0.10);
   font-weight: 600;
 }
+QFrame#segmented QPushButton:focus,
+QFrame#segmented QToolButton:focus {
+  border: 1px solid rgba(@ACCENT_RGB@, 0.75);
+}
+QFrame#segmented QPushButton:disabled,
+QFrame#segmented QToolButton:disabled {
+  color: palette(mid);
+}
 
-/* Comandi che tolgono o cancellano qualcosa: testo rosso. */
-QPushButton[danger="true"],
-QPushButton[danger="true"]:hover,
-QPushButton[danger="true"]:pressed {
+/* I pesi dei pulsanti. Il principale (primary) è nel foglio di ogni stile; qui:
+   - danger: toglie o cancella qualcosa, testo rosso su un fondo rosato;
+   - quiet: le azioni di contorno (Mostra tutto, Svuota coda), senza bordo né fondo. */
+QPushButton[danger="true"] {
   color: @DANGER@;
+  background: rgba(@DANGER_RGB@, 0.07);
+  border: 1px solid rgba(@DANGER_RGB@, 0.30);
+  border-radius: 6px;
+  padding: 4px 12px;
+  min-height: 16px;
+}
+QPushButton[danger="true"]:hover {
+  background: rgba(@DANGER_RGB@, 0.13);
+  border-color: rgba(@DANGER_RGB@, 0.45);
+}
+QPushButton[danger="true"]:pressed {
+  background: rgba(@DANGER_RGB@, 0.20);
 }
 QPushButton[danger="true"]:disabled {
   color: palette(mid);
+  background: rgba(@SHADOW_RGB@, 0.04);
+  border-color: rgba(@SHADOW_RGB@, 0.10);
+}
+QPushButton[quiet="true"] {
+  color: rgb(@ACCENT_RGB@);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 4px 10px;
+  min-height: 16px;
+}
+QPushButton[quiet="true"]:hover {
+  background: rgba(@ACCENT_RGB@, 0.08);
+}
+QPushButton[quiet="true"]:pressed {
+  background: rgba(@ACCENT_RGB@, 0.16);
+}
+QPushButton[quiet="true"]:disabled {
+  color: palette(mid);
+}
+
+/* Gli strumenti come schede, come le domande dell'analisi guidata di ChartLibre:
+   una scheda bianca con la figura; l'accento la segna al passaggio e col fuoco. */
+QPushButton#toolCard {
+  background: palette(base);
+  border: 1px solid rgba(@SHADOW_RGB@, 0.12);
+  border-radius: 10px;
+  padding: 0px;
+  text-align: left;
+}
+QPushButton#toolCard:hover,
+QPushButton#toolCard:focus {
+  border: 1px solid rgba(@ACCENT_RGB@, 0.75);
+}
+QPushButton#toolCard:pressed {
+  background: rgba(@ACCENT_RGB@, 0.10);
+}
+QPushButton#toolCard:disabled {
+  background: rgba(@SHADOW_RGB@, 0.03);
+}
+QLabel#toolCardTitle {
+  font-weight: 600;
 }
 
 /* Persone: la barra "Sposta a", pulsanti staccati con il tasto rapido. */
@@ -93,4 +168,22 @@ QToolButton#quickPerson:hover {
 }
 QToolButton#quickPerson:disabled {
   color: palette(mid);
+}
+
+/* Lo stato accanto alle voci della barra (SideBar.set_badge): una spunta verde quando il
+   passo è fatto, un numero su una pastiglia ambra quando c'è qualcosa da guardare. */
+QLabel#navBadge {
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 14px;
+  padding: 0px 5px;
+  border-radius: 8px;
+}
+QLabel#navBadge[tone="done"] {
+  color: @DONE@;
+  background: transparent;
+}
+QLabel#navBadge[tone="todo"] {
+  color: @TODO@;
+  background: rgba(@TODO_RGB@, 0.16);
 }

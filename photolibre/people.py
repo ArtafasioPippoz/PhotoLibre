@@ -48,6 +48,17 @@ def match_named(vectors: np.ndarray, references: dict[int, np.ndarray],
     return result
 
 
+def recognised(sims: np.ndarray, threshold: float = MATCH) -> bool:
+    """Se un volto è ancora riconosciuto come la persona, date le somiglianze con i suoi
+    volti confermati: la stessa regola di match_named (migliore e media dei più vicini)."""
+    if not len(sims):
+        return True  # niente con cui confrontarlo: non si può dire che non lo sia
+    k = min(NEIGHBOURS, len(sims))
+    top = np.partition(sims, len(sims) - k)[-k:]
+    best = float(top.max())
+    return best >= threshold and (float(top.mean()) + best) / 2 >= threshold
+
+
 def cluster(vectors: np.ndarray, sides: np.ndarray, scores: np.ndarray,
             photos: list[int]) -> list[int]:
     """Numero di gruppo (da 0, il più numeroso per primo) di ogni volto; -1 = nessuno.

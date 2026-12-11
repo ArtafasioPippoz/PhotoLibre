@@ -6,11 +6,12 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QPushButton, QSizePolicy, QToolButton, QWidget,
+    QAbstractButton, QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton,
+    QSizePolicy, QToolButton, QWidget,
 )
 
 from photolibre import SVG
-from photolibre.cards import CardFrame
+from photolibre.cards import TOOL_PICTURE, CardFrame, ToolCard
 from photolibre.i18n import _
 from photolibre.nav_bar import NavBarItem, NavigationBar, NavPanel
 
@@ -68,30 +69,57 @@ def rating_icon(rating: str, dark: bool) -> QIcon:
     return SVG.rating(rating, dark_colour if dark else light_colour)
 
 
-class RatingBar(QWidget):
-    """Tre pulsanti, Bella, Rivedi e Scarta; un secondo clic toglie il voto."""
+class Segmented(QFrame):
+    """Un controllo a segmenti, come quelli di macOS: pulsanti affiancati in un binario
+    grigio, quello scelto in rilievo. Le regole sono in photolibre.qss (#segmented).
+
+    *exclusive*: uno solo acceso alla volta (la vista); senza, un secondo clic lo spegne
+    (il voto, che si può togliere)."""
+
+    def __init__(self, exclusive: bool = True, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("segmented")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self._row = QHBoxLayout(self)
+        self._row.setContentsMargins(3, 3, 3, 3)
+        self._row.setSpacing(2)
+        self.group: QButtonGroup | None = None
+        if exclusive:
+            self.group = QButtonGroup(self)
+
+    def add(self, button: QAbstractButton, stretch: int = 0) -> QAbstractButton:
+        button.setCheckable(True)
+        button.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        if isinstance(button, QPushButton):
+            button.setAutoDefault(False)
+        if self.group is not None:
+            self.group.addButton(button)
+        self._row.addWidget(button, stretch)
+        return button
+
+
+class RatingBar(Segmented):
+    """Tre pulsanti a segmenti, Bella, Rivedi e Scarta; un secondo clic toglie il voto."""
 
     chosen = Signal(object)  # il voto, o None
 
     def __init__(self) -> None:
-        super().__init__()
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(4)
+        super().__init__(exclusive=False)
         self.buttons: dict[str, QToolButton] = {}
         for rating, (_unused, name, _unused, _unused, key) in RATINGS.items():
             btn = QToolButton()
             btn.setObjectName("rating")
             btn.setText(name)
             btn.setToolTip(_("{0}  ({1}); click again to remove the rating").format(name, key))
-            btn.setCheckable(True)
             btn.setIconSize(QSize(16, 16))
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
             btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.clicked.connect(lambda on, r=rating: self.chosen.emit(r if on else None))
             self.buttons[rating] = btn
-            row.addWidget(btn)
+            self.add(btn, 1)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # i tasti B, V, S bastano
         self.refresh_icons()
 
     def refresh_icons(self) -> None:
@@ -117,15 +145,67 @@ def quality_colour(level: str, dark: bool) -> QColor:
 # Pagine di opzioni
 # ----------------------------------------------------------------------
 
+def tool(icon: str, colour: str, text: str, hint: str, slot, tooltip: str = "") -> ToolCard:
+    """Uno strumento come scheda (ToolCard): l'icona `icon` di SVG.py nel colore `colour`
+    su un riquadro tenue, il nome e una riga breve; la spiegazione lunga nel tooltip."""
+    card = ToolCard(SVG.soft_tile(icon, colour, TOOL_PICTURE), text, hint)
+    card.setToolTip(tooltip)
+    card.clicked.connect(slot)
+    return card
+
+
+def _paint_glyph(btn: QAbstractButton) -> None:
+    """Ridisegna il segno del pulsante nel colore del suo testo: bianco sul principale,
+    l'accento sul leggero, grigio quando è spento."""
+    key = btn.property("glyph")
+    size = btn.iconSize().width() or 14
+    if btn.property("primary"):
+        colour = "#ffffff"
+    elif btn.property("quiet"):
+        colour = btn.palette().color(QPalette.ColorRole.Highlight).name()
+    else:
+        colour = btn.palette().color(QPalette.ColorRole.ButtonText).name()
+    off = "#6f6f6f" if _dark() else "#a1a1a6"
+    icon = QIcon()
+    icon.addPixmap(SVG.pixmap(SVG.monochrome(SVG.ICONS[key], colour), colour, size),
+                   QIcon.Mode.Normal)
+    icon.addPixmap(SVG.pixmap(SVG.monochrome(SVG.ICONS[key], off), off, size),
+                   QIcon.Mode.Disabled)
+    btn.setIcon(icon)
+
+
+def glyph(btn: QAbstractButton, key: str, *, trailing: bool = False,
+          size: int = 14) -> QAbstractButton:
+    """Mette nel pulsante l'icona `key` di SVG.py al posto di un carattere (◀ ▶ ✕ ↻);
+    *trailing*: dopo il testo, come la freccia di «Avanti»."""
+    btn.setProperty("glyph", key)
+    btn.setIconSize(QSize(size, size))
+    if trailing:
+        btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
+    _paint_glyph(btn)
+    return btn
+
+
+def refresh_glyphs(root: QWidget) -> None:
+    """Dopo un cambio di tema: i segni prendono i colori nuovi."""
+    for btn in root.findChildren(QAbstractButton):
+        if btn.property("glyph"):
+            _paint_glyph(btn)
+
+
 def button(text: str, slot, tooltip: str = "", primary: bool = False,
-           danger: bool = False) -> QPushButton:
-    """danger: toglie o cancella qualcosa, il testo è rosso."""
+           danger: bool = False, quiet: bool = False) -> QPushButton:
+    """Tre pesi, come nella proposta: primary (uno per pagina, nel colore d'accento),
+    il pulsante normale, quiet (senza bordo, per le azioni di contorno); danger toglie o
+    cancella qualcosa: testo rosso su un fondo rosato."""
     btn = QPushButton(text)
     btn.setToolTip(tooltip)
     if primary:
         btn.setProperty("primary", True)
     if danger:
         btn.setProperty("danger", True)
+    if quiet:
+        btn.setProperty("quiet", True)
     btn.clicked.connect(slot)
     return btn
 
@@ -172,6 +252,35 @@ class SideBar(NavigationBar):
     @property
     def current(self) -> str | None:
         return self.selected_key
+
+    def set_badge(self, key: str, text: str = "", tone: str = "todo", tip: str = "") -> None:
+        """Il segno di stato a destra della voce: «✓» (tone "done") quando il passo è
+        fatto, un numero (tone "todo") quando c'è qualcosa da guardare; vuoto lo toglie."""
+        btn = self._buttons.get(key)
+        if btn is None:
+            return
+        badge = btn.findChild(QLabel, "navBadge")
+        if badge is None:
+            row = QHBoxLayout(btn)
+            row.setContentsMargins(0, 0, 8, 0)
+            row.addStretch(1)
+            badge = QLabel(btn)
+            badge.setObjectName("navBadge")
+            badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            row.addWidget(badge, 0, Qt.AlignmentFlag.AlignVCenter)
+        badge.setText(text)
+        badge.setVisible(bool(text))
+        if badge.property("tone") != tone:
+            badge.setProperty("tone", tone)
+            badge.style().unpolish(badge)
+            badge.style().polish(badge)
+        btn.setAccessibleDescription(tip)
+        base = btn.property("baseTip")
+        if base is None:
+            base = btn.toolTip()
+            btn.setProperty("baseTip", base)
+        btn.setToolTip(f"{base}\n{tip}" if tip and base else (tip or base))
 
     @property
     def buttons(self) -> dict[str, QToolButton]:
