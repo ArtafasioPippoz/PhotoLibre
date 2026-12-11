@@ -2438,3 +2438,36 @@ msgstr "Foto successiva"
 
 msgid "No photo to show"
 msgstr "Nessuna foto da mostrare"
+
+msgid "Current event: “{0}”"
+msgstr "Evento attuale: «{0}»"
+
+msgid "No event yet"
+msgstr "Ancora nessun evento"
+
+msgid "Current events: {0}"
+msgstr "Eventi attuali: {0}"
+
+msgid "{0} photos selected"
+msgstr "{0} foto selezionate"
+
+msgid "Event to set:"
+msgstr "Evento da assegnare:"
+
+msgid "New name, e.g. concert, birthday…"
+msgstr "Nome nuovo, per esempio concerto, compleanno…"
+
+msgid "Existing events:"
+msgstr "Eventi già presenti:"
+
+msgid "No event in the library yet."
+msgstr "Nella libreria non ci sono ancora eventi."
+
+msgid "Set “{0}”"
+msgstr "Assegna «{0}»"
+
+msgid "Remove event"
+msgstr "Togli evento"
+
+msgid "Photos"
+msgstr "Foto"

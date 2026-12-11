@@ -1,15 +1,95 @@
-"""Eventi dal nome delle cartelle d'origine: anteprima modificabile prima di applicare."""
+"""Finestre degli eventi: assegnarne uno alle foto scelte, e proporli dai nomi delle
+cartelle d'origine con un'anteprima modificabile."""
 from __future__ import annotations
 
+from collections import Counter
 from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QHeaderView, QLabel, QTableWidget, QTableWidgetItem,
-    QVBoxLayout,
+    QDialog, QDialogButtonBox, QHeaderView, QLabel, QLineEdit, QTableWidget,
+    QTableWidgetItem, QVBoxLayout,
 )
 
 from photolibre.i18n import _
+
+
+class SetEventDialog(QDialog):
+    """Dice che evento hanno ora le foto scelte ed elenca quelli che ci sono già:
+    se ne sceglie uno, se ne scrive uno nuovo, o si lascia vuoto per toglierlo."""
+
+    def __init__(self, current: list[str], existing: dict[str, int], parent=None) -> None:
+        """current: l'evento di ogni foto scelta ("" se non ne ha);
+        existing: nome -> quante foto della libreria lo hanno."""
+        super().__init__(parent)
+        self.setWindowTitle(_("Set event"))
+        self.resize(480, 420)
+        self.count = len(current)
+        self.had_event = any(current)
+        column = QVBoxLayout(self)
+
+        now = Counter(current)
+        if len(now) == 1:
+            text = (_("Current event: “{0}”").format(current[0]) if current[0]
+                    else _("No event yet"))
+        else:
+            text = _("Current events: {0}").format(", ".join(
+                f"{name or _('no event')} ({number})" for name, number in now.most_common()))
+        title = QLabel(_("{0} photos selected").format(self.count))
+        font = title.font()
+        font.setBold(True)
+        title.setFont(font)
+        column.addWidget(title)
+        self.current_label = QLabel(text)
+        self.current_label.setWordWrap(True)
+        column.addWidget(self.current_label)
+
+        column.addWidget(QLabel(_("Event to set:")))
+        self.name_edit = QLineEdit(current[0] if len(now) == 1 else "")
+        self.name_edit.setPlaceholderText(_("New name, e.g. concert, birthday…"))
+        column.addWidget(self.name_edit)
+
+        column.addWidget(QLabel(_("Existing events:") if existing
+                                else _("No event in the library yet.")))
+        table = self.table = QTableWidget(len(existing), 2)
+        table.setObjectName("dataTable")
+        table.setAlternatingRowColors(True)
+        table.setHorizontalHeaderLabels([_("Event"), _("Photos")])
+        table.verticalHeader().setVisible(False)
+        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        for r, (name, number) in enumerate(existing.items()):
+            table.setItem(r, 0, QTableWidgetItem(name))
+            table.setItem(r, 1, QTableWidgetItem(str(number)))
+        table.setVisible(bool(existing))
+        column.addWidget(table, 1)
+        if not existing:
+            column.addStretch(1)
+
+        self.buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        column.addWidget(self.buttons)
+
+        table.cellClicked.connect(lambda r, _c: self.name_edit.setText(table.item(r, 0).text()))
+        table.cellDoubleClicked.connect(lambda _r, _c: self.accept())
+        self.name_edit.textChanged.connect(lambda _text: self._update())
+        self._update()
+        self.name_edit.setFocus()
+
+    def name(self) -> str:
+        return self.name_edit.text().strip()
+
+    def _update(self) -> None:
+        name = self.name()
+        ok = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
+        ok.setText(_("Set “{0}”").format(name) if name else _("Remove event"))
+        ok.setEnabled(bool(name) or self.had_event)
 
 
 class EventsDialog(QDialog):

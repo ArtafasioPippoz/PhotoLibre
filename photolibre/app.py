@@ -30,7 +30,7 @@ from photolibre import (adjust, core, labels, openwith, prefs, search, sidebar,
 from photolibre.compare_dialog import CompareDialog
 from photolibre.geometry_dialog import GeometryDialog
 from photolibre.duplicates_view import DuplicatesView
-from photolibre.events_dialog import EventsDialog
+from photolibre.events_dialog import EventsDialog, SetEventDialog
 from photolibre import discarded_dialog, gallery
 from photolibre.discarded_dialog import DiscardedDialog
 from photolibre.place_dialog import PlaceDialog
@@ -1316,7 +1316,7 @@ class MainWindow(QMainWindow):
             return
         self._step = index
         _key, title, text = STEPS[index]
-        self.guide_title.setText(_("Step {0} of {1} — {2}").format(index + 1, len(STEPS), title))
+        self.guide_title.setText(title)
         self.guide_text.setText(text)
         self.guide_back.setEnabled(index > 0)
         self.guide_next.setEnabled(index < len(STEPS) - 1
@@ -1888,17 +1888,13 @@ class MainWindow(QMainWindow):
         if not ids:
             self.status.setText(_("Select the photos of the event in the table first."))
             return
-        names = ["", *repository.events(self.catalog)]
-        current = {self._events.get(row_id, "") for row_id in ids}
-        shared = current.pop() if len(current) == 1 else ""
-        name, accepted = QInputDialog.getItem(
-            self, _("Set event"),
-            _("Event of the {0} selected photos (e.g. concert, birthday…).\n"
-              "Leave empty to remove it.").format(len(ids)),
-            names, names.index(shared) if shared in names else 0, True)
-        if not accepted:
+        counts = Counter(self._events.values())
+        existing = {name: counts[name] for name in repository.events(self.catalog)}
+        dialog = SetEventDialog([self._events.get(row_id, "") for row_id in ids],
+                                existing, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        name = name.strip()
+        name = dialog.name()
         self._close_viewer()
         progress, tick = self._progress(_("Moving photos…"), len(ids), _("Moving"))
         try:
