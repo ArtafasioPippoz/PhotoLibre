@@ -1,5 +1,5 @@
 """Foto già scartate trovate importando: che cosa farne (Non importare, Quarantena,
-Importa con segno, Importa)."""
+Importa con segno, Aggiungi alla libreria)."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -62,10 +62,9 @@ class DiscardedDialog(QDialog):
         self.view_button = QPushButton(_("View"))
         self.view_button.setToolTip(_("Shows the selected photo"))
         self.view_button.clicked.connect(self._view)
-        self.pick_button = QPushButton(_("Import selected"))
+        self.pick_button = QPushButton(_("Import this photo"))
         self.pick_button.setToolTip(_("Imports only the selected photos"))
         self.pick_button.clicked.connect(self._pick)
-        self.pick_button.setProperty("destructive", True)
         for button in (self.view_button, self.pick_button):
             button.setAutoDefault(False)
             under.addWidget(button)
@@ -79,7 +78,7 @@ class DiscardedDialog(QDialog):
         row = QHBoxLayout()
         self.buttons: dict[str, QPushButton] = {}
         for choice, text, tip in (
-                (IMPORT, _("Import"), _("Import them like the others")),
+                (IMPORT, _("Add to library"), _("Import them like the others")),
                 (REVIEW, _("Import and flag"), _("Import them with the rating “Review”")),
                 (ASIDE, _("Move to quarantine"),
                  _("Copy them into the library folder “{0}”, outside the catalog").format(folder)),
@@ -103,9 +102,11 @@ class DiscardedDialog(QDialog):
         return sorted(index.row() for index in self.table.selectionModel().selectedRows())
 
     def _selection_changed(self) -> None:
-        chosen = bool(self._selected_rows())
-        self.view_button.setEnabled(chosen)
-        self.pick_button.setEnabled(chosen)
+        chosen = len(self._selected_rows())
+        self.view_button.setEnabled(bool(chosen))
+        self.pick_button.setEnabled(bool(chosen))
+        self.pick_button.setText(_("Import these {0} photos").format(chosen) if chosen > 1
+                                 else _("Import this photo"))
 
     def _view(self) -> None:
         rows = self._selected_rows()

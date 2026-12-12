@@ -23,7 +23,7 @@ from photolibre.i18n import _
 FOLDER = ".photolibre"
 DATABASE = "repository.sqlite"
 TRASH = "trash"
-BATCH = 200  # foto lette prima di copiarle: fermandosi si perde al più un blocco
+BATCH = 25  # foto lette prima di copiarle: piccolo, così le importate salgono presto
 
 Progress = Callable[[int, int, str], "bool | None"] | None
 
@@ -42,6 +42,7 @@ def open_repository(root: Path) -> core.Catalog:
     catalog = core.Catalog(database(root))
     _follow_folder(catalog, Path(root))
     _fill_discarded(catalog)
+    _event_table(catalog)
     return catalog
 
 
@@ -131,7 +132,7 @@ def _import_files(catalog: core.Catalog, files: list[Path], layout: str, templat
         core.geocode([photo for photo, _sha in pending])
         pending.sort(key=lambda item: (item[0].date_taken, item[0].file_name))
         for photo, sha in pending:
-            if not go_on(photo.file_name):  # il resto si importa la prossima volta
+            if stopped:  # il resto si importa la prossima volta
                 break
             try:
                 _store(catalog, root, photo, sha, layout, template, undated_mode,
@@ -141,29 +142,31 @@ def _import_files(catalog: core.Catalog, files: list[Path], layout: str, templat
                 present.discard(sha)
                 count["failed"] += 1
                 print(_("Not imported {0}: {1}").format(photo.src_path, exc))
+            go_on(photo.file_name)  # dopo il conteggio, così la riga lo mostra già
         pending.clear()
 
     try:
         for read, path in enumerate(files, 1):
-            if not go_on(path.name):
+            if stopped:
                 break
             try:
                 sha = file_hash(path)
                 if sha in present:
                     count["duplicates"] += 1
-                    continue
-                photo = core.read_photo(path)
-                found = known.match(photo, sha) if known else None
-                if found:
-                    count["discarded"].append(found)
-                elif sha in removed:
-                    count["removed"] += 1
                 else:
-                    pending.append((photo, sha))
-                    present.add(sha)
+                    photo = core.read_photo(path)
+                    found = known.match(photo, sha) if known else None
+                    if found:
+                        count["discarded"].append(found)
+                    elif sha in removed:
+                        count["removed"] += 1
+                    else:
+                        pending.append((photo, sha))
+                        present.add(sha)
             except Exception as exc:
                 count["failed"] += 1
                 print(_("Skipped {0}: {1}").format(path, exc))
+            go_on(path.name)  # dopo aver deciso del file: i conteggi sono già aggiornati
             if len(pending) >= BATCH:
                 flush()
     finally:
@@ -427,10 +430,54 @@ def fix_absent(catalog: core.Catalog, ids: list[int], progress: Progress = None)
 # Eventi
 # ----------------------------------------------------------------------
 
-def events(catalog: core.Catalog) -> list[str]:
-    """I nomi di evento già usati."""
-    return [r[0] for r in catalog.conn.execute(
-        "SELECT DISTINCT event FROM photos WHERE event <> '' ORDER BY event COLLATE NOCASE")]
+_EVENTS_TABLE = ("CREATE TABLE IF NOT EXISTS events ("
+                 "name TEXT PRIMARY KEY COLLATE NOCASE, created_at TEXT)")
+
+
+def _event_table(catalog: core.Catalog) -> None:
+    """La tabella degli eventi: un nome per riga, unico senza badare alle maiuscole.
+    Un evento esiste anche senza foto. Gli eventi già scritti nelle foto vi entrano."""
+    with catalog.conn:
+        catalog.conn.execute(_EVENTS_TABLE)
+        catalog.conn.execute(
+            "INSERT OR IGNORE INTO events (name, created_at) "
+            "SELECT DISTINCT event, datetime('now') FROM photos WHERE event <> ''")
+
+
+def events(catalog: core.Catalog) -> dict[str, int]:
+    """Gli eventi della libreria, in ordine di nome: nome -> quante foto lo hanno."""
+    _event_table(catalog)
+    return {r[0]: r[1] for r in catalog.conn.execute(
+        "SELECT e.name, (SELECT COUNT(*) FROM photos p WHERE p.event = e.name) "
+        "FROM events e ORDER BY e.name COLLATE NOCASE")}
+
+
+def add_event(catalog: core.Catalog, name: str) -> str:
+    """Crea l'evento, se non c'è già. Ritorna il nome com'è salvato: «concerto» trova
+    «Concerto» se esiste."""
+    name = " ".join(name.split())
+    if not name:
+        raise ValueError(_("The event needs a name."))
+    _event_table(catalog)
+    with catalog.conn:
+        catalog.conn.execute("INSERT OR IGNORE INTO events (name, created_at) "
+                             "VALUES (?, datetime('now'))", (name,))
+    return catalog.conn.execute("SELECT name FROM events WHERE name = ?", (name,)).fetchone()[0]
+
+
+def delete_event(catalog: core.Catalog, name: str, progress: Progress = None) -> dict:
+    """Toglie l'evento da tutte le sue foto (tornano nella cartella senza evento) e lo
+    cancella dall'elenco. Se qualche foto non si sposta, l'evento resta."""
+    _event_table(catalog)
+    ids = [r[0] for r in catalog.conn.execute("SELECT id FROM photos WHERE event = ?", (name,))]
+    count = set_event(catalog, ids, "", progress)
+    left = catalog.conn.execute("SELECT COUNT(*) FROM photos WHERE event = ?",
+                                (name,)).fetchone()[0]
+    if not left:
+        with catalog.conn:
+            catalog.conn.execute("DELETE FROM events WHERE name = ?", (name,))
+    count["deleted"] = not left
+    return count
 
 
 # Date nei nomi delle cartelle: 2023-08-12, 2023_08, 20230812, 12.08.2023, 2023…
@@ -489,11 +536,11 @@ def set_event(catalog: core.Catalog, ids: list[int], event: str,
     """Assegna l'evento (vuoto: lo toglie) alle foto indicate e le sposta nella cartella
     corrispondente: 2025/2025-07-15… passa da 2025 a 2025-concerto.
 
-    Ritorna i conteggi: changed, failed.
+    Ritorna i conteggi changed, failed, e in `errors` i motivi dei primi errori.
     """
     root = root_of(catalog)
-    event = event.strip()
-    count = {"changed": 0, "failed": 0}
+    event = add_event(catalog, event) if event.strip() else ""
+    count = {"changed": 0, "failed": 0, "errors": []}
     for i, row_id in enumerate(ids, 1):
         row = catalog.row(row_id)
         if row is None or (row["event"] or "") == event:
@@ -527,6 +574,8 @@ def set_event(catalog: core.Catalog, ids: list[int], event: str,
             count["changed"] += 1
         except Exception as exc:
             count["failed"] += 1
+            if len(count["errors"]) < 5:
+                count["errors"].append(f"{row['file_name']}: {exc}")
             print(_("Event not set for {0}: {1}").format(row["src_path"], exc))
     return count
 
@@ -536,15 +585,16 @@ def set_event(catalog: core.Catalog, ids: list[int], event: str,
 # ----------------------------------------------------------------------
 
 def candidates(catalog: core.Catalog, bad: bool, duplicates: bool, similar: bool,
-               low: bool, limit: int, exact: bool = False) -> dict[int, str]:
+               low: bool, limit: int, exact: bool = False, rows=None) -> dict[int, str]:
     """Le foto che le caselle scelte toglierebbero: id -> motivo.
 
     exact: tra i doppioni solo i file identici al 100% (stessi byte), non le copie
     ridotte o ritoccate. Una foto con voto «bella» non si propone mai per doppioni o qualità.
+    `rows`: le righe già lette (quelle della libreria), per non rileggerle.
     """
     include = core.Include(not bad, not duplicates, not low, limit, not similar)
     found = {}
-    for row in catalog.rows(root_of(catalog)):
+    for row in catalog.rows(root_of(catalog)) if rows is None else rows:
         reason = core.left_reason(row, include)
         if exact and reason == "doppione" and row["dup_kind"] != "identica":
             continue

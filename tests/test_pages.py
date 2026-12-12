@@ -27,6 +27,8 @@ class Window:
     def __enter__(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.saved, prefs.PATH = prefs.PATH, Path(self.tmp.name) / "user.json"
+        from photolibre import thumbs  # le miniature di prova non vanno nella cache vera
+        self.saved_cache, thumbs.disk.folder = thumbs.disk.folder, Path(self.tmp.name) / "cache"
         from photolibre.app import MainWindow
         self.window = MainWindow()
         self.window.resize(1280, 720 - 60)
@@ -37,6 +39,8 @@ class Window:
     def __exit__(self, *exc):
         self.window.close()
         prefs.PATH = self.saved
+        from photolibre import thumbs
+        thumbs.disk.folder = self.saved_cache
         self.tmp.cleanup()
 
 

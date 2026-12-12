@@ -73,6 +73,8 @@ ICONS: dict[str, str] = {
     "chevron_left": '<path d="M15 5l-7 7 7 7" stroke-width="2.4"/>',
     "chevron_right": '<path d="M9 5l7 7-7 7" stroke-width="2.4"/>',
     "close": '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" stroke-width="2.2"/>',
+    "search": '<circle cx="10.5" cy="10.5" r="6.5" stroke-width="2.2"/><path d="M15.5 15.5l5 5" stroke-width="2.4"/>',
+    "clear": '<circle cx="12" cy="12" r="10" fill="#8e8e93" stroke="none"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="#ffffff" stroke-width="2.2"/>',
     # --- gli strumenti di Migliora, disegnati per le schede (ToolCard) ---
     # foto inclinata e la linea dell'orizzonte in bolla
     "straighten": f'<rect x="4" y="5" width="16" height="13" rx="2" transform="rotate(-8 12 11.5)"/><path d="M2 20.5h20" stroke="{BLUE}" stroke-width="2.2"/>',
@@ -90,6 +92,20 @@ ICONS: dict[str, str] = {
     "cutout": f'<path d="M3 3h4v4H3zM11 3h4v4h-4zM7 7h4v4H7zM15 7h4v4h-4zM3 11h4v4H3z" {_FILL} stroke="none"/><circle cx="14" cy="13" r="3"/><path d="M8.5 21.5a5.5 5.5 0 0 1 11 0" stroke="{BLUE}"/>',
     # tre fotogrammi uno dietro l'altro, la freccia che li separa
     "frames": f'<rect x="8" y="8" width="13" height="11" rx="2"/><path d="M5.5 16.5V7A1.5 1.5 0 0 1 7 5.5h9.5M3 14V4.5A1.5 1.5 0 0 1 4.5 3H14"/><path d="M12 13.5h5M15 11.5l2 2-2 2" stroke="{BLUE}"/>',
+    # le schede dei pannelli
+    "folder_add": f'<path d="M3 7.5V18a1.5 1.5 0 0 0 1.5 1.5h15A1.5 1.5 0 0 0 21 18V9a1.5 1.5 0 0 0-1.5-1.5H11L9 5H4.5A1.5 1.5 0 0 0 3 6.5z"/><path d="M12 10.5v6M9 13.5h6" stroke="{BLUE}" stroke-width="2.2"/>',
+    "folder_open": f'<path d="M3 18V6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h7.5A1.5 1.5 0 0 1 20 9v1.5"/><path d="M3 18l2.6-6.6a1.5 1.5 0 0 1 1.4-.9h14l-3 8H4.5" stroke="{BLUE}"/>',
+    "export": f'<path d="M8 9H6.5A1.5 1.5 0 0 0 5 10.5v9A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 17.5 9H16"/><g stroke="{BLUE}" stroke-width="2.2"><path d="M12 15V2.5M8.5 6L12 2.5 15.5 6"/></g>',
+    "convert": f'<rect x="3" y="3" width="11" height="13" rx="2"/><path d="M10 21h9.5a1.5 1.5 0 0 0 1.5-1.5V10" stroke="{BLUE}"/><path d="M17.5 13.5L21 10l3.5 3.5" stroke="{BLUE}" transform="translate(-3.5 0)"/>',
+    "download": f'<path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/><g stroke="{BLUE}" stroke-width="2.2"><path d="M12 3.5V15M7.5 10.5L12 15l4.5-4.5"/></g>',
+    "tag": f'<path d="M3 3h8l10 10-8 8L3 11z"/><circle cx="7.5" cy="7.5" r="1.6" fill="{AMBER}" stroke="{AMBER}"/>',
+    "missing": f'<path d="M14 2.5H6.5A1.5 1.5 0 0 0 5 4v16a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 20V7.5z"/><path d="M14 2.5v5h5"/><path d="M10 12.5a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2v.5M12 18.5v.01" stroke="{AMBER}" stroke-width="2"/>',
+    "face_scan": f'<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><g stroke="{BLUE}"><circle cx="12" cy="10" r="3"/><path d="M7 18a5 5 0 0 1 10 0"/></g>',
+    "refresh": f'<path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><g stroke="{BLUE}" stroke-width="2.2"><path d="M18.5 2.5v4.6h-4.6M5.5 21.5v-4.6h4.6"/></g>',
+    "check": f'<path d="M4.5 12.5l5 5 10-11" stroke="{GREEN}" stroke-width="2.6"/>',
+    "pin": f'<path d="M12 21.5s-7-6.1-7-11.5a7 7 0 0 1 14 0c0 5.4-7 11.5-7 11.5z"/><circle cx="12" cy="10" r="2.6" fill="{RED}" stroke="{RED}"/>',
+    "chat": f'<path d="M4 19.5l1.3-3.9A8.5 8.5 0 1 1 8.4 19z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8a4 4 0 0 1-1.8-1.8l.8-1-1-2z" fill="{GREEN}" stroke="{GREEN}" stroke-width="1"/>',
+    "history": f'<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 3.5v4.5h4.5" stroke="{BLUE}" stroke-width="2.2"/><path d="M12 7.5V12l3 2" stroke="{BLUE}"/>',
     # un riquadro piccolo che diventa grande
     "upscale": f'<rect x="3" y="13" width="8" height="8" rx="1.5"/><path d="M3 9V4.5A1.5 1.5 0 0 1 4.5 3h15A1.5 1.5 0 0 1 21 4.5v15a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M13 11l5-5M14 6h4v4" stroke="{BLUE}" stroke-width="2"/>',
 }

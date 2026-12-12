@@ -6,7 +6,8 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton,
+    QAbstractButton, QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLineEdit,
+    QPushButton,
     QSizePolicy, QToolButton, QWidget,
 )
 
@@ -31,23 +32,24 @@ def _dark() -> bool:
 #: Un colore per voce della barra, come le righe della barra di ChartLibre (stessa tinta
 #: per la stessa funzione: cartella arancio, dati blu, analisi verde, ecc.).
 NAV_COLOURS: dict[str, str] = {
-    "folder": "#C26A12",    # Libreria: come nav_file
-    "copy": "#2F6FE4",      # Importa: come nav_data
-    "ai": "#178A58",        # Analizza: come nav_analysis
-    "twins": "#6A4BD6",     # Duplicati: come nav_chart_options
-    "people": "#C2417A",    # Persone: come assistant
-    "rotate": "#0F7C8C",    # Rotazione: come sql_workpad
-    "calendar": "#3E5A8A",  # Eventi: come database_info
-    "filter": "#B7791F",    # Filtri: come nav_guided
-    "wand": "#B7791F",      # Migliora: ambra come la bacchetta
-    "undo": "#5B6474",      # Annulla: grigio come nav_workspace
-    "settings": "#5B6474",  # Preferenze: grigio come settings
+    # Toni spenti, uno diverso per pagina: si riconoscono senza gridare.
+    "folder": "#9A6B45",    # Libreria: marrone cuoio
+    "copy": "#3F6AA8",      # Importa: blu acciaio
+    "ai": "#3C7F55",        # Analizza: verde bosco
+    "twins": "#675A9E",     # Doppioni: viola polvere
+    "people": "#A05479",    # Persone: malva
+    "rotate": "#2E7A80",    # Rotazione: petrolio
+    "calendar": "#4D5C7D",  # Eventi: ardesia
+    "filter": "#77783C",    # Filtri: oliva
+    "wand": "#B9822E",      # Migliora: ambra, come la bacchetta
+    "undo": "#9A5348",      # Annulla: mattone
+    "settings": "#6B7280",  # Preferenze: grigio
 }
 
 
 def nav_icon(kind: str) -> QIcon:
     """Icona della barra: bianca su un riquadro del colore della voce, come in ChartLibre."""
-    return SVG.tile(kind, NAV_COLOURS.get(kind, "#5B6474"), 20)
+    return SVG.tile(kind, NAV_COLOURS.get(kind, "#6B7280"), 20)
 
 
 def tile_icon(kind: str, colour: str, size: int = 24) -> QIcon:
@@ -145,11 +147,40 @@ def quality_colour(level: str, dark: bool) -> QColor:
 # Pagine di opzioni
 # ----------------------------------------------------------------------
 
-def tool(icon: str, colour: str, text: str, hint: str, slot, tooltip: str = "") -> ToolCard:
+#: Il rosso delle schede che tolgono qualcosa.
+DANGER_COLOUR = "#D70015"
+
+
+def _tool_picture(icon: str, colour: str):
+    """La figura della scheda; sul tema scuro il colore si schiarisce, o sparirebbe."""
+    if _dark():
+        colour = QColor(colour).lighter(150).name()
+    return SVG.soft_tile(icon, colour, TOOL_PICTURE)
+
+
+def refresh_tools(root: QWidget) -> None:
+    """Dopo un cambio di tema: le figure delle schede prendono i toni nuovi."""
+    for card in root.findChildren(ToolCard):
+        tile = getattr(card, "tile", None)
+        if tile:
+            card.picture.setPixmap(_tool_picture(*tile))
+
+
+def tool(icon: str, colour: str, text: str, hint: str, slot, tooltip: str = "",
+         primary: bool = False, danger: bool = False) -> ToolCard:
     """Uno strumento come scheda (ToolCard): l'icona `icon` di SVG.py nel colore `colour`
-    su un riquadro tenue, il nome e una riga breve; la spiegazione lunga nel tooltip."""
-    card = ToolCard(SVG.soft_tile(icon, colour, TOOL_PICTURE), text, hint)
+    su un riquadro tenue, il nome e una riga breve; la spiegazione lunga nel tooltip.
+    *primary*: l'azione principale della pagina, con il bordo nel colore d'accento;
+    *danger*: toglie qualcosa, figura e nome in rosso."""
+    if danger:
+        colour = DANGER_COLOUR
+    card = ToolCard(_tool_picture(icon, colour), text, hint)
+    card.tile = (icon, colour)
     card.setToolTip(tooltip)
+    if primary:
+        card.setProperty("lead", True)
+    if danger:
+        card.setProperty("danger", True)
     card.clicked.connect(slot)
     return card
 
@@ -191,6 +222,39 @@ def refresh_glyphs(root: QWidget) -> None:
     for btn in root.findChildren(QAbstractButton):
         if btn.property("glyph"):
             _paint_glyph(btn)
+
+
+class SearchField(QLineEdit):
+    """Il campo di ricerca: la lente a sinistra, si cerca con Invio; a destra una X in un
+    cerchio che toglie ricerca e filtri (si vede solo quando c'è qualcosa da togliere)."""
+
+    cleared = Signal()
+
+    def __init__(self, placeholder: str = "", clear_tip: str = "", parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("searchField")
+        self.setPlaceholderText(placeholder)
+        self._lens = self.addAction(QIcon(), QLineEdit.ActionPosition.LeadingPosition)
+        self._clear = self.addAction(QIcon(), QLineEdit.ActionPosition.TrailingPosition)
+        self._clear.setToolTip(clear_tip)
+        self._clear.triggered.connect(self.cleared.emit)
+        self._filtered = False
+        self.textChanged.connect(self._show_clear)
+        self.refresh_icons()
+        self._show_clear()
+
+    def refresh_icons(self) -> None:
+        colour = self.palette().color(QPalette.ColorRole.PlaceholderText).name()
+        self._lens.setIcon(QIcon(SVG.pixmap(SVG.ICONS["search"], colour, 16)))
+        self._clear.setIcon(QIcon(SVG.pixmap(SVG.ICONS["clear"], colour, 16)))
+
+    def set_filtered(self, on: bool) -> None:
+        """Filtri accesi in altre pagine: la X resta anche a campo vuoto."""
+        self._filtered = on
+        self._show_clear()
+
+    def _show_clear(self, *_args) -> None:
+        self._clear.setVisible(bool(self.text()) or self._filtered)
 
 
 def button(text: str, slot, tooltip: str = "", primary: bool = False,

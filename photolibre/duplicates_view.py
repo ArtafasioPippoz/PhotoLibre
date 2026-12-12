@@ -8,9 +8,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image, ImageOps
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QImage, QPalette, QPixmap
+from PySide6.QtGui import QPalette, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton,
     QRadioButton, QScrollArea, QToolButton, QVBoxLayout, QWidget,
@@ -18,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from photolibre import labels
 from photolibre.cards import CardFrame, create_section_title, square_toggle_icon
-from photolibre import tools
+from photolibre import thumbs
 from photolibre.i18n import _
 
 THUMB = 150
@@ -31,17 +30,14 @@ def megabytes(size: int) -> str:
 
 
 def thumbnail(path: str, rotation: int = 0) -> QPixmap:
-    """Miniatura con Pillow (anche HEIC); vuota se il file non si legge."""
+    """Miniatura con Pillow (anche HEIC), dalla cache delle miniature; vuota se il file
+    non si legge."""
     try:
-        with Image.open(path) as im:
-            im.draft("RGB", (THUMB * 2, THUMB * 2))  # JPEG: decodifica già ridotta
-            im = tools.flatten(ImageOps.exif_transpose(im))
-            if rotation:
-                im = im.rotate(-rotation, expand=True)
-            im.thumbnail((THUMB, THUMB))
-            qimg = QImage(im.tobytes(), im.width, im.height, im.width * 3,
-                          QImage.Format.Format_RGB888).copy()
-        return QPixmap.fromImage(qimg)
+        image = thumbs.cached((path, rotation, None, THUMB, THUMB))
+        if image is None:
+            image = thumbs.render(path, rotation, None, THUMB, THUMB)
+            thumbs.memory.put((path, rotation, None, THUMB, THUMB), image)
+        return QPixmap.fromImage(image)
     except Exception:
         return QPixmap()
 

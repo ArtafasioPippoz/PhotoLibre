@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QTabWidget, QVBoxLayout, QWidget,
 )
 
-from photolibre import i18n, labels, prefs, sidebar, tagging, themes
+from photolibre import i18n, labels, prefs, sidebar, tagging, themes, thumbs
 from photolibre.i18n import _
 
 # chiave -> (titolo, icona, colore del riquadro, frase)
@@ -27,7 +27,12 @@ PAGES = {
     "people": (_("People"), "people", "#c2410c", _("The model that counts people.")),
     "privacy": (_("Privacy"), "privacy", "#475569",
                 _("What PhotoLibre keeps about the people in your photos.")),
+    "storage": (_("Storage"), "history", "#0e7490",
+                _("Space PhotoLibre uses on this computer to show photos faster.")),
 }
+
+# Tetti della cache delle miniature, in MB (0 = nessuna).
+CACHE_SIZES = (0, 64, 128, 256, 512, 1024, 2048)
 
 
 # I nomi delle lingue si scrivono ciascuno nella propria.
@@ -101,6 +106,7 @@ class PreferencesDialog(QDialog):
         self._build_environment()
         self._build_people()
         self._build_privacy()
+        self._build_storage()
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -287,6 +293,37 @@ class PreferencesDialog(QDialog):
         form.addRow(_muted(_("Removes the scene, environment and number of people found by "
                              "the AI; you can tag the photos again.")))
 
+    def _build_storage(self) -> None:
+        form = self._page("storage")
+        self.cache_box = _combo({size: (_("Off") if size == 0 else
+                                        _("{0} MB").format(size) if size < 1024 else
+                                        _("{0} GB").format(size // 1024))
+                                 for size in CACHE_SIZES})
+        form.addRow(_("Thumbnail cache"), self.cache_box)
+        self.cache_usage = _muted("")
+        form.addRow(_("In use"), self.cache_usage)
+        self.clear_cache_btn = sidebar.button(
+            _("Empty cache"), self._clear_cache,
+            _("Deletes the saved thumbnails; they are made again when needed"))
+        form.addRow("", self.clear_cache_btn)
+        form.addRow(_muted(_(
+            "Small copies of the photos, kept in the system cache folder of this computer: "
+            "table preview and mosaic open at once, even while a scan reads the disk or the "
+            "library is on an external drive. When the limit is reached the least used ones "
+            "are deleted; the system may also empty it when space runs low. With a small "
+            "disk choose 128 MB or less, or Off.")))
+        self._show_usage()
+
+    def _show_usage(self) -> None:
+        used = thumbs.disk.usage()
+        self.cache_usage.setText(_("{0:.1f} MB in {1}").format(used / 1024 / 1024,
+                                                               thumbs.cache_folder()))
+
+    def _clear_cache(self) -> None:
+        thumbs.disk.clear()
+        thumbs.memory.clear()
+        self._show_usage()
+
     def _toggle_prompts(self) -> None:
         self.prompt_tabs.setEnabled(self.scene_box.currentData() in tagging.CLIP_WEIGHTS)
 
@@ -320,12 +357,16 @@ class PreferencesDialog(QDialog):
             _select(self.person_box, ai["person_model"])
             _select(self.size_box, ai["person_imgsz"])
             self.person_conf.setValue(round(ai["person_conf"] * 100))
+        if only in (None, "storage"):
+            size = values.get("cache", prefs.DEFAULTS["cache"])["thumbs_mb"]
+            # Un valore scritto a mano nel file: si mostra il tetto più vicino.
+            _select(self.cache_box, min(CACHE_SIZES, key=lambda option: abs(option - size)))
 
     def restore_page(self) -> None:
         defaults = {
             "appearance": prefs.DEFAULTS["appearance"], "technical": False,
             "quality": prefs.DEFAULTS["quality"], "conversion": prefs.DEFAULTS["conversion"],
-            "ai": tagging.default_settings(),
+            "ai": tagging.default_settings(), "cache": prefs.DEFAULTS["cache"],
         }
         self._show(defaults, only=list(PAGES)[self.stack.currentIndex()])
 
@@ -343,6 +384,7 @@ class PreferencesDialog(QDialog):
                         "similar": self.similar_spin.value()},
             "conversion": {"jpeg_quality": self.jpeg_spin.value(),
                            "extract_frames": self.frames_check.isChecked()},
+            "cache": {"thumbs_mb": self.cache_box.currentData()},
             "ai": {
                 "scene_model": self.scene_box.currentData(),
                 "person_model": self.person_box.currentData(),

@@ -349,6 +349,17 @@ class Catalog:
         # occupato si aspetta invece di fallire subito.
         self.conn = sqlite3.connect(self.db_path, timeout=30)
         self.conn.row_factory = sqlite3.Row
+        # WAL: chi legge non aspetta chi scrive (la finestra resta pronta, e i voti si
+        # salvano, mentre un'importazione o un'analisi scrivono). Con NORMAL un commit
+        # non aspetta il disco ogni volta: un arresto improvviso perde al massimo gli
+        # ultimi, mai il catalogo. Su dischi che non reggono WAL resta il giornale classico.
+        try:
+            self.conn.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.DatabaseError:
+            pass
+        self.conn.execute("PRAGMA synchronous=NORMAL")
+        self.conn.execute("PRAGMA cache_size=-16000")  # 16 MB di pagine in memoria
+        self.conn.execute("PRAGMA temp_store=MEMORY")
         self.conn.executescript(SCHEMA)
         # Colonne aggiunte dopo: le aggiunge anche a catalogo già esistente.
         for column, kind in (("scene", "TEXT"), ("scene_group", "TEXT"), ("persons", "INTEGER"),
@@ -411,14 +422,15 @@ class Catalog:
              json.dumps(photo.exif, ensure_ascii=False), "analizzata"),
         )
 
-    def rows(self, src_dir: Path) -> list[sqlite3.Row]:
-        """Le foto sotto la cartella, anche se analizzate partendo da una cartella superiore."""
+    def rows(self, src_dir: Path, after: int | None = None) -> list[sqlite3.Row]:
+        """Le foto sotto la cartella, anche se analizzate partendo da una cartella superiore.
+        Con `after` solo quelle aggiunte dopo la riga con quel numero."""
         prefix = str(src_dir).rstrip(os.sep) + os.sep  # "/" oppure "\\" su Windows
         upper = prefix[:-1] + chr(ord(os.sep) + 1)  # primo testo dopo tutti i "prefix..."
         found = self.conn.execute(
-            "SELECT * FROM photos WHERE src_path >= ? AND src_path < ? "
+            "SELECT * FROM photos WHERE src_path >= ? AND src_path < ? AND id > ? "
             "ORDER BY date_taken, file_name",
-            (prefix, upper),
+            (prefix, upper, after or 0),
         ).fetchall()
         # Miniature catalogate in passato: restano nel database ma non si usano.
         return [r for r in found if not is_library_derivative(r["src_path"])]
@@ -477,6 +489,16 @@ class Catalog:
             "UPDATE photos SET dest_folder=NULL, new_name=NULL, status='analizzata' "
             "WHERE id=? AND status='pianificata'", [(row_id,) for row_id in row_ids])
         self.conn.commit()
+
+    def rows_by_id(self, row_ids) -> dict[int, sqlite3.Row]:
+        """Le righe con quei numeri, lette a blocchi."""
+        ids, found = list(row_ids), {}
+        for start in range(0, len(ids), 500):
+            part = ids[start:start + 500]
+            marks = ",".join("?" * len(part))
+            for row in self.conn.execute(f"SELECT * FROM photos WHERE id IN ({marks})", part):
+                found[row["id"]] = row
+        return found
 
     def row(self, row_id: int) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM photos WHERE id=?", (row_id,)).fetchone()
@@ -778,6 +800,7 @@ class Catalog:
                               (json.dumps(data, ensure_ascii=False), row_id))
         self.conn.commit()
         self.conn.execute("VACUUM")  # i dati cancellati non restano nel file
+        self.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # né nel giornale WAL
 
     def commit(self) -> None:
         self.conn.commit()

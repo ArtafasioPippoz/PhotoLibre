@@ -6,13 +6,15 @@ import json
 import os
 import signal
 import sys
+import time
 from collections import Counter
 from pathlib import Path
 
-from PIL import Image, ImageOps
-from PySide6.QtCore import QDate, QItemSelectionModel, QSize, QThread, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import (
+    QAbstractTableModel, QDate, QItemSelection, QModelIndex, QItemSelectionModel, QSize, QThread, Qt, QTimer, QUrl, Signal,
+)
 from PySide6.QtGui import (
-    QBrush, QDesktopServices, QFont, QIcon, QImage, QKeySequence, QPainter, QPixmap,
+    QBrush, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPainter, QPixmap,
     QShortcut,
 )
 from PySide6.QtWidgets import (
@@ -22,7 +24,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
     QProgressBar,
     QProgressDialog,
-    QSizePolicy, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QSizePolicy, QSpinBox, QStackedWidget, QStyle, QTableView, QVBoxLayout, QWidget,
 )
 
 from photolibre import (adjust, core, labels, openwith, prefs, search, sidebar,
@@ -31,6 +33,7 @@ from photolibre.cards import StepBar
 from photolibre.compare_dialog import CompareDialog
 from photolibre.geometry_dialog import GeometryDialog
 from photolibre.duplicates_view import DuplicatesView
+from photolibre.events_dialog import ASSIGN as ASSIGN_EVENT, DELETE as DELETE_EVENT
 from photolibre.events_dialog import EventsDialog, SetEventDialog
 from photolibre import discarded_dialog, gallery
 from photolibre.discarded_dialog import DiscardedDialog
@@ -40,7 +43,7 @@ from photolibre.people_window import PeopleWindow
 from photolibre.preferences import PreferencesDialog
 from photolibre.viewer import PhotoViewer
 from photolibre import background, cloud, i18n, repository, upscale
-from photolibre import tools
+from photolibre import thumbs, tools
 from photolibre.i18n import _
 
 NO_ORIGINALS = (_("No originals in this Photos library (thumbnails are skipped): with iCloud "
@@ -117,6 +120,8 @@ PREVIEW_HEIGHT = 190
 # La guida: (pagina della barra, titolo, che cosa fare). Le pagine seguono quest'ordine.
 #: La figura della pagina nel riquadro della guida, in punti.
 GUIDE_PICTURE = 40
+#: Cercando per descrizione si mostrano le foto più pertinenti, fino a queste.
+SEARCH_SHOWN = 60
 
 STEPS = (
     ("folder", _("Create or open your photo library"),
@@ -188,23 +193,6 @@ def dot_icon(colour) -> QIcon:
     return icon
 
 
-class SortItem(QTableWidgetItem):
-    """Cella che si ordina per valore (numeri come numeri) con le vuote sempre in fondo."""
-
-    def __init__(self, text: str, key=None) -> None:
-        super().__init__(text)
-        self.key = key
-
-    def __lt__(self, other) -> bool:
-        a, b = self.key, other.key
-        if a is None or b is None:
-            if a is None and b is None:
-                return False
-            order = self.tableWidget().horizontalHeader().sortIndicatorOrder()
-            return (b is None) == (order == Qt.SortOrder.AscendingOrder)
-        return a < b
-
-
 def who_text(found: list[tuple[int, str | None]]) -> str:
     """I nomi delle persone riconosciute in una foto (i gruppi senza nome no)."""
     return ", ".join(name for _unused, name in found if name)
@@ -243,6 +231,359 @@ def cell_value(row, key: str, rank: dict[int, int], who: str = "") -> tuple[str,
     return labels.show(key, str(value)), value.casefold() if isinstance(value, str) else value
 
 
+class PhotoModel(QAbstractTableModel):
+    """Le foto della tabella principale.
+
+    Tiene tutte le foto della sorgente e mostra quelle che passano i filtri, nell'ordine
+    dell'intestazione, con le celle vuote sempre in fondo. Le celle si calcolano solo
+    quando servono (mostrarle, ordinarle) e restano in memoria: con decine di migliaia
+    di foto, crearle tutte in anticipo costava secondi.
+
+    Le foto si contano in due modi: la *posizione* (p) è il numero della foto nel
+    modello, che non cambia finché non si rilegge il catalogo; la *riga* (r) è dove si
+    vede adesso nella tabella, e cambia con ordine e filtri.
+    """
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.headers = [h for _unused, h in COLUMNS]
+        self.rank: dict[int, int] = {}  # id -> posizione nella ricerca
+        self.people: dict[int, list] = {}  # id -> persone riconosciute
+        self.quality = {"bad": 0, "fair": 0}  # soglie per pallino e colore
+        self._dots: dict[str, QIcon] = {}
+        self._brushes: dict[str, QBrush] = {}
+        self._bold = QFont()
+        self._bold.setBold(True)
+        self._rating_icons: dict[tuple, QIcon] = {}
+        self._rows: list = []  # posizione -> riga del catalogo
+        self._at: dict[int, int] = {}  # id -> posizione
+        self._cells: list[list] = [[] for _unused in KEYS]  # colonna -> (testo, chiave)
+        self._order: list[int] = []  # tutte le posizioni, nell'ordine scelto
+        self._keep: set[int] | None = None  # le posizioni che passano i filtri (None: tutte)
+        self._shown: list[int] = []  # riga -> posizione
+        self._row: dict[int, int] | None = None  # posizione -> riga (calcolato quando serve)
+        self.sort_column, self.sort_order = DATE_COL, Qt.SortOrder.AscendingOrder
+
+    # ----- Qt -----
+    def rowCount(self, parent=QModelIndex()) -> int:  # noqa: N802
+        return 0 if parent.isValid() else len(self._shown)
+
+    def columnCount(self, parent=QModelIndex()) -> int:  # noqa: N802
+        return 0 if parent.isValid() else len(KEYS)
+
+    def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):  # noqa: N802
+        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
+            return self.headers[section]
+        return None
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        p, c = self._shown[index.row()], index.column()
+        if role == Qt.ItemDataRole.DisplayRole:
+            return self.cell(p, c)[0]
+        if role == Qt.ItemDataRole.DecorationRole:
+            if c == RATING_COL:
+                return self._rating_icon(self._rows[p]["rating"])
+            if c == QUALITY_COL:
+                return self._dots.get(self._level(p))
+        elif role == Qt.ItemDataRole.ForegroundRole:
+            if c == QUALITY_COL:
+                return self._brushes.get(self._level(p))
+        elif role == Qt.ItemDataRole.FontRole:
+            if c == QUALITY_COL and self._level(p):
+                return self._bold
+        elif role == Qt.ItemDataRole.ToolTipRole:
+            return self._tooltip(p, c)
+        elif role == Qt.ItemDataRole.UserRole:
+            return self._user_data(p, c)
+        return None
+
+    def sort(self, column: int, order=Qt.SortOrder.AscendingOrder) -> None:
+        self.sort_column, self.sort_order = column, order
+        if self._rows:
+            self._sort()
+            self._publish()
+
+    # ----- celle -----
+    def cell(self, p: int, c: int) -> tuple[str, object]:
+        """(testo, chiave di ordinamento) della colonna `c` della foto `p`."""
+        column = self._cells[c]
+        value = column[p]
+        if value is None:
+            row, key = self._rows[p], KEYS[c]
+            who = who_text(self.people.get(row["id"], [])) if key == "who" else ""
+            value = column[p] = cell_value(row, key, self.rank, who)
+        return value
+
+    def _level(self, p: int) -> str | None:
+        return quality_level(self.cell(p, QUALITY_COL)[1], self.quality)
+
+    def _rating_icon(self, rating: str | None):
+        if not rating:
+            return None
+        dark = QApplication.palette().window().color().lightness() < 128
+        icon = self._rating_icons.get((rating, dark))
+        if icon is None:
+            icon = self._rating_icons[rating, dark] = sidebar.rating_icon(rating, dark)
+        return icon
+
+    def _tooltip(self, p: int, c: int) -> str | None:
+        """Il percorso sul nome; scene e regolazioni nelle loro celle."""
+        row = self._rows[p]
+        path = str(row["src_path"])
+        if c == 0:
+            return path
+        if KEYS[c] == "scene" and row["scene_top"]:
+            top = json.loads(row["scene_top"])
+            return path + _("\n\nTop 5 scenes:\n") + "\n".join(
+                f"  {name}: {share:.0%}" for name, share in top)
+        if c == EDITS_COL and row["edits"]:
+            return path + "\n\n" + adjust.describe(adjust.loads(row["edits"]))
+        return None
+
+    def _user_data(self, p: int, c: int):
+        row = self._rows[p]
+        if c == 0:
+            return row["id"]
+        if c == ROTATION_COL:
+            return rotation_state(row)[1:]
+        if c == EDITS_COL:
+            return row["edits"]
+        if c == RATING_COL:
+            return row["rating"]
+        return None
+
+    def set_style(self, quality: dict, dark: bool) -> None:
+        """Soglie e colori del punteggio (cambiano con le preferenze e con il tema)."""
+        self.quality = quality
+        colours = {level: sidebar.quality_colour(level, dark)
+                   for level in sidebar.QUALITY_COLOURS}
+        self._dots = {level: dot_icon(colour) for level, colour in colours.items()}
+        self._brushes = {level: QBrush(colour) for level, colour in colours.items()}
+        self._rating_icons = {}
+        if self._shown:
+            self.dataChanged.emit(self.index(0, 0),
+                                  self.index(len(self._shown) - 1, len(KEYS) - 1))
+
+    # ----- le foto -----
+    def set_rows(self, rows: list, rank: dict, people: dict) -> None:
+        """Tutte le foto da capo, ordinate secondo l'intestazione e senza filtri."""
+        self.beginResetModel()
+        self.rank, self.people = rank, people
+        self._rows = list(rows)
+        self._at = {row["id"]: p for p, row in enumerate(self._rows)}
+        self._cells = [[None] * len(self._rows) for _unused in KEYS]
+        self._order = list(range(len(self._rows)))
+        self._keep = None
+        self._sort()
+        self._shown, self._row = list(self._order), None
+        self.endResetModel()
+
+    def append(self, rows: list) -> None:
+        """Foto nuove (durante un'importazione): vanno al loro posto nell'ordine. Restano
+        nascoste dai filtri finché non si riapplicano."""
+        first = len(self._rows)
+        for row in rows:
+            self._at[row["id"]] = len(self._rows)
+            self._rows.append(row)
+        for column in self._cells:
+            column.extend([None] * len(rows))
+        self._order.extend(range(first, len(self._rows)))
+        self._sort()
+        self._publish()
+
+    def update(self, fresh: dict) -> set[int]:
+        """Le foto (id -> riga del catalogo) rilette dopo una modifica. Ritorna gli id
+        mostrati in tabella. Se cambia la colonna dell'ordine, le righe si riordinano
+        come nella tabella di prima."""
+        shown: set[int] = set()
+        rows = self._row_map()
+        low = high = None
+        moved = False
+        for row_id, row in fresh.items():
+            p = self._at.get(row_id)
+            if p is None:
+                continue
+            before = self.cell(p, self.sort_column)[1]
+            self._rows[p] = row
+            for column in self._cells:
+                column[p] = None
+            moved = moved or self.cell(p, self.sort_column)[1] != before
+            r = rows.get(p)
+            if r is not None:
+                shown.add(row_id)
+                low = r if low is None else min(low, r)
+                high = r if high is None else max(high, r)
+        if low is not None:
+            self.dataChanged.emit(self.index(low, 0), self.index(high, len(KEYS) - 1))
+        if moved:
+            self._sort()
+            self._publish()
+        return shown
+
+    def set_people(self, people: dict) -> None:
+        """Le persone riconosciute cambiate: la colonna «Chi» si rifà (e si riordina, se
+        è quella dell'ordine)."""
+        self.people = people
+        column = KEYS.index("who")
+        self._cells[column] = [None] * len(self._rows)
+        if self._shown:
+            self.dataChanged.emit(self.index(0, column),
+                                  self.index(len(self._shown) - 1, column))
+        if self.sort_column == column and self._rows:
+            self._sort()
+            self._publish()
+
+    def set_filter(self, keep: set[int] | None) -> None:
+        """Le posizioni da mostrare (None: tutte)."""
+        if keep is None and self._keep is None and len(self._shown) == len(self._rows):
+            return
+        self._keep = keep
+        self._publish()
+
+    # ----- ordine -----
+    def _sort(self) -> None:
+        """Ordina tutte le posizioni (partendo dall'ordine attuale, come un ordinamento
+        stabile): le chiavi vuote vanno in fondo in entrambi i versi."""
+        c = self.sort_column
+        keys = [self.cell(p, c)[1] for p in range(len(self._rows))]
+        full = [p for p in self._order if keys[p] is not None]
+        empty = [p for p in self._order if keys[p] is None]
+        descending = self.sort_order == Qt.SortOrder.DescendingOrder
+        try:
+            full.sort(key=keys.__getitem__, reverse=descending)
+        except TypeError:  # tipi diversi nella stessa colonna: si confrontano come testo
+            full.sort(key=lambda p: (type(keys[p]).__name__, str(keys[p])), reverse=descending)
+        self._order = full + empty
+
+    def _publish(self) -> None:
+        """Mostra le foto che passano i filtri nell'ordine scelto. Selezione e riga
+        corrente seguono le loro foto; quelle che spariscono escono dalla selezione."""
+        keep = self._keep
+        shown = self._order if keep is None else [p for p in self._order if p in keep]
+        if shown == self._shown:
+            return
+        self.layoutAboutToBeChanged.emit()
+        old = self.persistentIndexList()
+        saved = [(self._shown[i.row()], i.column()) for i in old]
+        self._shown, self._row = list(shown), None
+        rows = self._row_map()
+        self.changePersistentIndexList(old, [
+            self.index(rows[p], c) if p in rows else QModelIndex() for p, c in saved])
+        self.layoutChanged.emit()
+
+    def _row_map(self) -> dict[int, int]:
+        if self._row is None:
+            self._row = {p: r for r, p in enumerate(self._shown)}
+        return self._row
+
+    # ----- lettura -----
+    def total(self) -> int:
+        return len(self._rows)
+
+    def positions(self) -> range:
+        return range(len(self._rows))
+
+    def position(self, r: int) -> int:
+        return self._shown[r]
+
+    def record(self, r: int):
+        """La riga del catalogo della foto alla riga `r` della tabella."""
+        return self._rows[self._shown[r]]
+
+    def record_at(self, p: int):
+        return self._rows[p]
+
+    def photo_id(self, r: int) -> int:
+        return self._rows[self._shown[r]]["id"]
+
+    def ids(self) -> list[int]:
+        """Gli id mostrati, nell'ordine della tabella."""
+        return [self._rows[p]["id"] for p in self._shown]
+
+    def text(self, r: int, c: int) -> str:
+        return self.cell(self._shown[r], c)[0]
+
+    def key(self, r: int, c: int):
+        return self.cell(self._shown[r], c)[1]
+
+    def path(self, r: int) -> str:
+        return str(self.record(r)["src_path"])
+
+    def rotation(self, r: int) -> tuple[int, bool]:
+        """(gradi orari da mostrare, proposta ancora da rivedere)."""
+        return rotation_state(self.record(r))[1:]
+
+    def has(self, row_id: int | None) -> bool:
+        return row_id in self._at
+
+    def row_of(self, row_id: int | None) -> int | None:
+        """La riga mostrata (adesso, con ordine e filtri) di una foto."""
+        p = self._at.get(row_id) if row_id is not None else None
+        return None if p is None else self._row_map().get(p)
+
+    def order_of(self, row_id: int) -> int:
+        """Il posto della foto nell'ordine scelto, contando anche quelle nascoste."""
+        return self._order.index(self._at[row_id])
+
+    def next_shown_after(self, row_id: int) -> int | None:
+        """La prima riga mostrata che nell'ordine viene dopo la foto `row_id` (anche se
+        nascosta); se non c'è, la prima riga."""
+        if not self._shown:
+            return None
+        rank = {p: n for n, p in enumerate(self._order)}
+        limit = rank[self._at[row_id]]
+        return next((r for r, p in enumerate(self._shown) if rank[p] > limit), 0)
+
+
+class PhotoTable(QTableView):
+    """La tabella delle foto: una vista sul PhotoModel, con i nomi di QTableWidget che
+    il resto della finestra usa."""
+
+    def __init__(self, model: PhotoModel, parent=None) -> None:
+        super().__init__(parent)
+        self.setModel(model)
+        self.photos = model
+        # Le intestazioni, a ogni ridisegno, chiedono se le loro colonne sono tutte
+        # selezionate: con migliaia di righe selezionate sono centinaia di migliaia di
+        # chiamate al modello (in Python), un quarto di secondo per ogni clic. Con una
+        # selezione loro, sempre vuota, non chiedono nulla; la selezione vera resta
+        # quella della tabella.
+        for header in (self.horizontalHeader(), self.verticalHeader()):
+            header.setSelectionModel(QItemSelectionModel(model, self))
+
+    def rowCount(self) -> int:  # noqa: N802
+        return self.photos.rowCount()
+
+    def columnCount(self) -> int:  # noqa: N802
+        return self.photos.columnCount()
+
+    def currentRow(self) -> int:  # noqa: N802
+        return self.currentIndex().row()
+
+    def fit_columns(self, sample: int = 200) -> None:
+        """Colonne larghe quanto il contenuto, misurato su un campione di righe (contare
+        tutte le celle di decine di migliaia di foto costava quasi un secondo)."""
+        model, header = self.photos, self.horizontalHeader()
+        count = model.rowCount()
+        step = max(1, count // sample)
+        rows = range(0, count, step)
+        metrics = self.fontMetrics()
+        bold = QFont(self.font())
+        bold.setBold(True)
+        bold_metrics = QFontMetrics(bold)
+        icon = self.iconSize().width() if self.iconSize().isValid() else 16
+        margin = 2 * (self.style().pixelMetric(QStyle.PixelMetric.PM_FocusFrameHMargin, None,
+                                               self) + 1) + 1
+        for c in range(len(KEYS)):
+            if self.isColumnHidden(c):
+                continue
+            measure = bold_metrics if c == QUALITY_COL else metrics
+            widest = max((measure.horizontalAdvance(model.text(r, c)) for r in rows), default=0)
+            if c in (RATING_COL, QUALITY_COL):
+                widest += max(icon, 16) + 7
+            header.resizeSection(c, max(widest + margin, header.sectionSizeHint(c)))
+
+
 def _label(text: str, **props) -> QLabel:
     lab = QLabel(text)
     for key, value in props.items():
@@ -278,9 +619,15 @@ class Job(QThread):
         self.cancelled = False
         self.result = None
         self.error: Exception | None = None
+        self._last = 0.0
 
     def tick(self, i: int, n: int, name: str) -> bool:
-        self.progress.emit(i, n, name)
+        # Al massimo 20 aggiornamenti al secondo: con file piccoli ne arriverebbero
+        # migliaia, e la finestra passerebbe il tempo a ridisegnare la barra.
+        now = time.monotonic()
+        if now - self._last >= 0.05 or (n and i >= n):
+            self._last = now
+            self.progress.emit(i, n, name)
         return not self.cancelled
 
     def run(self) -> None:
@@ -293,6 +640,34 @@ class Job(QThread):
         finally:
             if catalog:
                 catalog.close()
+
+
+class FileCheck(QThread):
+    """Conta in secondo piano i file solo nel cloud e quelli mancanti o vuoti: con decine
+    di migliaia di foto su un disco esterno (magari occupato da una scansione) sono
+    altrettante letture del disco, che non devono fermare la finestra."""
+    counted = Signal(int, bool, int, int)  # giro, sincronizzata, solo nel cloud, assenti
+
+    def __init__(self, turn: int, root: Path | None, rows: list[dict], parent=None):
+        super().__init__(parent)
+        self.turn, self.root, self.rows = turn, root, rows
+        self.stopped = False
+
+    def run(self) -> None:
+        synced = self.root is not None and cloud.is_synced(self.root)
+        missing = absent = 0
+        for row in self.rows:  # una sola lettura per file, per entrambi i conteggi
+            if self.stopped:
+                return
+            try:
+                info = os.stat(row["src_path"])
+            except OSError:
+                absent += 1
+                continue
+            missing += bool(getattr(info, "st_flags", 0) & cloud.DATALESS)
+            if info.st_size <= 0 or (row["size_bytes"] and info.st_size != row["size_bytes"]):
+                absent += 1
+        self.counted.emit(self.turn, synced, missing, absent)
 
 
 class PreviewLabel(QLabel):
@@ -332,6 +707,26 @@ class MainWindow(QMainWindow):
         self._queued = False  # True mentre parte un lavoro dalla coda: niente domande
         self._who: dict[int, list] = {}  # id foto -> persone riconosciute
         self._meta: dict[int, tuple] = {}  # id -> (anno, mese, giorno, luogo, paese)
+        self._rows: dict = {}  # id -> riga del catalogo, come mostrata in tabella
+        self._last_id = 0  # la riga più recente del catalogo già in tabella
+        self._file_checks = 0  # giri del controllo dei file: vale solo l'ultimo
+        self._checks: list[FileCheck] = []
+        # Anteprime lette in secondo piano: la finestra non aspetta il disco.
+        thumbs.configure(prefs.get("cache").get("thumbs_mb", thumbs.DEFAULT_MB))
+        self.preview_loader = thumbs.Loader(threads=2, parent=self)
+        self.preview_loader.ready.connect(self._preview_arrived)
+        self._preview_request: tuple | None = None
+        self._single_request: tuple | None = None
+        self._preview_timer = QTimer(self)  # un solo aggiornamento per più segnali di fila
+        self._preview_timer.setSingleShot(True)
+        self._preview_timer.timeout.connect(self._show_preview_now)
+        self._count_timer = QTimer(self)  # i conteggi dopo i voti: uno solo per più voti
+        self._count_timer.setSingleShot(True)
+        self._count_timer.setInterval(300)
+        self._count_timer.timeout.connect(self._show_removal_count)
+        self._live_timer = QTimer(self)  # durante un'importazione: le foto nuove in tabella
+        self._live_timer.setInterval(4000)
+        self._live_timer.timeout.connect(self._append_new_rows)
         self.quality = prefs.get("quality")
         self.face_prefs = prefs.get("faces")
         self.conversion = prefs.get("conversion")
@@ -346,9 +741,11 @@ class MainWindow(QMainWindow):
                        self.layout_box.currentIndexChanged,
                        self.undated_box.currentIndexChanged):
             changed.connect(lambda *_unused: self._save_ui())
-        self.table.itemSelectionChanged.connect(self.show_preview)
-        self.table.currentCellChanged.connect(lambda *_unused: self.show_preview())
-        self.table.cellDoubleClicked.connect(lambda r, _c: self.open_viewer(r))
+        # Il metodo senza argomenti, non una lambda *args: PySide convertirebbe ogni volta
+        # la selezione in Python, e con migliaia di righe selezionate costava 1/4 di secondo.
+        self.table.selectionModel().selectionChanged.connect(self.show_preview)
+        self.table.selectionModel().currentChanged.connect(self.show_preview)
+        self.table.doubleClicked.connect(lambda index: self.open_viewer(index.row()))
         for rating, (*_unused, key) in sidebar.RATINGS.items():
             for view in (self.table, self.mosaic, self.single):
                 QShortcut(QKeySequence(key), view,
@@ -480,59 +877,42 @@ class MainWindow(QMainWindow):
         self.cloud_label.setVisible(False)
         column.addWidget(self.cloud_label)
 
+        # Una riga sola: la ricerca (si cerca con Invio) e, a destra, come vedere le foto.
         search_bar = QHBoxLayout()
-        self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText(_("Search: birthday cake 2010, sea summer…"))
+        self.search_edit = sidebar.SearchField(
+            _("Search: birthday cake 2010, sea summer…"), _("Show all: clears search and filters"))
         self.search_edit.setToolTip(
             _("Subject, year, month or season, place, people.\nE.g. children in the snow  ·  "
                 "sea summer at Rimini  ·  blurry photos 2008"))
         self.search_edit.returnPressed.connect(self.run_search)
-        self.limit_spin = QSpinBox()
-        self.limit_spin.setRange(10, 1000)
-        self.limit_spin.setSingleStep(10)
-        self.limit_spin.setValue(60)
-        self.limit_spin.setPrefix(_("first "))
-        self.limit_spin.setFixedWidth(110)
-        self.limit_spin.setToolTip(_("How many photos to show when searching by description"))
-        self.limit_spin.valueChanged.connect(self.apply_filter)
+        self.search_edit.cleared.connect(self.reset_filters)
         search_bar.addWidget(self.search_edit, 1)
-        search_bar.addWidget(self.limit_spin)
-        search_bar.addWidget(sidebar.button(_("Find"), self.run_search))
-        search_bar.addWidget(sidebar.button(
-            _("Show all"), self.reset_filters, _("Clears search and filters"), quiet=True))
-        column.addLayout(search_bar)
 
-        # Come vedere le foto: tabella, mosaico o una alla volta.
-        self.view_switch = QWidget()
-        switch = QHBoxLayout(self.view_switch)
-        switch.setContentsMargins(0, 0, 0, 0)
-        switch.setSpacing(2)
-        switch.addStretch(1)
-        self.view_buttons: dict[str, QPushButton] = {}
         # Tabella, Mosaico, Foto singola: un controllo a segmenti, uno solo acceso.
-        segments = sidebar.Segmented()
+        self.view_buttons: dict[str, QPushButton] = {}
+        self.view_switch = sidebar.Segmented()
         for mode, text in (("table", _("Table")), ("mosaic", _("Mosaic")),
                            ("single", _("Single photo"))):
             button = QPushButton(text)
             button.clicked.connect(lambda _checked=False, m=mode: self.set_view(m))
-            self.view_buttons[mode] = segments.add(button)
-        switch.addWidget(segments)
+            self.view_buttons[mode] = self.view_switch.add(button)
+        search_bar.addWidget(self.view_switch)
         self.view_mode = "table"
         self.view_buttons["table"].setChecked(True)
         self._syncing = False
-        column.addWidget(self.view_switch)
+        column.addLayout(search_bar)
 
         # I filtri si accendono in pagine diverse: qui si vede sempre quali sono attivi.
         self.filter_label = _label("", muted="true")
         self.filter_label.setVisible(False)
         column.addWidget(self.filter_label)
 
-        self.table = QTableWidget(0, len(COLUMNS))
+        self.photos = PhotoModel(self)
+        self.table = PhotoTable(self.photos)
         self.table.setObjectName("dataTable")
-        self.table.setHorizontalHeaderLabels([h for _unused, h in COLUMNS])
         self.table.setAlternatingRowColors(True)
-        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QTableView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         self.table.horizontalHeader().setStretchLastSection(True)
@@ -561,6 +941,16 @@ class MainWindow(QMainWindow):
             lambda pos: self.row_menu().exec(self.single.mapToGlobal(pos)))
         self.content.addWidget(self.single)
         column.addWidget(self.content, 1)
+
+        # Il voto, sotto la tabella, il mosaico o la foto: vale per le foto selezionate.
+        self.rating_bar = sidebar.RatingBar()
+        self.rating_bar.chosen.connect(self.rate_selected)
+        self.rating_bar.setFixedWidth(330)
+        rating_row = QHBoxLayout()
+        rating_row.addStretch(1)
+        rating_row.addWidget(self.rating_bar)
+        rating_row.addStretch(1)
+        column.addLayout(rating_row)
 
         self.status = _label("", muted="true")
         # Un messaggio lungo va a capo invece di allargare la finestra.
@@ -612,25 +1002,28 @@ class MainWindow(QMainWindow):
         self.preview_caption.setWordWrap(True)
         self.preview_caption.setVisible(False)
         self.preview.setToolTip(_("Double-click to open the editor"))
-        self.rating_bar = sidebar.RatingBar()
-        self.rating_bar.chosen.connect(self.rate_selected)
         column.addWidget(self.preview)
-        column.addWidget(self.rating_bar)
         column.addWidget(self.preview_caption)
+        # In Mosaico e Foto singola la foto si vede già grande: lì l'anteprima non serve.
+        self.preview_box = box
         return box
 
     def _repository_panel(self) -> sidebar.Panel:
         panel = sidebar.Panel()
-        self.new_btn = sidebar.button(
-            _("New"), self.new_repository,
+        colour = sidebar.NAV_COLOURS["folder"]
+        self.new_btn = sidebar.tool(
+            "folder_add", colour, _("New"), _("A folder for your photos, with its database"),
+            self.new_repository,
             _("Create a library: a folder with your photos and its database"), primary=True)
-        self.open_btn = sidebar.button(
-            _("Open"), self.choose_repository, _("Open a library you already have"))
+        self.open_btn = sidebar.tool(
+            "folder_open", colour, _("Open"), _("A library you already have"),
+            self.choose_repository, _("Open a library you already have"))
         note = _label(_("The library in use is shown in the window title."), muted="true")
         note.setWordWrap(True)
         panel.section(_("Library"), self.new_btn, self.open_btn, note)
-        self.export_btn = sidebar.button(
-            _("Export…"), self.export_library,
+        self.export_btn = sidebar.tool(
+            "export", colour, _("Export…"), _("A copy of the library or of the selection"),
+            self.export_library,
             _("Creates a copy of the library, or of the selected photos, in a folder "
               "of your choice"))
         self.frames_check = QCheckBox(_("Extract multiple images"))
@@ -638,12 +1031,13 @@ class MainWindow(QMainWindow):
             _("From files with several images (burst HEIC) also saves name_2.jpg, name_3.jpg…"))
         self.frames_check.setChecked(self.conversion["extract_frames"])
         self.frames_check.toggled.connect(lambda on: self._set_conversion("extract_frames", on))
-        panel.section(_("Export"), self.export_btn, sidebar.button(
-            _("Convert selected…"), self.convert_selected,
+        panel.section(_("Export"), self.export_btn, sidebar.tool(
+            "convert", colour, _("Convert selected…"), _("Saves them as JPEG"),
+            self.convert_selected,
             _("Saves the selected rows as JPEG in a folder of your choice")), self.frames_check)
-        panel.section(_("Remove"), sidebar.button(
-            _("Remove selected…"), self.remove_selected,
-            _("Removes the rows selected in the table"), danger=True))
+        panel.section(_("Remove"), sidebar.tool(
+            "trash", colour, _("Remove selected…"), _("The rows selected in the table"),
+            self.remove_selected, _("Removes the rows selected in the table"), danger=True))
         return panel
 
     def _import_panel(self) -> sidebar.Panel:
@@ -670,8 +1064,9 @@ class MainWindow(QMainWindow):
                       _label(_("File name")), self.template_edit, hint,
                       _label(_("Folders")), self.layout_box,
                       _label(_("Photos without EXIF")), self.undated_box)
-        self.import_btn = sidebar.button(
-            _("Import"), self.import_photos,
+        self.import_btn = sidebar.tool(
+            "download", sidebar.NAV_COLOURS["copy"], _("Import"),
+            _("Copies the photos the library does not have yet"), self.import_photos,
             _("Copies into the library the photos it does not have yet"), primary=True)
         panel.section(_("Import"), self.import_btn)
         return panel
@@ -686,14 +1081,18 @@ class MainWindow(QMainWindow):
               "environment and number of people, on this computer"))
         self.ai_tags_check.setChecked(prefs.get("window").get("ai_tags") is True)
         self.ai_tags_check.toggled.connect(lambda on: prefs.update("window", {"ai_tags": on}))
-        panel.section(_("Analysis"), sidebar.button(
-            _("Analyze images"), self.analyze_images,
-            _("Quality, duplicate fingerprints and search data"), primary=True),
+        colour = sidebar.NAV_COLOURS["ai"]
+        panel.section(_("Analysis"), sidebar.tool(
+            "ai", colour, _("Analyze images"), _("Quality, duplicate fingerprints and search data"),
+            self.analyze_images, _("Quality, duplicate fingerprints and search data"),
+            primary=True),
             self.ai_tags_check, note)
-        self.tag_btn = sidebar.button(
-            _("Tag with AI"), self.tag, _("Environment and number of people, on this computer"))
+        self.tag_btn = sidebar.tool(
+            "tag", colour, _("Tag with AI"), _("Environment and number of people"), self.tag,
+            _("Environment and number of people, on this computer"))
         panel.section(_("Environment and people"), self.tag_btn,
-                      sidebar.button(_("Model and settings…"), self.open_model_dialog))
+                      sidebar.button(_("Model and settings…"), self.open_model_dialog,
+                                     quiet=True))
         self.level_spin = QSpinBox()
         self.level_spin.setRange(1, 99)
         self.level_spin.setValue(self.quality["bad"])
@@ -705,19 +1104,22 @@ class MainWindow(QMainWindow):
         self.low_note.setWordWrap(True)
         panel.section(
             _("Remove"),
-            sidebar.button(_("Remove discarded photos…"), self.remove_discarded,
-                           _("Removes all the photos rated “Discard”"), danger=True),
-            sidebar.button(_("Remove low quality…"), self.remove_low,
-                           _("Removes the photos with a quality score below the level; "
-                             "those rated “Good” stay"), danger=True),
+            sidebar.tool("trash", colour, _("Remove discarded photos…"),
+                         _("All the photos rated “Discard”"), self.remove_discarded,
+                         _("Removes all the photos rated “Discard”"), danger=True),
+            sidebar.tool("quality", colour, _("Remove low quality…"),
+                         _("Below the level; those rated “Good” stay"), self.remove_low,
+                         _("Removes the photos with a quality score below the level; "
+                           "those rated “Good” stay"), danger=True),
             self.level_spin, self.low_note)
         self.absent_note = _label("", muted="true")
         self.absent_note.setWordWrap(True)
         panel.section(
             _("Missing photos"),
-            sidebar.button(_("Fix missing photos…"), self.fix_absent,
-                           _("Photos whose file is missing or empty: copies them again "
-                             "from the original, or removes them")),
+            sidebar.tool("missing", colour, _("Fix missing photos…"),
+                         _("Files missing or empty: copied again or removed"), self.fix_absent,
+                         _("Photos whose file is missing or empty: copies them again "
+                           "from the original, or removes them")),
             self.absent_note)
         return panel
 
@@ -740,8 +1142,10 @@ class MainWindow(QMainWindow):
         self.similar_spin.setToolTip(
             _("How alike two shots taken within 10 minutes must be.\nHigher: only "
                 "near-identical photos. Press Find duplicates again."))
-        panel.section(_("Find"), sidebar.button(
-            _("Find duplicates"), self.find_duplicates,
+        colour = sidebar.NAV_COLOURS["twins"]
+        panel.section(_("Find"), sidebar.tool(
+            "twins", colour, _("Find duplicates"),
+            _("Identical photos, resized copies and near-identical shots"), self.find_duplicates,
             _("Identical photos, resized copies and near-identical shots"), primary=True),
             self.similar_spin)
         self.rm_exact_check = self._option(
@@ -755,19 +1159,23 @@ class MainWindow(QMainWindow):
         note = _label(_("The photo to keep of each group stays, and so does a photo rated "
                         "“Good”."), muted="true")
         note.setWordWrap(True)
-        panel.section(_("Delete"), self.rm_exact_check, self.rm_similar_check, sidebar.button(
-            _("Delete duplicates…"), self.remove_duplicates,
-            _("Removes the extra copies of each group"), danger=True), self.dup_note, note)
+        panel.section(_("Delete"), self.rm_exact_check, self.rm_similar_check, sidebar.tool(
+            "trash", colour, _("Delete duplicates…"), _("The extra copies of each group"),
+            self.remove_duplicates, _("Removes the extra copies of each group"), danger=True),
+            self.dup_note, note)
         return panel
 
     def _people_panel(self) -> sidebar.Panel:
         panel = sidebar.Panel()
         panel.section(
             _("Faces"),
-            sidebar.button(_("Find faces"), self.find_faces,
-                           _("Finds faces and groups similar ones, all on this computer"),
-                           primary=True),
-            sidebar.button(_("People…"), lambda: self.open_people(), _("Names, groups and corrections")),
+            sidebar.tool("face_scan", sidebar.NAV_COLOURS["people"], _("Find faces"),
+                         _("And groups similar ones, on this computer"), self.find_faces,
+                         _("Finds faces and groups similar ones, all on this computer"),
+                         primary=True),
+            sidebar.tool("people", sidebar.NAV_COLOURS["people"], _("People…"),
+                         _("Names, groups and corrections"), lambda: self.open_people(),
+                         _("Names, groups and corrections")),
             )
 
         def spin(key: str, low: int, high: int, prefix: str, tip: str) -> QSpinBox:
@@ -793,8 +1201,9 @@ class MainWindow(QMainWindow):
         # l'effetto. Qui restano gli widget, da cui le funzioni leggono i valori.
         self.recheck_note = _label("", muted="true")
         self.recheck_note.setWordWrap(True)
-        panel.section(_("Check again"), sidebar.button(
-            _("Re-check unassigned faces…"), self.recheck_faces,
+        panel.section(_("Check again"), sidebar.tool(
+            "refresh", sidebar.NAV_COLOURS["people"], _("Re-check unassigned faces…"),
+            _("Tries again the faces without a person"), self.recheck_faces,
             _("Tries again the faces without a person, and if you want the ignored ones, "
               "with the threshold set in “People…”")), self.recheck_note)
         return panel
@@ -848,42 +1257,50 @@ class MainWindow(QMainWindow):
 
     def _rotation_panel(self) -> sidebar.Panel:
         panel = sidebar.Panel()
-        panel.section(_("Find"), sidebar.button(
-            _("Check"), self.check_rotations, _("Looks for rotated photos in this source"),
-            primary=True))
+        panel.section(_("Find"), sidebar.tool(
+            "rotate", sidebar.NAV_COLOURS["rotate"], _("Check"),
+            _("Looks for rotated photos in this source"), self.check_rotations,
+            _("Looks for rotated photos in this source"), primary=True))
         self.review_check = QCheckBox(_("Only suggestions to review"))
         self.review_check.toggled.connect(self.apply_filter)
         panel.section(
             _("Decide"), self.review_check,
-            sidebar.button(_("Confirm suggestion"), self.accept_rotation, _("Accepts the suggestion")),
+            sidebar.glyph(sidebar.button(_("Confirm suggestion"), self.accept_rotation,
+                                         _("Accepts the suggestion")), "check"),
             sidebar.glyph(sidebar.button(_("Rotate 90°"), self.turn_rotation,
                                          _("Rotate by hand")), "rotate"),
-            sidebar.button(_("Leave as is"), self.reject_rotation, _("No rotation")))
+            sidebar.glyph(sidebar.button(_("Leave as is"), self.reject_rotation,
+                                         _("No rotation")), "close"))
         return panel
 
     def _events_panel(self) -> sidebar.Panel:
         panel = sidebar.Panel()
-        panel.section(_("Event"), sidebar.button(
-            _("Set event…"), self.set_event,
+        colour = sidebar.NAV_COLOURS["calendar"]
+        panel.section(_("Event"), sidebar.tool(
+            "calendar", colour, _("Set event…"), _("Assign, remove, create or delete events"),
+            self.set_event,
             _("Gives the selected photos an event name and moves them to its folder"),
             primary=True))
         note = _label(_("With photos selected only those, otherwise every photo without an "
                         "event. You see the names before they are set."), muted="true")
         note.setWordWrap(True)
-        panel.section(_("From folder names"), sidebar.button(
-            _("Events from folder names…"), self.events_from_folders,
+        panel.section(_("From folder names"), sidebar.tool(
+            "folder", colour, _("Events from folder names…"),
+            _("“2023-08 Sardinia” becomes “Sardinia”"), self.events_from_folders,
             _("“2023-08 Holiday in Sardinia” becomes the event “Holiday in Sardinia”")),
             note)
         note = _label(_("For photos without GPS: only selected photos with no place change, "
                         "and only to a place that exists."), muted="true")
         note.setWordWrap(True)
-        panel.section(_("Place"), sidebar.button(
-            _("Set place…"), self.set_place, _("Town of the selected photos without a place")),
+        panel.section(_("Place"), sidebar.tool(
+            "pin", colour, _("Set place…"), _("Town of the selected photos without a place"),
+            self.set_place, _("Town of the selected photos without a place")),
             note)
         return panel
 
     def _enhance_panel(self) -> sidebar.Panel:
         panel = sidebar.Panel()
+        colour = sidebar.NAV_COLOURS["wand"]  # tutte le schede nel colore della pagina
         # Gli strumenti come schede, come le domande dell'analisi guidata di ChartLibre:
         # figura, nome e una riga; la spiegazione lunga resta nel tooltip.
         note = _label(_("On the selected photos, without AI. The original is not changed: "
@@ -891,27 +1308,27 @@ class MainWindow(QMainWindow):
         note.setWordWrap(True)
         panel.section(
             _("Corrections"),
-            sidebar.tool("straighten", "#2F6FE4", _("Straighten"),
+            sidebar.tool("straighten", colour, _("Straighten"),
                          _("Horizon and verticals level, up to 10°"),
                          lambda: self.correct("straighten"),
                          _("Levels the horizon and the vertical lines (up to 10°) and "
                            "crops the empty corners. Saves name_straight.jpg")),
-            sidebar.tool("perspective", "#6A4BD6", _("Fix perspective"),
+            sidebar.tool("perspective", colour, _("Fix perspective"),
                          _("Buildings shot from below stand upright"),
                          lambda: self.correct("perspective"),
                          _("Makes the vertical lines of buildings photographed from "
                            "below parallel again. Saves name_upright.jpg")),
-            sidebar.tool("geometry", "#0F7C8C", _("Rotate and perspective…"),
+            sidebar.tool("geometry", colour, _("Rotate and perspective…"),
                          _("By hand on three axes, with a preview"), self.adjust_geometry,
                          _("Rotates the selected photos by hand on three axes, with a "
                            "preview: rotation, vertical and horizontal perspective. "
                            "The same values apply to all")),
-            sidebar.tool("enhance", "#B7791F", _("Auto enhance"),
+            sidebar.tool("enhance", colour, _("Auto enhance"),
                          _("Removes a colour cast, opens shadows and highlights"),
                          lambda: self.correct("enhance"),
                          _("Corrects a colour cast and brings out detail in shadows and "
                            "highlights. Saves name_auto.jpg")),
-            sidebar.tool("denoise", "#178A58", _("Reduce noise"),
+            sidebar.tool("denoise", colour, _("Reduce noise"),
                          _("Less grain in photos taken in the dark"),
                          lambda: self.correct("denoise"),
                          _("Less grain in photos taken in the dark or with old phones. "
@@ -931,11 +1348,11 @@ class MainWindow(QMainWindow):
         note.setWordWrap(True)
         panel.section(
             _("Background"),
-            sidebar.tool("blur", "#C2417A", _("Blur background"),
+            sidebar.tool("blur", colour, _("Blur background"),
                          _("The subject stays sharp"), lambda: self.change_background("blur"),
                          _("The subject stays sharp, the background is blurred. "
                            "Saves name_bokeh.jpg")),
-            sidebar.tool("cutout", "#3E5A8A", _("Remove background"),
+            sidebar.tool("cutout", colour, _("Remove background"),
                          _("The subject on a transparent background"),
                          lambda: self.change_background("remove"),
                          _("The subject on a transparent background, as PNG. "
@@ -954,7 +1371,7 @@ class MainWindow(QMainWindow):
                       muted="true")
         note.setWordWrap(True)
         panel.section(_("AI upscaling"), sidebar.tool(
-            "upscale", "#178A58", _("Upscale selected…"),
+            "upscale", colour, _("Upscale selected…"),
             _("Best on small photos: WhatsApp, old cameras, crops"), self.upscale_selected,
             _("Enlarges the selected photos with Real-ESRGAN")), self.factor_box, note)
         note = _label(_("From files with several images (burst HEIC, MPO) saves the others "
@@ -962,7 +1379,7 @@ class MainWindow(QMainWindow):
         note.setWordWrap(True)
         panel.section(
             _("Multiple images"),
-            sidebar.tool("frames", "#5B6474", _("Extract from selected"),
+            sidebar.tool("frames", colour, _("Extract from selected"),
                          _("The other shots of a burst, as photos"),
                          lambda: self.extract_frames(True),
                          _("Only the rows selected in the table")),
@@ -1190,8 +1607,11 @@ class MainWindow(QMainWindow):
         panel = sidebar.Panel()
         panel.section(
             _("Undo"),
-            sidebar.button(_("Undo last removal"), self.undo_last, primary=True),
-            sidebar.button(_("Restore a removal…"), self.choose_undo))
+            sidebar.tool("undo", sidebar.NAV_COLOURS["undo"], _("Undo last removal"),
+                         _("The photos come back where they were"), self.undo_last,
+                         primary=True),
+            sidebar.tool("history", sidebar.NAV_COLOURS["undo"], _("Restore a removal…"),
+                         _("Choose from the earlier ones"), self.choose_undo))
         self.trash_check = self._option(
             _("Move files to the trash"), "trash",
             _("Ticked: the files are kept in the library trash.\nNot ticked: they are deleted, "
@@ -1221,8 +1641,9 @@ class MainWindow(QMainWindow):
         self.whatsapp_check.toggled.connect(self.apply_filter)
         panel.section(_("Show"), self.dup_check, (self.bad_check, self.bad_spin),
                       self.whatsapp_check, self.legend)
-        panel.section(_("WhatsApp"), sidebar.button(
-            _("Remove WhatsApp photos…"), self.remove_whatsapp,
+        panel.section(_("WhatsApp"), sidebar.tool(
+            "chat", sidebar.NAV_COLOURS["filter"], _("Remove WhatsApp photos…"),
+            _("Except those rated “Good”"), self.remove_whatsapp,
             _("Removes the photos saved from WhatsApp, except those rated “Good”"),
             danger=True))
         self.year_box = QComboBox()
@@ -1274,7 +1695,8 @@ class MainWindow(QMainWindow):
         panel.section(_("Hide"), self.hide_dup_check, self.hide_discarded_check)
         panel.section(_("Person"), self.person_box)
         panel.section(_("Filters"), sidebar.button(
-            _("Clear all filters"), self.reset_filters, _("Same as “Show all”")))
+            _("Clear all filters"), self.reset_filters, _("Same as the ⓧ in the search field"),
+            quiet=True))
         self.range_check.toggled.connect(self.from_date.setEnabled)
         self.range_check.toggled.connect(self.to_date.setEnabled)
         self.range_check.toggled.connect(self.apply_filter)
@@ -1348,7 +1770,7 @@ class MainWindow(QMainWindow):
         _key, title, text = STEPS[index]
         self.guide_title.setText(title)
         self.guide_text.setText(text)
-        colour = sidebar.NAV_COLOURS.get(key, "#5B6474")
+        colour = sidebar.NAV_COLOURS.get(key, "#6B7280")
         self.guide_picture.setPixmap(
             sidebar.tile_icon(key, colour, GUIDE_PICTURE).pixmap(
                 QSize(GUIDE_PICTURE, GUIDE_PICTURE), self.guide_picture.devicePixelRatioF()))
@@ -1461,12 +1883,32 @@ class MainWindow(QMainWindow):
         self._show_step(STEPS[self._step][0])
         return self.catalog is not None
 
+    def _check_files(self) -> None:
+        """Avvia il controllo dei file (cloud, mancanti) in secondo piano."""
+        self._file_checks += 1
+        rows = [{"id": r["id"], "src_path": r["src_path"], "size_bytes": r["size_bytes"]}
+                for r in self._rows.values()]
+        check = FileCheck(self._file_checks, self._root(), rows, self)
+        check.counted.connect(self._files_checked)
+        check.finished.connect(lambda: self._checks.remove(check) if check in self._checks
+                               else None)
+        check.finished.connect(check.deleteLater)
+        self._checks.append(check)
+        check.start(QThread.Priority.LowPriority)
+
+    def _files_checked(self, turn: int, synced: bool, missing: int, absent: int) -> None:
+        if turn == self._file_checks and self.catalog is not None:
+            self._show_files(synced, missing, absent)
+
     def _show_cloud(self, rows) -> None:
         """Avviso se la libreria sta nel cloud, o ha già foto non più sul disco."""
         root = self._root()
         synced = root is not None and cloud.is_synced(root)
         missing = cloud.count_cloud_only(r["src_path"] for r in rows)
         absent = len(repository.absent_ids(rows))
+        self._show_files(synced, missing, absent)
+
+    def _show_files(self, synced: bool, missing: int, absent: int) -> None:
         self.absent_note.setText(
             _("Missing or empty files: {0}.").format(absent) if absent
             else _("Every file is in place."))
@@ -1603,7 +2045,7 @@ class MainWindow(QMainWindow):
             _("Looking for photos…"), _("Importing"),
             lambda catalog, tick: repository.import_photos(
                 catalog, source, layout, template, undated, tick, live),
-            finished, lambda name: _import_status(name, live))
+            finished, lambda name: _import_status(name, live), live=True)
         if then:  # subito dopo questa importazione, prima di quanto era già in coda
             waiting, self._queue = self._queue, []
             self._enqueue(_("Analyze images"), self.analyze_images)
@@ -1657,7 +2099,7 @@ class MainWindow(QMainWindow):
             _("Importing…"), _("Importing"),
             lambda catalog, tick: repository.import_files(
                 catalog, files, layout, template, undated, rating, tick),
-            finished)
+            finished, live=True)
 
     def _set_aside(self, files: list[str]) -> None:
         def finished(result, stopped, error) -> None:
@@ -1734,8 +2176,7 @@ class MainWindow(QMainWindow):
         if not everything:
             self.status.setText(_("No photo in the catalog for this source."))
             return
-        selected = [self.table.item(i.row(), 0).data(Qt.ItemDataRole.UserRole)
-                    for i in self.table.selectionModel().selectedRows()]
+        selected = self.selected_ids()
 
         box = QMessageBox(self)
         box.setWindowTitle(_("Clear tags"))
@@ -1764,12 +2205,42 @@ class MainWindow(QMainWindow):
 
     # ---------- tabella ----------
     def refresh_table(self) -> None:
+        """Rilegge il catalogo. Selezione, foto corrente e punto della tabella restano:
+        un lavoro che finisce non sposta chi sta guardando e votando le foto."""
+        selected = set(self.selected_ids()) if self.table.rowCount() else set()
+        current = self._current_id()
+        top = self._top_id()
         # Con decine di migliaia di foto servono secondi: il cursore lo fa capire.
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self._syncing = True  # l'anteprima si aggiorna una volta sola, alla fine
         try:
             self._fill_table()
+            if selected or current is not None:
+                self._select_ids(selected, current)
+            self._scroll_to_id(top)
         finally:
+            self._syncing = False
             QApplication.restoreOverrideCursor()
+        self.show_preview()
+
+    def _current_id(self) -> int | None:
+        r = self.table.currentRow()
+        return self.photos.photo_id(r) if 0 <= r < self.table.rowCount() else None
+
+    def _top_id(self) -> int | None:
+        """La foto in cima alla parte visibile della tabella."""
+        r = self.table.rowAt(0)
+        return self.photos.photo_id(r) if r >= 0 else None
+
+    def _scroll_to_id(self, row_id: int | None) -> None:
+        r = self._row_of(row_id)
+        if r is not None:
+            self.table.scrollTo(self.photos.index(r, 0), QTableView.ScrollHint.PositionAtTop)
+
+    def _row_of(self, row_id: int | None) -> int | None:
+        """La riga della tabella (adesso, con ordine e filtri) di una foto; None se la
+        foto non c'è o i filtri la nascondono."""
+        return self.photos.row_of(row_id)
 
     def _update_badges(self, rows: list) -> None:
         """Lo stato accanto alle voci della barra: ✓ quando il passo è fatto, il numero
@@ -1795,60 +2266,41 @@ class MainWindow(QMainWindow):
                       _("{0} rotations to review").format(pending) if pending else "")
 
     def _fill_table(self) -> None:
-        self.table.setSortingEnabled(False)  # altrimenti le righe si spostano mentre si riempie
-        self.table.setRowCount(0)
         root = self._root()
         if root is None:
+            self._rows, self._last_id = {}, 0
+            self.photos.set_rows([], {}, {})
+            self._file_checks += 1  # un controllo ancora in corso non vale più
             self._show_cloud([])
             self._show_removal_count()
             self._update_badges([])
-            self.table.setSortingEnabled(True)
             return
         rows = self.catalog.rows(root)
-        self._show_cloud(rows)
+        self._rows = {r["id"]: r for r in rows}
+        self._last_id = max(self._rows, default=0)
+        self._check_files()
         rank = self.search_rank or {}
-        self._meta = {r["id"]: (r["year"], r["month"], (r["date_taken"] or "")[:10],
-                                r["city"] or "", r["country_code"] or "") for r in rows}
-        self._events = {r["id"]: r["event"] or "" for r in rows}
-        self._whatsapp = {r["id"] for r in rows if search.whatsapp(r)}
+        self._meta, self._events = {}, {}
+        self._whatsapp, self._extra_duplicates = set(), set()
+        for row in rows:
+            self._remember(row)
         self._fill_events()
         self._who = self.catalog.photo_people()
-        self._extra_duplicates = {r["id"] for r in rows
-                                  if r["dup_group"] is not None and not r["dup_keep"]}
         self._update_badges(rows)
         self._fill_filters()
         self._fill_people()
-        self.table.setRowCount(len(rows))
-        for r, row in enumerate(rows):
-            who = who_text(self._who.get(row["id"], []))
-            path = str(row["src_path"])
-            for c, key in enumerate(KEYS):
-                item = SortItem(*cell_value(row, key, rank, who))
-                # Il percorso sul nome; scene e regolazioni nelle loro celle.
-                if c == 0:
-                    item.setToolTip(path)
-                elif key == "scene" and row["scene_top"]:
-                    top = json.loads(row["scene_top"])
-                    item.setToolTip(path + _("\n\nTop 5 scenes:\n") + "\n".join(
-                        f"  {name}: {p:.0%}" for name, p in top))
-                elif key == "edits" and row["edits"]:
-                    item.setToolTip(path + "\n\n" + adjust.describe(adjust.loads(row["edits"])))
-                if c == 0:
-                    item.setData(Qt.ItemDataRole.UserRole, row["id"])
-                if c == ROTATION_COL:
-                    item.setData(Qt.ItemDataRole.UserRole, rotation_state(row)[1:])
-                if c == EDITS_COL:
-                    item.setData(Qt.ItemDataRole.UserRole, row["edits"])
-                if c == RATING_COL:
-                    self._decorate_rating(item, row["rating"])
-                self.table.setItem(r, c, item)
+        header = self.table.horizontalHeader()  # l'ordine scelto nell'intestazione
+        self.photos.sort_column = header.sortIndicatorSection()
+        self.photos.sort_order = header.sortIndicatorOrder()
+        self.photos.set_rows(rows, rank, self._who)
         self._paint_quality()
-        self._show_removal_count()
+        # Le note di Elimina doppioni / bassa qualità un attimo dopo, come dopo i voti:
+        # con decine di migliaia di foto la tabella si vede prima.
+        self._count_timer.start()
         self._show_face_counts()
         if self.content.currentWidget() is self.dup_view:
             self._fill_duplicates(rows)
-        self.table.setSortingEnabled(True)  # riordina secondo l'intestazione scelta
-        self.table.resizeColumnsToContents()
+        self.table.fit_columns()
         if self.table.columnWidth(0) > 320:
             self.table.setColumnWidth(0, 320)
         self.apply_filter()
@@ -1857,26 +2309,43 @@ class MainWindow(QMainWindow):
         else:
             self.status.setText(_("The library is empty: import some photos (step 2)."))
 
+    def _remember(self, row) -> None:
+        """I dati di una foto che filtri e conteggi leggono senza tornare al catalogo."""
+        row_id = row["id"]
+        self._meta[row_id] = (row["year"], row["month"], (row["date_taken"] or "")[:10],
+                              row["city"] or "", row["country_code"] or "")
+        self._events[row_id] = row["event"] or ""
+        if search.whatsapp(row):
+            self._whatsapp.add(row_id)
+        if row["dup_group"] is not None and not row["dup_keep"]:
+            self._extra_duplicates.add(row_id)
+
+    def _append_new_rows(self) -> None:
+        """Durante un'importazione: le foto appena arrivate entrano in tabella (e nel
+        mosaico) senza rileggere tutto, così si possono già guardare e votare."""
+        root = self._root()
+        if not self.catalog or root is None or self._operation is not None:
+            return
+        try:
+            rows = self.catalog.rows(root, after=self._last_id)
+        except Exception:  # catalogo occupato: si riprova al prossimo giro
+            return
+        rows = [row for row in rows if row["id"] not in self._rows]
+        if not rows:
+            return
+        self._last_id = max(self._last_id, max(row["id"] for row in rows))
+        for row in rows:
+            self._rows[row["id"]] = row
+            self._remember(row)
+        self.photos.append(rows)
+        self.sidebar.set_badge("copy", "✓", "done",
+                               _("{0} photos in the library").format(len(self._rows)))
+        self.apply_filter()
+
     def _paint_quality(self) -> None:
         """Pallino e colore del punteggio secondo le soglie."""
         dark = self.palette().window().color().lightness() < 128
-        colours = {level: sidebar.quality_colour(level, dark)
-                   for level in sidebar.QUALITY_COLOURS}
-        icons = {level: dot_icon(colour) for level, colour in colours.items()}
-        bold = QFont(self.table.font())
-        bold.setBold(True)
-        sorting = self.table.isSortingEnabled()
-        self.table.setSortingEnabled(False)
-        for r in range(self.table.rowCount()):
-            item = self.table.item(r, QUALITY_COL)
-            if item is None:
-                continue
-            level = quality_level(item.key, self.quality)
-            if level:
-                item.setIcon(icons[level])
-                item.setForeground(QBrush(colours[level]))
-                item.setFont(bold)
-        self.table.setSortingEnabled(sorting)
+        self.photos.set_style(self.quality, dark)
         self._show_legend()
 
     def _show_legend(self) -> None:
@@ -1901,13 +2370,6 @@ class MainWindow(QMainWindow):
             self.apply_filter()
 
     # ---------- voto e foto brutte ----------
-    @staticmethod
-    def _decorate_rating(item: QTableWidgetItem, rating: str | None) -> None:
-        # Il testo è tradotto: il voto salvato resta nella cella per i confronti.
-        item.setData(Qt.ItemDataRole.UserRole, rating)
-        dark = QApplication.palette().window().color().lightness() < 128
-        item.setIcon(sidebar.rating_icon(rating, dark) if rating else QIcon())
-
     def rate_selected(self, rating: str | None) -> None:
         """Dà (o toglie) il voto alle righe selezionate."""
         ids = self.selected_ids()
@@ -1921,17 +2383,14 @@ class MainWindow(QMainWindow):
     def toggle_rating(self, rating: str) -> None:
         """Dai tasti: se tutte le selezionate hanno già quel voto, lo toglie."""
         rows = self._selected_rows()
-        if rows and all(self.table.item(r, RATING_COL).data(Qt.ItemDataRole.UserRole) == rating
-                        for r in rows):
+        if rows and all(self.photos.record(r)["rating"] == rating for r in rows):
             self.rate_selected(None)
         else:
             self.rate_selected(rating)
 
     def rate(self, ids: list[int], rating: str | None) -> None:
         self.catalog.set_rating(ids, rating)
-        for row_id in ids:
-            self.update_row(row_id)
-        self._show_removal_count()
+        self.update_rows(ids)
 
     def _level_changed(self, value: int) -> None:
         self.level_spin.blockSignals(True)
@@ -1941,36 +2400,53 @@ class MainWindow(QMainWindow):
 
     # ---------- eventi ----------
     def set_event(self) -> None:
-        """Chiede il nome dell'evento e lo assegna alle foto selezionate."""
+        """Gli eventi: assegnarne uno alle foto selezionate, toglierlo, crearne o
+        cancellarne. Senza foto selezionate si possono solo creare e cancellare."""
         if self._job_running() or not self._src():
             return
         ids = self.selected_ids()
-        if not ids:
-            self.status.setText(_("Select the photos of the event in the table first."))
-            return
-        counts = Counter(self._events.values())
-        existing = {name: counts[name] for name in repository.events(self.catalog)}
         dialog = SetEventDialog([self._events.get(row_id, "") for row_id in ids],
-                                existing, self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+                                repository.events(self.catalog), self)
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        for name in dialog.created:
+            repository.add_event(self.catalog, name)
+        if not accepted or dialog.action is None:
+            if dialog.created:
+                self.refresh_table()
+                self._select_ids(set(ids))
+                self.status.setText(_("Event created: {0}.").format(", ".join(dialog.created)))
             return
         name = dialog.name()
         self._close_viewer()
-        progress, tick = self._progress(_("Moving photos…"), len(ids), _("Moving"))
+        total = len(ids) if dialog.action != DELETE_EVENT else dialog.existing.get(name, 0)
+        progress, tick = self._progress(_("Moving photos…"), max(1, total), _("Moving"))
         try:
-            result = repository.set_event(self.catalog, ids, name, tick)
+            if dialog.action == DELETE_EVENT:
+                result = repository.delete_event(self.catalog, name, tick)
+            else:
+                result = repository.set_event(
+                    self.catalog, ids, name if dialog.action == ASSIGN_EVENT else "", tick)
         except Exception as exc:
             self._finish(progress)
             self.refresh_table()
-            QMessageBox.critical(self, _("Set event"), str(exc))
+            QMessageBox.critical(self, _("Events"), str(exc))
             return
         self._finish(progress)
         self.refresh_table()
         self._select_ids(set(ids))
-        message = (_("Event “{0}” set on {1} photos.").format(name, result["changed"]) if name
-                   else _("Event removed from {0} photos.").format(result["changed"]))
+        if dialog.action == DELETE_EVENT:
+            message = (_("Event “{0}” deleted, removed from {1} photos.").format(
+                name, result["changed"]) if result["deleted"]
+                else _("Event “{0}” not deleted: some photos could not be moved.").format(name))
+        elif dialog.action == ASSIGN_EVENT:
+            message = _("Event “{0}” set on {1} photos.").format(name, result["changed"])
+        else:
+            message = _("Event removed from {0} photos.").format(result["changed"])
         if result["failed"]:
             message += _(" Errors: {0}.").format(result["failed"])
+            QMessageBox.warning(self, _("Events"), "\n".join(
+                [_("{0} photos could not be moved:").format(result["failed"]),
+                 *result["errors"]]))
         self.status.setText(message)
 
     def set_place(self) -> None:
@@ -2016,11 +2492,13 @@ class MainWindow(QMainWindow):
         self._close_viewer()
         progress, tick = self._progress(_("Moving photos…"), total, _("Moving"))
         changed = failed = 0
+        errors: list[str] = []
         try:
             for name, group in chosen:
                 result = repository.set_event(self.catalog, group, name, tick)
                 changed += result["changed"]
                 failed += result["failed"]
+                errors += result["errors"]
         except Exception as exc:
             QMessageBox.critical(self, _("Set event"), str(exc))
         finally:
@@ -2029,6 +2507,8 @@ class MainWindow(QMainWindow):
         message = _("Events set: {0}, on {1} photos.").format(len(chosen), changed)
         if failed:
             message += _(" Errors: {0}.").format(failed)
+            QMessageBox.warning(self, _("Events"), "\n".join(
+                [_("{0} photos could not be moved:").format(failed), *errors[:5]]))
         self.status.setText(message)
 
     # ---------- pulizia e annullamento ----------
@@ -2045,6 +2525,7 @@ class MainWindow(QMainWindow):
         self.view_switch.setVisible(not on)
         if on:
             self.content.setCurrentWidget(self.dup_view)
+            self.preview_box.setVisible(True)
         else:
             self._show_view()
         if on:
@@ -2063,27 +2544,36 @@ class MainWindow(QMainWindow):
         widget = {"table": self.table, "mosaic": self.mosaic,
                   "single": self.single}[self.view_mode]
         self.content.setCurrentWidget(widget)
+        self.preview_box.setVisible(self.view_mode == "table")
         self._refresh_view()
         widget.setFocus()
 
     def _refresh_view(self) -> None:
         """Mosaico e foto singola seguono righe, filtri e ordine della tabella."""
         if self.view_mode == "mosaic":
-            photos = []
-            for r in range(self.table.rowCount()):
-                if not self.table.isRowHidden(r):
-                    first = self.table.item(r, 0)
-                    degrees = self.table.item(r, ROTATION_COL).data(Qt.ItemDataRole.UserRole)[0]
-                    photos.append((first.data(Qt.ItemDataRole.UserRole), first.text(),
-                                   first.toolTip(), degrees or 0))
+            model = self.photos
+            photos = [(model.photo_id(r), model.text(r, 0), model.path(r),
+                       model.rotation(r)[0] or 0, self._tile_info(r))
+                      for r in range(model.rowCount())]
             self.mosaic.set_photos(photos)
             self._select_in_mosaic()
         elif self.view_mode == "single":
-            visible = [r for r in range(self.table.rowCount()) if not self.table.isRowHidden(r)]
-            if visible and not self._selected_rows():
-                self.table.selectRow(visible[0])  # chiama show_preview
+            if self.table.rowCount() and not self._selected_rows():
+                self.table.selectRow(0)  # chiama show_preview
             else:
                 self._show_single()
+
+    def _tile_info(self, r: int) -> dict:
+        """Voto, qualità, data e doppione della riga `r`, per la cella del mosaico."""
+        model = self.photos
+        score = model.key(r, QUALITY_COL)
+        return {
+            "rating": model.record(r)["rating"],
+            "quality": score,
+            "level": quality_level(score, self.quality),
+            "date": model.text(r, DATE_COL)[:10],
+            "duplicate": bool(model.text(r, DUP_COL)),
+        }
 
     def _current_row(self) -> int | None:
         selected = self._selected_rows()
@@ -2094,18 +2584,14 @@ class MainWindow(QMainWindow):
 
     def _select_in_mosaic(self) -> None:
         row = self._current_row()
-        current = None if row is None else self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+        current = None if row is None else self.photos.photo_id(row)
         self.mosaic.select(set(self.selected_ids()), current)
 
     def _mosaic_selected(self) -> None:
         ids, current = self.mosaic.selected_ids(), self.mosaic.current_id()
         self._syncing = True
         self.table.clearSelection()
-        for r in range(self.table.rowCount()):
-            if self.table.item(r, 0).data(Qt.ItemDataRole.UserRole) == current:
-                self.table.selectionModel().setCurrentIndex(
-                    self.table.model().index(r, 0), QItemSelectionModel.SelectionFlag.NoUpdate)
-        self._select_ids(ids)
+        self._select_ids(ids, current)
         self._syncing = False
         self.show_preview()
 
@@ -2113,47 +2599,71 @@ class MainWindow(QMainWindow):
         self.row_menu().exec(self.mosaic.viewport().mapToGlobal(position))
 
     def _step_photo(self, step: int) -> None:
-        visible = [r for r in range(self.table.rowCount()) if not self.table.isRowHidden(r)]
+        count = self.table.rowCount()
         row = self._current_row()
-        if not visible:
+        if not count:
             return
-        at = visible.index(row) + step if row in visible else 0
-        self.table.selectRow(visible[max(0, min(len(visible) - 1, at))])
+        at = row + step if row is not None else 0
+        self.table.selectRow(max(0, min(count - 1, at)))
 
     def _show_single(self) -> None:
         row = self._current_row()
         if row is None:
+            self._single_request = None
             self.single.show_photo(QPixmap(), "", _("No photo to show"))
             return
-        name = self.table.item(row, 0).text()
-        try:
-            self.single.show_photo(self._row_pixmap(row, 1600, 1200), name)
-        except Exception as exc:
-            self.single.show_photo(QPixmap(), name,
-                                   _("Preview not available:\n{0}").format(exc))
+        name = self.photos.text(row, 0)
+        request = self._row_request(row, 1600, 1200)
+        self._single_request = request
+        image = self.preview_loader.request(request, priority=2)
+        if image is not None:
+            self._put_single(image, name)
+        else:
+            self.single.name.setText(name)  # la foto di prima resta finché arriva questa
+        self._prefetch(row, 1600, 1200)
 
-    def _row_pixmap(self, r: int, width: int, height: int) -> QPixmap:
-        """La foto della riga `r` con rotazione e regolazioni, entro width x height.
-        Usa Pillow, così funziona anche con HEIC."""
-        path = self.table.item(r, 0).toolTip()
-        degrees, pending = self.table.item(r, ROTATION_COL).data(Qt.ItemDataRole.UserRole)
-        edits = adjust.loads(self.table.item(r, EDITS_COL).data(Qt.ItemDataRole.UserRole))
-        with Image.open(path) as im:
-            im = tools.flatten(ImageOps.exif_transpose(im))  # orientamento del telefono
-            if degrees:
-                im = im.rotate(-degrees, expand=True)
-            if edits and not pending:  # il ritaglio vale sulla rotazione confermata
-                im.thumbnail((max(800, width), max(800, height)))
-                im = adjust.apply(im, edits)
-            im.thumbnail((width, height))
-            qimg = QImage(im.tobytes(), im.width, im.height, im.width * 3,
-                          QImage.Format.Format_RGB888).copy()
-        return QPixmap.fromImage(qimg)
+    def _put_single(self, image, name: str) -> None:
+        if image.isNull():
+            self.single.show_photo(QPixmap(), name, _("Preview not available."))
+        else:
+            self.single.show_photo(QPixmap.fromImage(image), name)
+
+    def _row_request(self, r: int, width: int, height: int) -> tuple:
+        """La richiesta per thumbs.Loader: la foto della riga `r` come va mostrata."""
+        path = self.photos.path(r)
+        degrees, pending = self.photos.rotation(r)
+        edits = self.photos.record(r)["edits"]
+        # Il ritaglio vale sulla rotazione confermata: con una proposta si mostra senza.
+        return (path, degrees or 0, edits if edits and not pending else None, width, height)
+
+    def _prefetch(self, r: int, width: int, height: int) -> None:
+        """Prepara in anticipo le foto accanto, così passare alla prossima è immediato."""
+        count = self.table.rowCount()
+        ahead = [row for row in (r + 1, r + 2, r - 1) if 0 <= row < count]  # due dopo, una prima
+        for near in ahead:
+            self.preview_loader.request(self._row_request(near, width, height), priority=0)
+
+    def _preview_arrived(self, request: tuple, image) -> None:
+        if request == self._preview_request:
+            self._put_preview(image)
+        if request == self._single_request:
+            row = self._current_row()
+            self._put_single(image, self.photos.text(row, 0) if row is not None else "")
+
+    def _put_preview(self, image) -> None:
+        if image.isNull():
+            self.preview.setPixmap(QPixmap())
+            self.preview.setText(_("Preview not available."))
+            return
+        pixmap = QPixmap.fromImage(image)
+        pixmap.setDevicePixelRatio(self.preview.devicePixelRatioF())
+        self.preview.setText("")
+        self.preview.setPixmap(pixmap)
 
     def _fill_duplicates(self, rows) -> None:
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            self.dup_view.set_groups(rows, set(self._proposed()) if self.catalog else set())
+            self.dup_view.set_groups(rows, set(self._proposed(rows)) if self.catalog else set())
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -2169,21 +2679,21 @@ class MainWindow(QMainWindow):
         """Una miniatura cliccata: la sua foto nell'anteprima a sinistra."""
         self.table.clearSelection()
         self._select_ids({row_id})
-        for r in range(self.table.rowCount()):
-            if self.table.item(r, 0).data(Qt.ItemDataRole.UserRole) == row_id:
-                self.table.setCurrentCell(r, 0)
-                break
+        r = self._row_of(row_id)
+        if r is not None:
+            self.table.setCurrentIndex(self.photos.index(r, 0))
 
-    def _proposed(self) -> dict[int, str]:
-        """I doppioni che «Elimina doppioni» toglierebbe: id -> motivo."""
+    def _proposed(self, rows=None) -> dict[int, str]:
+        """I doppioni che «Elimina doppioni» toglierebbe: id -> motivo. Senza `rows`
+        rilegge il catalogo (per togliere davvero si guarda sempre quello)."""
         return repository.candidates(
             self.catalog, False, True, self.removal.get("similar", False), False, 0,
-            self.removal.get("exact", False))
+            self.removal.get("exact", False), rows=rows)
 
-    def _low(self) -> dict[int, str]:
+    def _low(self, rows=None) -> dict[int, str]:
         """Le foto sotto la soglia di qualità, tranne quelle «belle»."""
         found = repository.candidates(self.catalog, False, False, False, True,
-                                      self.quality["bad"])
+                                      self.quality["bad"], rows=rows)
         return {row_id: reason for row_id, reason in found.items() if reason == "qualità"}
 
     @staticmethod
@@ -2201,11 +2711,13 @@ class MainWindow(QMainWindow):
             self.dup_note.setText(_("Nothing to remove with these choices."))
             self.low_note.setText("")
             return
-        found = self._proposed()
+        # Solo un'informazione, aggiornata a ogni voto: basta la tabella, senza rileggere.
+        rows = list(self._rows.values())
+        found = self._proposed(rows)
         self.dup_note.setText(
             _("Proposed: {0} ({1}).").format(len(found), self._reasons_text(found))
-            if found else self._why_nothing())
-        low = self._low()
+            if found else self._why_nothing(rows))
+        low = self._low(rows)
         self.low_note.setText(_("Below {0}: {1} photos.").format(self.quality["bad"], len(low)))
 
     def remove_duplicates(self) -> None:
@@ -2234,14 +2746,16 @@ class MainWindow(QMainWindow):
             return
         self._remove(found)
 
-    def _why_nothing(self) -> str:
+    def _why_nothing(self, rows=None) -> str:
         """Perché non si propone nessun doppione: la causa vera, non un'ipotesi."""
-        src = self._src()
-        missing, _total = core.missing_visual(self.catalog, src)
+        if rows is None:
+            rows = self.catalog.rows(self._root())
+        missing = core.count_missing_visual(self.catalog, rows)
         if missing:
             return _("{0} photos are not analyzed yet: run step 3 “Analyze images”, then "
                      "“Find duplicates”.").format(missing)
-        everything = repository.candidates(self.catalog, False, True, True, False, 0)
+        everything = repository.candidates(self.catalog, False, True, True, False, 0,
+                                           rows=rows)
         edited = sum(1 for reason in everything.values() if reason == "doppione")
         similar = sum(1 for reason in everything.values() if reason == "simile")
         if self.removal.get("exact") and edited:
@@ -2530,6 +3044,7 @@ class MainWindow(QMainWindow):
             "quality": dict(self.quality),
             "conversion": dict(self.conversion),
             "ai": tagging.load_settings(),
+            "cache": prefs.get("cache"),
         }
         # Dal menu arriva False (il segnale "triggered"), non il nome di una pagina.
         dialog = PreferencesDialog(self, current, page or "appearance")
@@ -2557,6 +3072,9 @@ class MainWindow(QMainWindow):
         self.frames_check.setChecked(self.conversion["extract_frames"])
         self.frames_check.blockSignals(False)
         self.technical_action.setChecked(after["technical"])
+        if after["cache"] != before["cache"]:
+            prefs.update("cache", after["cache"])
+            thumbs.configure(after["cache"]["thumbs_mb"])  # oltre il tetto: si cancella subito
         self.refresh_table()  # ridisegna la tabella con colori e tema nuovi
         message = _("Preferences saved.")
         if after["ai"] != before["ai"]:
@@ -2572,6 +3090,8 @@ class MainWindow(QMainWindow):
         self.sidebar.refresh_icons()
         self.rating_bar.refresh_icons()
         sidebar.refresh_glyphs(self)
+        self.search_edit.refresh_icons()
+        sidebar.refresh_tools(self)
         if self.viewer is not None:
             self.viewer.rating_bar.refresh_icons()
             sidebar.refresh_glyphs(self.viewer)
@@ -2594,7 +3114,7 @@ class MainWindow(QMainWindow):
 
     # ---------- menu contestuali ----------
     def _selected_paths(self) -> list[str]:
-        return [self.table.item(r, 0).toolTip() for r in self._selected_rows()]
+        return [self.photos.path(r) for r in self._selected_rows()]
 
     def row_menu(self) -> QMenu:
         """Il menu del clic destro sulle righe selezionate."""
@@ -2605,7 +3125,7 @@ class MainWindow(QMainWindow):
             row = current if current in rows else rows[0]
             menu.addAction(_("Preview and adjustments"), lambda: self.open_viewer(row))
             menu.addSeparator()
-            current_rating = self.table.item(row, RATING_COL).data(Qt.ItemDataRole.UserRole)
+            current_rating = self.photos.record(row)["rating"]
             dark = self.palette().window().color().lightness() < 128
             for rating, (_unused, name, _unused, _unused, key) in sidebar.RATINGS.items():
                 action = menu.addAction(
@@ -2623,9 +3143,9 @@ class MainWindow(QMainWindow):
 
     def _table_menu(self, position) -> None:
         # Clic destro su una riga non selezionata: diventa lei la selezione.
-        item = self.table.itemAt(position)
-        if item is not None and item.row() not in self._selected_rows():
-            self.table.selectRow(item.row())
+        index = self.table.indexAt(position)
+        if index.isValid() and index.row() not in self._selected_rows():
+            self.table.selectRow(index.row())
         self.row_menu().exec(self.table.viewport().mapToGlobal(position))
 
     def _edit_current(self) -> None:
@@ -2642,19 +3162,22 @@ class MainWindow(QMainWindow):
     # ---------- finestra di anteprima ----------
     def visible_ids(self) -> list[int]:
         """Le foto mostrate in tabella, nell'ordine in cui si vedono."""
-        return [self.table.item(r, 0).data(Qt.ItemDataRole.UserRole)
-                for r in range(self.table.rowCount()) if not self.table.isRowHidden(r)]
+        return self.photos.ids()
 
     def open_viewer(self, row: int) -> None:
-        item = self.table.item(row, 0)
-        if item is None or not self.catalog:
+        if not 0 <= row < self.table.rowCount():
+            return
+        self._open_viewer_id(self.photos.photo_id(row))
+
+    def _open_viewer_id(self, row_id: int) -> None:
+        if not self.catalog:
             return
         if self.viewer is None:
             self.viewer = PhotoViewer(self)
         self.viewer.show()
         self.viewer.raise_()
         self.viewer.activateWindow()
-        self.viewer.show_photo(item.data(Qt.ItemDataRole.UserRole), self.visible_ids())
+        self.viewer.show_photo(row_id, self.visible_ids())
 
     def _flush_viewer(self) -> None:
         """Le regolazioni appena fatte nell'anteprima finiscono subito nel catalogo."""
@@ -2675,35 +3198,46 @@ class MainWindow(QMainWindow):
         self.refresh_table()
         self._select_ids(chosen)
 
-    def _select_ids(self, ids: set[int]) -> None:
+    def _select_ids(self, ids: set[int], current: int | None = None) -> None:
+        """Aggiunge alla selezione le righe di quelle foto (e, se c'è, la rende corrente)."""
         model = self.table.selectionModel()
-        for r in range(self.table.rowCount()):
-            if self.table.item(r, 0).data(Qt.ItemDataRole.UserRole) in ids:
-                model.select(self.table.model().index(r, 0),
-                             QItemSelectionModel.SelectionFlag.Select
-                             | QItemSelectionModel.SelectionFlag.Rows)
+        rows = sorted(r for r in map(self._row_of, ids) if r is not None)
+        selection = QItemSelection()
+        last = self.table.columnCount() - 1
+        start = previous = None
+        for r in rows + [None]:  # righe consecutive in un solo intervallo
+            if start is not None and (r is None or r != previous + 1):
+                selection.select(self.photos.index(start, 0), self.photos.index(previous, last))
+                start = None
+            if r is not None and start is None:
+                start = r
+            previous = r
+        model.select(selection, QItemSelectionModel.SelectionFlag.Select)
+        r = self._row_of(current)
+        if r is not None:
+            model.setCurrentIndex(self.photos.index(r, 0),
+                                  QItemSelectionModel.SelectionFlag.NoUpdate)
 
     def update_row(self, row_id: int) -> None:
         """Aggiorna le celle di una foto che l'anteprima ha cambiato, senza rifare tutto."""
-        row = self.catalog.row(row_id)
-        items = next((
-            [self.table.item(r, c) for c in range(len(KEYS))]
-            for r in range(self.table.rowCount())
-            if self.table.item(r, 0).data(Qt.ItemDataRole.UserRole) == row_id), None)
-        if row is None or items is None:
-            return
-        self.table.setSortingEnabled(False)  # le righe non devono muoversi durante le modifiche
-        for key in ("rotation", "edits", "face_count", "rating"):
-            item = items[KEYS.index(key)]
-            text, item.key = cell_value(row, key, {})
-            item.setText(text)
-        items[ROTATION_COL].setData(Qt.ItemDataRole.UserRole, rotation_state(row)[1:])
-        items[EDITS_COL].setData(Qt.ItemDataRole.UserRole, row["edits"])
-        self._decorate_rating(items[RATING_COL], row["rating"])
-        items[EDITS_COL].setToolTip(
-            row["src_path"] + ("\n\n" + adjust.describe(adjust.loads(row["edits"]))
-                               if row["edits"] else ""))
-        self.table.setSortingEnabled(True)
+        self.update_rows([row_id])
+
+    def update_rows(self, ids: list[int]) -> None:
+        """Rilegge dal catalogo le foto `ids` e ne aggiorna celle, mosaico e conteggi."""
+        fresh = self.catalog.rows_by_id(ids)
+        for row_id, row in fresh.items():
+            if row_id in self._rows:
+                self._rows[row_id] = row
+        # Le celle si rifanno dalla riga nuova; se cambia la colonna dell'ordine, le righe
+        # si riordinano (selezione e riga corrente le seguono).
+        shown = self.photos.update(fresh)
+        if self.view_mode == "mosaic":
+            for row_id in shown:
+                r = self._row_of(row_id)
+                if r is not None:
+                    self.mosaic.update_info(row_id, self._tile_info(r))
+        self.mosaic.viewport().update()
+        self._count_timer.start()  # tra un attimo: votare di seguito resta immediato
         self.show_preview()
 
     # ---------- volti e persone ----------
@@ -2777,17 +3311,8 @@ class MainWindow(QMainWindow):
             return
         self._who = self.catalog.photo_people()
         rows = {r["id"]: r for r in self.catalog.rows(self._root())}
-        self.table.setSortingEnabled(False)
-        for r in range(self.table.rowCount()):
-            row_id = self.table.item(r, 0).data(Qt.ItemDataRole.UserRole)
-            if row_id not in rows:
-                continue
-            for key in ("face_count", "who"):
-                item = self.table.item(r, KEYS.index(key))
-                text, item.key = cell_value(rows[row_id], key, {},
-                                            who_text(self._who.get(row_id, [])))
-                item.setText(text)
-        self.table.setSortingEnabled(True)
+        self.photos.set_people(self._who)
+        self.photos.update(rows)
         self._fill_people()
         self._show_face_counts()
         self.apply_filter()
@@ -2810,10 +3335,9 @@ class MainWindow(QMainWindow):
 
     def show_photo_by_id(self, row_id: int) -> None:
         """Apre nell'anteprima una foto scelta altrove (finestra Persone)."""
-        for r in range(self.table.rowCount()):
-            if self.table.item(r, 0).data(Qt.ItemDataRole.UserRole) == row_id:
-                self.open_viewer(r)
-                return
+        if self.photos.has(row_id):  # anche se i filtri la nascondono
+            self._open_viewer_id(row_id)
+            return
         self.status.setText(_("That photo is not in the source shown."))
 
     # ---------- rotazione ----------
@@ -2864,8 +3388,12 @@ class MainWindow(QMainWindow):
             lambda catalog, tick: core.check_rotations(catalog, src, only_missing, tick), finished)
 
     def _selected_rows(self) -> list[int]:
-        return sorted(i.row() for i in self.table.selectionModel().selectedRows()
-                      if not self.table.isRowHidden(i.row()))
+        # Dagli intervalli della selezione: selectedRows() chiederebbe al modello ogni
+        # cella, e con migliaia di righe selezionate costava secondi.
+        rows: set[int] = set()
+        for chosen in self.table.selectionModel().selection():
+            rows.update(range(chosen.top(), chosen.bottom() + 1))
+        return sorted(rows)
 
     def accept_rotation(self) -> None:
         self._decide(lambda shown, pending: shown if pending else None, advance=True)
@@ -2884,36 +3412,32 @@ class MainWindow(QMainWindow):
             self.status.setText(_("Select one or more rows."))
             return
         self._flush_viewer()
-        changed = 0
-        self.table.setSortingEnabled(False)
+        changed: list[int] = []
+        last = self.photos.photo_id(rows[-1])
         for r in rows:
-            cell = self.table.item(r, ROTATION_COL)
-            shown, pending = cell.data(Qt.ItemDataRole.UserRole)
+            shown, pending = self.photos.rotation(r)
             degrees = choose(shown, pending)
             if degrees is None:
                 continue
-            self.catalog.set_rotation(self.table.item(r, 0).data(Qt.ItemDataRole.UserRole), degrees)
-            cell.setText(_("confirmed {0}° ↻").format(degrees) if degrees else _("left as is"))
-            cell.key = cell.text()
-            cell.setData(Qt.ItemDataRole.UserRole, (degrees, False))
-            changed += 1
+            row_id = self.photos.photo_id(r)
+            self.catalog.set_rotation(row_id, degrees)
+            changed.append(row_id)
         self.catalog.commit()
+        fresh = self.catalog.rows_by_id(changed)
+        for row_id, row in fresh.items():
+            if row_id in self._rows:
+                self._rows[row_id] = row
+        self.photos.update(fresh)
         if self.viewer is not None and self.viewer.isVisible():
             self.viewer.reload()  # il ritaglio segue la rotazione
-        following = None
-        if advance and self.review_check.isChecked():
-            self.apply_filter()
-            # Seleziona la proposta successiva, per rivederle una dopo l'altra.
-            visible = [r for r in range(self.table.rowCount()) if not self.table.isRowHidden(r)]
-            if visible:
-                following = self.table.item(
-                    next((r for r in visible if r > rows[-1]), visible[0]), 0)
-        self.table.setSortingEnabled(True)
         self.apply_filter()
-        if following is not None:
-            self.table.selectRow(following.row())
+        if advance and self.review_check.isChecked():
+            # Seleziona la proposta successiva, per rivederle una dopo l'altra.
+            following = self.photos.next_shown_after(last)
+            if following is not None:
+                self.table.selectRow(following)
         self.show_preview()
-        self.status.setText(_("Rotation updated for {0} photos.").format(changed))
+        self.status.setText(_("Rotation updated for {0} photos.").format(len(changed)))
 
     def apply_filter(self) -> None:
         """Mostra le righe che passano tutti i filtri attivi."""
@@ -2934,45 +3458,44 @@ class MainWindow(QMainWindow):
         person = self.person_box.currentData()
         if person is not None:
             place_names.append(self.person_box.currentText().split("  (")[0])
-        passing: list[tuple[int, int]] = []  # (riga, id)
-        for r in range(self.table.rowCount()):
-            first = self.table.item(r, 0)
-            if first is None:
-                continue
-            row_id = first.data(Qt.ItemDataRole.UserRole)
+        model = self.photos
+        filtering = (self.search_rank is not None or checks or rating is not None
+                     or event is not None or person is not None or review or dups
+                     or whatsapp or hide_dups or hide_discarded or bad)
+        passing: list[tuple[int, int]] = []  # (posizione nel modello, id)
+        for p in (model.positions() if filtering else ()):
+            row = model.record_at(p)
+            row_id = row["id"]
             keep = self.search_rank is None or row_id in self.search_rank
             if keep and checks:
                 keep = all(check(self._meta[row_id]) for check in checks)
             if keep and rating is not None:
-                cell = self.table.item(r, RATING_COL)
-                keep = (cell.data(Qt.ItemDataRole.UserRole) or "") == rating
+                keep = (row["rating"] or "") == rating
             if keep and event is not None:
                 keep = self._events.get(row_id, "") == event
             if keep and person is not None:
-                keep = any(p == person for p, _unused in self._who.get(row_id, []))
+                keep = any(who == person for who, _unused in self._who.get(row_id, []))
             if keep and review:
-                keep = self.table.item(r, ROTATION_COL).data(Qt.ItemDataRole.UserRole)[1]
+                keep = rotation_state(row)[2]
             if keep and dups:
-                keep = bool(self.table.item(r, DUP_COL).text())
+                keep = row["dup_group"] is not None
             if keep and whatsapp:
                 keep = row_id in self._whatsapp
             if keep and hide_dups:
                 keep = row_id not in self._extra_duplicates
             if keep and hide_discarded:
-                cell = self.table.item(r, RATING_COL)
-                keep = cell.data(Qt.ItemDataRole.UserRole) != core.RATE_DISCARD
+                keep = row["rating"] != core.RATE_DISCARD
             if keep and bad:
-                score = self.table.item(r, QUALITY_COL).key
+                score = model.cell(p, QUALITY_COL)[1]
                 keep = score is not None and score < limit
             if keep:
-                passing.append((r, row_id))
+                passing.append((p, row_id))
         # Cercando per descrizione si tengono le più pertinenti tra quelle filtrate.
         if self.search_rank is not None and self.search_limited:
             passing.sort(key=lambda item: self.search_rank[item[1]])
-            del passing[self.limit_spin.value():]
-        shown = {r for r, _unused in passing}
-        for r in range(self.table.rowCount()):
-            self.table.setRowHidden(r, r not in shown)
+            del passing[SEARCH_SHOWN:]
+        model.set_filter({p for p, _unused in passing} if filtering else None)
+        shown = range(model.rowCount())
         active = [name for name, on in (
             (_("search"), self.search_rank is not None),
             *((name, True) for name in place_names),
@@ -2982,13 +3505,14 @@ class MainWindow(QMainWindow):
             (_("duplicates hidden"), hide_dups), (_("discarded hidden"), hide_discarded),
         ) if on]
         self.filter_label.setVisible(bool(active))
+        self.search_edit.set_filtered(bool(active))
         self.filter_label.setText(
-            _("Showing {0} of {1}  ·  filter: {2}").format(len(shown), self.table.rowCount(), ', '.join(active)))
+            _("Showing {0} of {1}  ·  filter: {2}").format(len(shown), model.total(), ', '.join(active)))
         if self.content.currentWidget() is not self.dup_view:
             self._refresh_view()
 
     def _sort_by(self, column: int) -> None:
-        # Passare dall'intestazione aggiorna insieme freccia e ordine (SortItem lo legge).
+        # Passare dall'intestazione aggiorna insieme freccia e ordine del modello.
         self.table.horizontalHeader().setSortIndicator(column, Qt.SortOrder.AscendingOrder)
 
     def _filter_and_sort(self, on: bool, column: int) -> None:
@@ -3035,10 +3559,12 @@ class MainWindow(QMainWindow):
         self.queue_label.setText(_("Next: {0}").format(
             "  →  ".join(name for name, _start in self._queue)))
 
-    def _start_job(self, label: str, verb: str, work, finished, describe=None) -> None:
+    def _start_job(self, label: str, verb: str, work, finished, describe=None,
+                   live: bool = False) -> None:
         """Avvia `work(catalog, tick)` in secondo piano; a fine lavoro chiama
         `finished(risultato, fermato, errore)` nella finestra. `describe(nome)`, se
-        c'è, scrive la riga di avanzamento al posto di quella standard."""
+        c'è, scrive la riga di avanzamento al posto di quella standard. Con `live` (le
+        importazioni) le foto nuove compaiono in tabella mentre il lavoro va avanti."""
         if self._job_running() or not self.catalog:
             return
         self._flush_viewer()
@@ -3062,6 +3588,7 @@ class MainWindow(QMainWindow):
             self.job_label.setText(text)
 
         def done() -> None:
+            self._live_timer.stop()
             stopped = job.cancelled
             self._job = None
             self.job_box.setVisible(False)
@@ -3083,6 +3610,8 @@ class MainWindow(QMainWindow):
         job.progress.connect(show)
         job.finished.connect(done)
         job.start()
+        if live:
+            self._live_timer.start()
 
     def _stop_job(self) -> None:
         """Ferma il lavoro in corso; la coda si svuota quando si è fermato."""
@@ -3278,8 +3807,7 @@ class MainWindow(QMainWindow):
         return buttons.get(box.clickedButton())
 
     def selected_ids(self) -> list[int]:
-        return [self.table.item(r, 0).data(Qt.ItemDataRole.UserRole)
-                for r in self._selected_rows()]
+        return [self.photos.photo_id(r) for r in self._selected_rows()]
 
     def run_search(self) -> None:
         text = self.search_edit.text().strip()
@@ -3316,11 +3844,11 @@ class MainWindow(QMainWindow):
         self.refresh_table()
         self._sort_by(RANK_COL)
         self.apply_filter()
-        visible = [r for r in range(self.table.rowCount()) if not self.table.isRowHidden(r)]
+        visible = self.table.rowCount()
         if visible:
-            self.table.selectRow(visible[0])
+            self.table.selectRow(0)
             self.table.scrollToTop()
-        message = _("{0} photos  ·  {1}").format(len(visible), description)
+        message = _("{0} photos  ·  {1}").format(visible, description)
         if skipped:
             message += _("  ·  {0} not analyzed, left out").format(skipped)
         self.status.setText(message)
@@ -3347,9 +3875,16 @@ class MainWindow(QMainWindow):
         self.refresh_table()
 
     def show_preview(self) -> None:
+        """Aggiorna anteprima, mosaico e foto singola. Più richieste di fila (selezione e
+        riga corrente cambiano insieme) diventano un solo aggiornamento."""
+        if self._syncing:
+            return
+        self._preview_timer.start(0)
+
+    def _show_preview_now(self) -> None:
         """Miniatura della riga corrente, come risulterà con la rotazione indicata.
 
-        Usa Pillow, così funziona anche con HEIC.
+        Usa Pillow, così funziona anche con HEIC; la lettura avviene in secondo piano.
         """
         if self._syncing:
             return
@@ -3363,8 +3898,7 @@ class MainWindow(QMainWindow):
         if selected:
             current = self.table.currentRow()
             shown = current if current in selected else selected[0]
-            self.rating_bar.set_current(
-                self.table.item(shown, RATING_COL).data(Qt.ItemDataRole.UserRole))
+            self.rating_bar.set_current(self.photos.record(shown)["rating"])
         else:
             self.rating_bar.set_current(None)
         if not selected:
@@ -3372,20 +3906,25 @@ class MainWindow(QMainWindow):
             self.preview.setText(_("Select a photo\nto preview it"))
             return
         r = self.table.currentRow() if self.table.currentRow() in selected else selected[0]
-        degrees, pending = self.table.item(r, ROTATION_COL).data(Qt.ItemDataRole.UserRole)
-        try:
-            pixmap = self._row_pixmap(r, sidebar.PANEL_WIDTH - 28, PREVIEW_HEIGHT - 8)
-            self.preview.setText("")
-            self.preview.setPixmap(pixmap)
-            if pending:
-                self._caption(
-                    _("Preview with the suggested rotation ({0}° clockwise). If it is "
-                        "upright, confirm.").format(degrees))
-            elif degrees:
-                self._caption(_("Rotated {0}° clockwise (confirmed).").format(degrees))
-        except Exception as exc:
-            self.preview.setPixmap(QPixmap())
-            self.preview.setText(_("Preview not available:\n{0}").format(exc))
+        degrees, pending = self.photos.rotation(r)
+        if pending:
+            self._caption(
+                _("Preview with the suggested rotation ({0}° clockwise). If it is "
+                    "upright, confirm.").format(degrees))
+        elif degrees:
+            self._caption(_("Rotated {0}° clockwise (confirmed).").format(degrees))
+        if not self.preview_box.isVisible():
+            self._preview_request = None
+            return
+        ratio = self.preview.devicePixelRatioF()
+        width = round((sidebar.PANEL_WIDTH - 28) * ratio)
+        height = round((PREVIEW_HEIGHT - 8) * ratio)
+        request = self._row_request(r, width, height)
+        self._preview_request = request
+        image = self.preview_loader.request(request, priority=2)
+        if image is not None:
+            self._put_preview(image)
+        self._prefetch(r, width, height)
 
     def _caption(self, text: str) -> None:
         self.preview_caption.setText(text)
@@ -3407,6 +3946,14 @@ class MainWindow(QMainWindow):
             return
         self._close_viewer()
         self._save_ui()
+        self._live_timer.stop()
+        self._count_timer.stop()  # il catalogo si chiude: niente conteggi in sospeso
+        for check in list(self._checks):  # i controlli dei file si fermano subito
+            check.stopped = True
+            check.wait()
+        for loader in (self.preview_loader, self.mosaic.loader):
+            loader.drop_pending()
+            loader.wait()
         if self.catalog:
             self.catalog.close()
         super().closeEvent(event)

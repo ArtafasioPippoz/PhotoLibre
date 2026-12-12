@@ -154,6 +154,26 @@ QPushButton#toolCard:disabled {
 QLabel#toolCardTitle {
   font-weight: 600;
 }
+/* L'azione principale della pagina: un velo e il bordo nel colore d'accento. */
+QPushButton#toolCard[lead="true"] {
+  background: rgba(@ACCENT_RGB@, 0.07);
+  border: 1px solid rgba(@ACCENT_RGB@, 0.45);
+}
+QPushButton#toolCard[lead="true"]:hover,
+QPushButton#toolCard[lead="true"]:focus {
+  border: 1px solid rgba(@ACCENT_RGB@, 0.9);
+}
+/* Toglie qualcosa: il bordo diventa rosso al passaggio, il nome è rosso. */
+QPushButton#toolCard[danger="true"]:hover,
+QPushButton#toolCard[danger="true"]:focus {
+  border: 1px solid rgba(@DANGER_RGB@, 0.75);
+}
+QPushButton#toolCard[danger="true"]:pressed {
+  background: rgba(@DANGER_RGB@, 0.10);
+}
+QPushButton#toolCard[danger="true"] QLabel#toolCardTitle {
+  color: @DANGER@;
+}
 
 /* Persone: la barra "Sposta a", pulsanti staccati con il tasto rapido. */
 QToolButton#quickPerson {

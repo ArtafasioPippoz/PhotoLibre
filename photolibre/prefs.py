@@ -41,6 +41,9 @@ DEFAULTS: dict[str, dict] = {
     # Che cosa propone la pulizia, e se i file tolti vanno nel cestino del repository.
     "removal": {"bad": True, "duplicates": True, "exact": False, "similar": False, "low": False,
                 "trash": True},
+    # Megabyte per le miniature sul disco interno (0 = nessuna cache): poche, per i Mac
+    # con SSD piccolo; il sistema può comunque svuotarla.
+    "cache": {"thumbs_mb": 256},
 }
 _LEGACY = {"window": "ui.json", "ai": "settings.json"}
 
