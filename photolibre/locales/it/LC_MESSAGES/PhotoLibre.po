@@ -3849,8 +3849,8 @@ msgstr "Nessun evento trovato: servono foto con la data della fotocamera, almeno
 msgid "Opens a search in your browser with the kind of event, the town and the day: who played, which match it was. Nothing is sent until you press it."
 msgstr "Apre nel browser una ricerca con il tipo di evento, la città e il giorno: chi suonava, che partita era. Non parte niente finché non lo premi."
 
-msgid "Photos taken together (the same day, or several days in the same place away from home) are one event. The name comes from what the photos show, the place, the original folder and, for a birthday, who is there. Double-click a name to change it, untick the ones you do not want."
-msgstr "Le foto scattate insieme (lo stesso giorno, o più giorni nello stesso posto lontano da casa) sono un evento. Il nome viene da ciò che mostrano le foto, dal luogo, dalla cartella d’origine e, per un compleanno, da chi c’è. Fai doppio clic su un nome per cambiarlo, togli la spunta a quelli che non vuoi."
+msgid "Photos taken together (the same day, or several days in the same place away from home) are one event. The name comes from what the photos show, the place, the original folder and, for a birthday, who is there. With “Folders” ticked, a folder with a meaningful name is an event even without camera dates. Double-click a name to change it, untick the ones you do not want."
+msgstr "Le foto scattate insieme (lo stesso giorno, o più giorni nello stesso posto lontano da casa) sono un evento. Il nome viene da ciò che mostrano le foto, dal luogo, dalla cartella d’origine e, per un compleanno, da chi c’è. Con «Cartelle» spuntata, una cartella con un nome significativo è un evento anche senza la data della fotocamera. Fai doppio clic su un nome per cambiarlo, togli la spunta a quelli che non vuoi."
 
 msgid "Search the web"
 msgstr "Cerca sul web"
@@ -4107,8 +4107,8 @@ msgstr "Rubrica ({0})"
 msgid "Birthdays"
 msgstr "Compleanni"
 
-msgid "By date: concert, birthday, sea… with place and year"
-msgstr "Per data: concerto, compleanno, mare… con luogo e anno"
+msgid "By date and folder: concert, birthday, sea… with place and year"
+msgstr "Per data e cartella: concerto, compleanno, mare… con luogo e anno"
 
 msgid "Concert, birthday, sea, mountains… recognized by the AI on this computer (needs “Analyze images”)"
 msgstr "Concerto, compleanno, mare, montagna… riconosciuti dall’IA su questo computer (serve «Analizza immagini»)"
@@ -4220,3 +4220,9 @@ msgstr "{0} foto non sono ancora analizzate: esegui il passo 3 «Analizza ed eti
 
 msgid "{0} photos are not analyzed yet: their kind of event is not recognized (run “Analyze and tag”)."
 msgstr "{0} foto non sono ancora analizzate: il loro tipo di evento non si riconosce (esegui «Analizza ed etichetta»)."
+
+msgid "Holidays"
+msgstr "Festività"
+
+msgid "The date gives the name: Christmas, New Year's Eve, Easter, Ferragosto"
+msgstr "La data dà il nome: Natale, Capodanno, Pasqua, Ferragosto"

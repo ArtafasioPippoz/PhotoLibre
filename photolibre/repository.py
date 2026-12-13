@@ -573,6 +573,12 @@ def event_covers(catalog: core.Catalog) -> dict[str, dict]:
             best[name] = (points, photo)
     on_day = posters(catalog)
     folder = cover_folder(catalog)
+    # La locandina che è già la copertina di un evento non va anche a un altro della
+    # stessa sera (la gita del pomeriggio non prende il concerto).
+    taken = {cover_file for name, (_id, cover_file) in chosen.items()
+             if cover_file and any(n.casefold() == name for n in best)}
+    on_day = {day: [(a, path) for a, path in found if path.name not in taken]
+              for day, found in on_day.items()}
     covers = {}
     for name in set(best) | set(picked):
         _id, cover_file = chosen.get(name.casefold(), (None, None))
@@ -725,17 +731,22 @@ _FOLDER_DATE = re.compile(
 # Date in parole: «5 luglio», «agosto», «12 March», «Sept».
 _MONTHS = (r"gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|"
            r"novembre|dicembre|january|february|march|april|may|june|july|august|"
-           r"september|october|november|december|gen|feb|mar|apr|mag|giu|lug|ago|set|ott|"
-           r"nov|dic|jan|jun|jul|aug|sep|sept|oct|dec")
-_WORD_DATE = re.compile(rf"(?<![^\W\d_])(?:[0-3]?\d\s*)?(?:{_MONTHS})(?![^\W\d_])",
-                        re.IGNORECASE)
+           r"september|october|november|december")
+# Le abbreviazioni sono anche parole («Mar Morto»): sono date solo vicino a un numero.
+_SHORT = r"gen|feb|mar|apr|mag|giu|lug|ago|set|ott|nov|dic|jan|jun|jul|aug|sep|sept|oct|dec"
+_WORD_DATE = re.compile(
+    rf"(?<![^\W\d_])(?:(?:(?<!\d)[0-3]?\d\s*)?(?:{_MONTHS})"
+    rf"|(?<!\d)[0-3]?\d\s*(?:{_SHORT})|(?:{_SHORT})(?=\s*(?:19|20)?\d\d))(?![^\W\d_])",
+    re.IGNORECASE)
 # Cartelle di fotocamere, telefoni e programmi: non dicono niente dell'evento.
 _GENERIC_FOLDER = re.compile(
     r"^(?:dcim|\d{3}[a-z_]*|camera|camera roll|rullino|foto|photos?|pictures?|immagini|"
     r"images?|img|download[s]?|screenshots?|desktop|documents?|whatsapp.*|"
     r"telegram.*|new folder|nuova cartella|untitled.*|senza titolo.*|misc|varie|"
     r"iphone.*|ipad.*|android|phone|telefono|cellulare|camera uploads|caricamenti.*|"
-    r"google (?:photos|foto)|icloud.*|onedrive|dropbox|takeout|backup.*|export.*|"
+    r"google (?:photos|foto)|icloud.*|\..*|img ?\d+|internal storage|cartella senza nome|"
+    r"facebook|chatgpt|wallpaper|pins?|files|originals?|originali|restored|scartate|fatte|"
+    r"[a-z0-9]|onedrive|dropbox|takeout|backup.*|export.*|"
     r"nuovo album|[@#].*|recycle.*|foto ?cell.*|cell(?:ulare)? .*|"
     r"\d+)$", re.IGNORECASE)
 
@@ -743,7 +754,7 @@ _GENERIC_FOLDER = re.compile(
 def event_from_folder(name: str) -> str:
     """Il nome dell'evento da quello di una cartella, senza date e separatori:
     «2023-08 Vacanze Sardegna» -> «Vacanze Sardegna». Vuoto se non dice niente."""
-    text = _WORD_DATE.sub(" ", _FOLDER_DATE.sub(" ", name or ""))
+    text = _FOLDER_DATE.sub(" ", _WORD_DATE.sub(" ", name or ""))
     text = re.sub(r"[_]+", " ", text)
     text = re.sub(r"\s+", " ", text).strip(" -–—_.,;:()[]")
     text = text.strip()

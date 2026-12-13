@@ -21,6 +21,8 @@ SHOWN = 10  # miniature del gruppo scelto
 
 def _when(p: dict) -> str:
     start, end = p["start"], p["end"]
+    if start is None:  # da una cartella di foto senza data della fotocamera
+        return str(p.get("year") or "—")
     if start.date() == end.date():
         return f"{start:%Y-%m-%d}"
     if start.year == end.year:
@@ -43,7 +45,8 @@ class SmartEventsDialog(QDialog):
             "Photos taken together (the same day, or several days in the same "
             "place away from home) are one event. The name comes from what "
             "the photos show, the place, the original folder and, for a "
-            "birthday, who is there. Double-click a name to change it, untick "
+            "birthday, who is there. With “Folders” ticked, a folder with a "
+            "meaningful name is an event even without camera dates. Double-click a name to change it, untick "
             "the ones you do not want."))
         note.setWordWrap(True)
         column.addWidget(note)
@@ -188,8 +191,10 @@ class SmartEventsDialog(QDialog):
         merged.update({
             "name": parts[0]["name"], "checked": True,
             "ids": [i for p in parts for i in p["ids"]],
-            "start": min(p["start"] for p in parts), "end": max(p["end"] for p in parts),
+            "start": min((p["start"] for p in parts if p["start"]), default=None),
+            "end": max((p["end"] for p in parts if p["end"]), default=None),
             "poster": next((p["poster"] for p in parts if p.get("poster") is not None), None),
+            "poster_file": next((p["poster_file"] for p in parts if p.get("poster_file")), None),
             "merged": [p["name"] for p in parts]})
         self.proposals[rows[0]] = merged
         for r in reversed(rows[1:]):

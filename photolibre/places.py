@@ -26,7 +26,7 @@ ALIASES = {
     "new york": "new york city", "pechino": "beijing", "il cairo": "cairo",
     "colonia": "cologne", "copenaghen": "copenhagen", "edimburgo": "edinburgh",
     "francoforte": "frankfurt am main", "salisburgo": "salzburg", "lione": "lyon",
-    "marsiglia": "marseille", "nizza": "nice", "dublino": "dublin",
+    "gerusalemme": "jerusalem", "marsiglia": "marseille", "nizza": "nice", "dublino": "dublin",
 }
 
 

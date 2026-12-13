@@ -1404,7 +1404,13 @@ class MainWindow(QMainWindow):
               "deleted"), quiet=True)
         panel.section(_("Album"), self.event_covers, self.dissolve_button)
         # Da cosa dedurre gli eventi intelligenti: caselle che restano nelle preferenze.
-        chosen = prefs.load().get("window", {}).get("event_sources", list(smart_events.SOURCES))
+        window = prefs.load().get("window", {})
+        # Si ricordano le caselle tolte: una fonte nuova nasce spuntata.
+        off = window.get("event_sources_off")
+        if off is None:  # preferenze di prima: l'elenco delle spuntate, senza le festività
+            old = window.get("event_sources")
+            off = [] if old is None else [k for k in smart_events.SOURCES
+                                          if k not in old and k != "holidays"]
         sources = [
             ("folders", _("Folders"),
              _("“2023-08 Holiday in Sardinia” gives the event “Holiday in Sardinia”; dates are "
@@ -1417,6 +1423,8 @@ class MainWindow(QMainWindow):
             ("birthdays", _("Birthdays"),
              _("The birthday of a person in the photos makes the day “Birthday of …”, even "
                "without a cake (People page: birthday field or contacts)")),
+            ("holidays", _("Holidays"),
+             _("The date gives the name: Christmas, New Year's Eve, Easter, Ferragosto")),
         ]
         self.event_source_checks = {}
         grid = QWidget()
@@ -1427,13 +1435,13 @@ class MainWindow(QMainWindow):
         for n, (key, text, tip) in enumerate(sources):
             box = QCheckBox(text)
             box.setToolTip(tip)
-            box.setChecked(key in chosen)
+            box.setChecked(key not in off)
             box.toggled.connect(self._save_event_sources)
             self.event_source_checks[key] = box
             boxes.addWidget(box, n // 2, n % 2)
         panel.section(_("Smart events"), sidebar.tool(
             "wand", colour, _("Smart events…"),
-            _("By date: concert, birthday, sea… with place and year"),
+            _("By date and folder: concert, birthday, sea… with place and year"),
             lambda: self.smart_events(),
             _("Groups the photos taken together and names each group from what is ticked "
               "below, with the place and the year. With photos selected only those, "
@@ -2850,8 +2858,8 @@ class MainWindow(QMainWindow):
 
     def _save_event_sources(self) -> None:
         window = prefs.load().get("window", {})
-        prefs.update("window", {**window, "event_sources": [
-            key for key, box in self.event_source_checks.items() if box.isChecked()]})
+        prefs.update("window", {**window, "event_sources_off": [
+            key for key, box in self.event_source_checks.items() if not box.isChecked()]})
 
     def event_sources(self) -> set[str]:
         return {key for key, box in self.event_source_checks.items() if box.isChecked()}

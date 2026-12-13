@@ -263,6 +263,14 @@ class CoverTest(unittest.TestCase):
             self.assertFalse(path.exists())
             self.assertEqual(repository.event_covers(catalog)["Festa"]["photo"], ids[1])
 
+    def test_ticket_without_town_takes_it_from_the_photos(self) -> None:
+        rows = [{"id": n, "date_taken": f"2026-08-13 21:0{n}:00", "date_source": "EXIF",
+                 "camera_model": "iPhone", "file_name": "a.jpg", "city": "Brescia",
+                 "width": 100, "height": 80} for n in (1, 2, 3)]
+        [p] = tickets.propose([{"artist": "Caparezza", "venue": "", "city": "",
+                                "start": dt.datetime(2026, 8, 13, 20, 30)}], rows)
+        self.assertEqual(p["name"], "Caparezza in Brescia 2026")
+
     def test_poster_of_that_evening_is_the_cover(self) -> None:
         """Una locandina salvata nella cartella «Copertine eventi» fa da copertina a ogni
         evento di quella sera (anche dopo mezzanotte), e sciogliendo l'evento resta."""
@@ -292,6 +300,16 @@ class CoverTest(unittest.TestCase):
             repository.set_cover(catalog, "Concerto a Brescia", file=poster)
             repository.set_cover(catalog, "Concerto a Brescia")
             self.assertTrue(poster.exists())
+            # se è la copertina dell'evento del concerto, la gita di quel giorno non la prende
+            catalog.conn.execute(
+                "INSERT INTO photos (src_path, src_dir, file_name, date_taken, date_source, "
+                "event, quality) VALUES ('/x/9.jpg', '/x', '9.jpg', '2026-08-13 11:00:00', "
+                "'EXIF', 'Gita', 50)")
+            catalog.conn.commit()
+            repository.add_event(catalog, "Gita")
+            self.assertIn("file", repository.event_covers(catalog)["Gita"])
+            repository.set_cover(catalog, "Concerto a Brescia", file=poster)
+            self.assertIn("photo", repository.event_covers(catalog)["Gita"])
             # le immagini della cartella non sono foto da importare
             Image.new("RGB", (30, 30)).save(library / "foto.jpg")
             self.assertEqual([p.name for p in core.find_images(library)], ["foto.jpg"])

@@ -112,6 +112,36 @@ class SmartEventsTest(unittest.TestCase):
         names = [x["name"] for x in p.propose(home=set(), use={"folders", "place"})]
         self.assertEqual(names, ["Gita a Pisa 2022", "Brescia 2023"])
 
+    def test_folders_also_without_camera_dates(self) -> None:
+        p = Photos()
+        a = p.add("2012-05-03 10:00", folder="/x/Gita Pixar 2012")
+        a += p.add("2012-05-05 10:00", folder="/x/Gita Pixar 2012")  # stessa cartella
+        b = p.add("2020-01-01 10:00", folder="/x/feb2000/compleanno", source="creazione file")
+        c = p.add("2019-03-01 10:00", folder="/x/roma/1_giorno", city="Rome", country="IT")
+        c += p.add("2019-03-02 10:00", folder="/x/roma/2_giorno", source="creazione file")
+        p.add("2019-05-01 10:00", folder="/x/2019-05-01/.picasaoriginals",
+              source="creazione file")
+        found = p.propose(use={"folders", "place"}, home=set())
+        self.assertEqual([(x["name"], sorted(x["ids"])) for x in found],
+                         [("Compleanno 2000", b), ("Gita Pixar 2012", a), ("Roma 2019", c)])
+        self.assertEqual(p.propose(use={"place"}, home=set()), [])
+
+    def test_year_of_the_event_even_if_the_name_has_another(self) -> None:
+        self.assertEqual(se.full_name("The Mix (1991)", None, dt.datetime(2017, 11, 7)),
+                         "The Mix (1991) 2017")
+
+    def test_holidays_can_be_switched_off(self) -> None:
+        p = Photos()
+        p.add("2023-12-25 12:00", city="Agrate", vector=EVERYDAY)
+        self.assertEqual(p.propose(home={"Agrate"}, use={"place"}), [])
+
+    def test_place_from_the_photos_that_have_it(self) -> None:
+        p = Photos()
+        p.add("2023-07-06 21:00", n=2, city="Brescia", vector=kind("concert"))
+        p.add("2023-07-06 21:30", n=6, vector=kind("concert"))
+        self.assertEqual([x["name"] for x in p.propose(home=set())],
+                         ["Concert in Brescia 2023"])
+
     def test_holidays_from_the_date(self) -> None:
         self.assertEqual([se.easter(y) for y in (2024, 2025, 2026)],
                          [dt.date(2024, 3, 31), dt.date(2025, 4, 20), dt.date(2026, 4, 5)])
@@ -170,7 +200,9 @@ class SmartEventsTest(unittest.TestCase):
         for folder, event in (("5 luglio 2025", ""), ("Mare agosto 2019", "Mare"),
                               ("iPhone", ""), ("Camera Uploads", ""), ("Google Foto", ""),
                               ("@Recycle", ""), ("Cena da Agostino", "Cena da Agostino"),
-                              ("Maggiore lago", "Maggiore lago")):
+                              ("Maggiore lago", "Maggiore lago"),
+                              ("20090913 Mar Morto", "Mar Morto"), ("feb2000", ""),
+                              ("12 mar - Gita", "Gita")):
             self.assertEqual(repository.event_from_folder(folder), event, folder)
 
     def test_dialog_sets_only_ticked_rows_with_their_names(self) -> None:

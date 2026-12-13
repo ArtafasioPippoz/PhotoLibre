@@ -297,18 +297,56 @@ def _birthday_person(group, people, birthdays, slack: int):
     return pid, names[pid]
 
 
-def full_name(name: str, city: str | None, start: dt.datetime) -> str:
+def full_name(name: str, city: str | None, start: dt.datetime | None) -> str:
     """Il nome con il luogo e l'anno, se non li dice già: «Caparezza» -> «Caparezza a
     Brescia 2022», «Gita a Pisa» -> «Gita a Pisa 2023»."""
     if city and city.casefold() not in name.casefold():
         name = _("{0} in {1}").format(name, city)
-    if not re.search(r"\b(19|20)\d\d\b", name):
+    if start and not re.search(rf"\b{start.year}\b", name):  # «Mix (1991)» non è l'anno
         name = f"{name} {start:%Y}"
     return name
 
 
 #: Da cosa si deducono gli eventi intelligenti (le caselle della pagina Eventi).
-SOURCES = ("folders", "kind", "place", "people", "birthdays")
+SOURCES = ("folders", "kind", "place", "people", "birthdays", "holidays")
+
+#: Cartelle che sono un pezzo di quella sopra (i giorni di un viaggio, gli originali):
+#: il nome dell'evento è quello della cartella che le contiene.
+_PART_FOLDER = re.compile(r"^(?:\.picasaoriginals|originals?|originali|raw|jpe?g|edited|"
+                          r"modificate|(?:giorno|day)[ _-]*\d+|\d+[ _°^-]*(?:giorno|day))$",
+                          re.IGNORECASE)
+_YEAR = re.compile(r"\b(19|20)\d\d\b")
+
+
+def named_folder(path: str, folder_name) -> tuple[str, str] | None:
+    """(evento, cartella) dal percorso della cartella d'origine di una foto, o None se
+    il nome non dice niente: «…/roma/2_giorno» -> («Roma», «…/roma»)."""
+    folder = Path(path or "")
+    while folder.name and _PART_FOLDER.match(folder.name):
+        folder = folder.parent
+    name = folder_name(folder.name) if folder.name else ""
+    if not name:
+        return None
+    return name[0].upper() + name[1:] if name.islower() else name, str(folder)
+
+
+def _folder_year(folder: str) -> int | None:
+    """L'anno scritto nel nome della cartella o di quella sopra («feb2000/Stresa»)."""
+    for part in (Path(folder).name, Path(folder).parent.name):
+        found = re.search(r"(?<!\d)(?:19|20)\d\d(?!\d)", part)
+        if found:
+            return int(found.group())
+    return None
+
+
+def _is_place(name: str, country: str | None) -> bool:
+    """Il nome della cartella è già un luogo di quel paese («Roma», «Barcellona»)."""
+    from photolibre import places
+
+    wanted = places.fold(name)
+    names = {wanted, places.ALIASES.get(wanted, wanted)}
+    return any(p.country_code == country and places.fold(p.name) in names
+               for p in places.find(name, {country: 1} if country else None))
 
 
 def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
@@ -321,8 +359,9 @@ def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
     person}]. `folder_name(cartella)` dà l'evento dal nome della cartella (o "");
     `taken_names`: i nomi già usati, per non unire per sbaglio due eventi diversi;
     `home`: le città di casa (senza, si ricavano da `rows`); `use`: da cosa dedurli
-    (SOURCES: nomi delle cartelle, cosa mostrano le foto, luogo, persone, compleanni);
-    `country`: il paese di casa (senza, quello con più foto in `rows`)."""
+    (SOURCES: nomi delle cartelle, cosa mostrano le foto, luogo, persone, compleanni,
+    festività); `country`: il paese di casa (senza, quello con più foto in `rows`).
+    Con le cartelle, anche le foto senza data della fotocamera fanno un evento."""
     country = home_country(rows) if country is None else country
     if "place" not in use:
         country = None
@@ -334,14 +373,25 @@ def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
         birthdays = None
     labels = {key: name for key, name, _unused in KINDS}
     home = home_cities(rows) if home is None else home
+    named = {}
+    if "folders" in use:
+        cache: dict[str, tuple | None] = {}
+        for row in rows:
+            path = row["origin_dir"]
+            if path not in cache:
+                cache[path] = named_folder(path, folder_name)
+            if cache[path]:
+                named[row["id"]] = cache[path]
     proposals = []
     for group in groups(rows, home, country):
         total = len(group)
         kind, share = guess_kind([vectors[r["id"]] for r in group if r["id"] in vectors])
-        city = _city(group) if "place" in use else None
+        city = _main_city(group) if "place" in use else None
+        most = _city(group) if "place" in use else None  # la metà delle foto è lì
         here = _country(group)
-        folder = _most_common((r["origin_dir"] for r in group), FOLDER_SHARE, total)
-        from_folder = folder_name(Path(folder).name) if folder and "folders" in use else ""
+        in_folders = [named[r["id"]] for r in group if r["id"] in named]
+        from_folder = _most_common((n for n, _path in in_folders), FOLDER_SHARE, total)
+        folder = next((path for n, path in in_folders if n == from_folder), None)
         person = None
         by_date = False  # riconosciuto dalla data del compleanno
         if birthdays:
@@ -361,7 +411,8 @@ def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
         start = _taken(group[0])
         age = _age(person, group, people, birthdays, start) if kind == "birthday" else None
         abroad = _abroad(group, country)
-        party = _holiday_of(group) if kind in HOLIDAY_OVER and not by_date else None
+        party = _holiday_of(group) if "holidays" in use and kind in HOLIDAY_OVER \
+            and not by_date else None
         if from_folder:
             name = from_folder  # il nome che hai dato tu alla cartella vale più di un'ipotesi
         elif abroad and kind not in ABROAD_KEEP and (place := _main_city(group)):
@@ -381,21 +432,87 @@ def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
                     name = f"{name} ({_('{0} years').format(age)})"
             if city:
                 name = _("{0} in {1}").format(name, city)
-        elif city and city not in home and total >= MIN_PLACE_ONLY:
-            name = city  # una giornata fuori casa, senza un tipo riconosciuto
+        elif most and most not in home and total >= MIN_PLACE_ONLY:
+            name = city = most  # una giornata fuori casa, senza un tipo riconosciuto
         else:
             continue  # una giornata qualsiasi: non è un evento
         end = _taken(group[-1])
         # il Capodanno porta l'anno che comincia
-        name = full_name(name, city, start if not party or from_folder
-                         else dt.datetime(party[1], 1, 1))
+        if not from_folder:  # gli eventi dalle cartelle si completano in _by_folder
+            name = full_name(name, city, dt.datetime(party[1], 1, 1) if party else start)
         proposals.append({
             "name": name, "ids": [r["id"] for r in group], "start": start, "end": end,
             "kind": kind, "share": share, "city": city, "country": here,
             "folder": folder, "person": person, "from_folder": bool(from_folder),
             "by_date": by_date})
+    if named:
+        proposals = _by_folder(proposals, rows, named, "place" in use)
     _unique_names(proposals, taken_names)
     return proposals
+
+
+def _by_folder(proposals: list[dict], rows, named: dict[int, tuple[str, str]],
+               place: bool) -> list[dict]:
+    """Un evento per cartella e anno: unisce le giornate della stessa cartella, ci mette
+    le sue foto senza data della fotocamera o troppo poche per un gruppo, e dà a ogni
+    evento da cartella il luogo e l'anno."""
+    found: dict[tuple, dict] = {}
+    others = []
+    for p in proposals:
+        if not p["from_folder"]:
+            others.append(p)
+            continue
+        key = (p["name"].casefold(), p["start"].year)
+        if key in found:
+            first = found[key]
+            first["ids"] = first["ids"] + p["ids"]
+            first["end"] = max(first["end"], p["end"])
+        else:
+            found[key] = p
+    used = {i for p in proposals for i in p["ids"]}
+    spare: dict[tuple, list] = {}
+    for row in rows:
+        if row["id"] in used or row["id"] not in named:
+            continue
+        name, _path = named[row["id"]]
+        taken = _taken(row)
+        spare.setdefault((name.casefold(), taken.year if taken else None), []).append(row)
+    # le foto senza data vanno con l'unico anno di quella cartella, se è uno solo
+    for name, year in list(spare):
+        if year is not None:
+            continue
+        undated = spare.pop((name, None))
+        years = {y for n, y in [*found, *spare] if n == name}
+        year = years.pop() if len(years) == 1 else _folder_year(named[undated[0]["id"]][1])
+        spare.setdefault((name, year), []).extend(undated)
+    for key, group in spare.items():
+        times = sorted(t for r in group if (t := _taken(r)) is not None)
+        if key in found:
+            p = found[key]
+            p["ids"] = p["ids"] + [r["id"] for r in group]
+            if times:
+                p["start"] = min(p["start"] or times[0], times[0])
+                p["end"] = max(p["end"] or times[-1], times[-1])
+        elif len(group) >= MIN_PHOTOS:
+            name, folder = named[group[0]["id"]]
+            found[key] = {
+                "name": name, "ids": [r["id"] for r in group],
+                "start": times[0] if times else None, "end": times[-1] if times else None,
+                "kind": None, "share": 0.0, "city": None, "country": None,
+                "folder": folder, "person": None, "from_folder": True, "by_date": False}
+    by_id = {row["id"]: row for row in rows}
+    for (_name, year), p in found.items():
+        group = [by_id[i] for i in p["ids"]]
+        p["year"] = year
+        p["city"] = _main_city(group) if place else None
+        p["country"] = _country(group)
+        city = p["city"]
+        if city and _is_place(p["name"], next((r["country_code"] for r in group
+                                               if r["city"] == city), None)):
+            city = None  # «Roma» non diventa «Roma a Rome»
+        p["name"] = full_name(p["name"], city, dt.datetime(year, 1, 1) if year else None)
+    return sorted([*others, *found.values()],
+                  key=lambda p: (p["start"] or dt.datetime(p.get("year") or 1, 1, 1)))
 
 
 def _unique_names(proposals: list[dict], taken: set[str]) -> None:
@@ -405,12 +522,14 @@ def _unique_names(proposals: list[dict], taken: set[str]) -> None:
     counts = Counter(p["name"].casefold() for p in proposals)
     for p in proposals:
         name = p["name"]
-        if counts[name.casefold()] > 1 or name.casefold() in used:
-            year = f"{p['start']:%Y}"
-            base = name[:-5] if name.endswith(" " + year) else name
-            name = f"{base} {year}" if base == name else name
-            if counts[name.casefold()] > 1 or name.casefold() in used:
-                name = f"{base} {p['start']:%Y-%m-%d}"
+        if p["start"] and (counts[name.casefold()] > 1 or name.casefold() in used):
+            day = f"{p['start']:%Y-%m-%d}"
+            if not _YEAR.search(name):
+                name = f"{name} {p['start']:%Y}"
+                if name.casefold() in used:
+                    name = f"{p['name']} {day}"
+            else:  # «Capodanno 2026» due volte: la data al posto dell'anno
+                name = f"{re.sub(r' (19|20)[0-9][0-9]$', '', name)} {day}"
         used.add(name.casefold())
         p["name"] = name
 

@@ -443,9 +443,13 @@ def propose(events: list[dict], rows, taken_names=frozenset()) -> list[dict]:
         times = sorted(dt.datetime.fromisoformat(by_id[i]["date_taken"]) for i in ids)
         place = ", ".join(x for x in (event["venue"], event["city"]) if x)
         artist = _uncut(event["artist"])
+        # «I miei eventi» non dice dove sono stati i concerti passati: lo dicono le foto
+        city = event["city"] or smart_events._main_city(
+            [by_id[i] for i in ids if "city" in by_id[i].keys()]) or ""
         proposals.append({
-            "name": smart_events.full_name(artist, event["city"], event["start"]), "ids": ids, "start": times[0], "end": times[-1],
-            "kind": "concert", "share": 1.0, "city": event["city"], "country": None,
+            "name": smart_events.full_name(artist, city, event["start"]),
+            "ids": ids, "start": times[0], "end": times[-1],
+            "kind": "concert", "share": 1.0, "city": city, "country": None,
             "folder": None, "person": None, "from_folder": False,
             "ticket": place, "artist": event["artist"],
             "poster": event.get("poster"), "poster_file": event.get("poster_file"),
