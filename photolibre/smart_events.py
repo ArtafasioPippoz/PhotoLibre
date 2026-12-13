@@ -168,9 +168,32 @@ def _most_common(values, share: float, total: int):
     return value if count >= share * total else None
 
 
+#: Un compleanno nel giorno giusto prende il posto di questi tipi (una cena, una festa,
+#: una giornata qualsiasi); un concerto o un matrimonio restano quello che sono.
+BIRTHDAY_OVER = {None, "party", "dinner"}
+#: La festa di compleanno può cadere qualche giorno dopo (il sabato).
+PARTY_SLACK = 7
+
+
+def _birthday_person(group, people, birthdays, slack: int):
+    """Chi compie gli anni nei giorni del gruppo (entro `slack` giorni) ed è nelle
+    foto: (id, nome) di quello che c'è di più, o None."""
+    from photolibre.birthdays import on_day
+
+    present = Counter(pid for r in group for pid, name in people.get(r["id"], []) if name)
+    names = {pid: name for r in group for pid, name in people.get(r["id"], []) if name}
+    days = {_taken(r).date() for r in group}
+    hits = {pid for day in days for pid in on_day(birthdays, day, slack) if pid in present}
+    if not hits:
+        return None
+    pid = max(hits, key=lambda i: present[i])
+    return pid, names[pid]
+
+
 def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
             folder_name, taken_names: set[str] = frozenset(),
-            home: set[str] | None = None) -> list[dict]:
+            home: set[str] | None = None,
+            birthdays: dict[int, str] | None = None) -> list[dict]:
     """Le proposte: [{name, ids, start, end, kind, share, city, country, folder,
     person}]. `folder_name(cartella)` dà l'evento dal nome della cartella (o "");
     `taken_names`: i nomi già usati, per non unire per sbaglio due eventi diversi;
@@ -186,7 +209,18 @@ def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
         folder = _most_common((r["origin_dir"] for r in group), FOLDER_SHARE, total)
         from_folder = folder_name(Path(folder).name) if folder else ""
         person = None
-        if kind == "birthday":
+        by_date = False  # riconosciuto dalla data del compleanno
+        if birthdays:
+            if kind == "birthday":
+                hit = _birthday_person(group, people, birthdays, PARTY_SLACK)
+            elif kind in BIRTHDAY_OVER and len({_taken(r).date() for r in group}) <= 2:
+                hit = _birthday_person(group, people, birthdays, 0)
+                by_date = hit is not None
+            else:
+                hit = None
+            if hit:
+                kind, person = "birthday", hit[1]
+        if kind == "birthday" and person is None:
             with_faces = [people[r["id"]] for r in group if people.get(r["id"])]
             names = [name for faces in with_faces for _pid, name in faces if name]
             person = _most_common(names, PERSON_SHARE, len(with_faces)) if with_faces else None
@@ -208,7 +242,8 @@ def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
         proposals.append({
             "name": name, "ids": [r["id"] for r in group], "start": start, "end": end,
             "kind": kind, "share": share, "city": city, "country": country,
-            "folder": folder, "person": person, "from_folder": bool(from_folder)})
+            "folder": folder, "person": person, "from_folder": bool(from_folder),
+            "by_date": by_date})
     _unique_names(proposals, taken_names)
     return proposals
 
@@ -238,7 +273,9 @@ def why(p: dict) -> str:
             + f" · {hour}"
     labels = {key: name for key, name, _unused in KINDS}
     parts = []
-    if p["kind"]:
+    if p.get("by_date"):
+        parts.append(_("birthday on that day"))
+    elif p["kind"]:
         parts.append(f"{labels[p['kind']].lower()} {p['share']:.0%}")
     if p["person"]:
         parts.append(p["person"])

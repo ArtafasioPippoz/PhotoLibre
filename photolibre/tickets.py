@@ -352,6 +352,7 @@ def propose(events: list[dict], rows, taken_names=frozenset()) -> list[dict]:
             "kind": "concert", "share": 1.0, "city": event["city"], "country": None,
             "folder": None, "person": None, "from_folder": False,
             "ticket": place, "artist": event["artist"],
-            "poster": event.get("poster"), "show": event["start"]})
+            "poster": event.get("poster"), "poster_file": event.get("poster_file"),
+            "show": event["start"]})
     smart_events._unique_names(proposals, set(taken_names))
     return proposals

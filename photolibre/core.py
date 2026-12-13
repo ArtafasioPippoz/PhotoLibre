@@ -343,6 +343,12 @@ def unique_path(path: Path) -> Path:
 LIBRARY_ORIGINALS = ("originals", "Masters")
 
 
+#: La cartella delle copertine degli eventi, nella libreria (repository.cover_folder):
+#: le sue immagini non sono foto da importare.
+COVER_FOLDERS = ("Copertine eventi", "Event covers")
+COVER_FOLDERS_SET = set(COVER_FOLDERS)
+
+
 def is_library_derivative(path: str | Path) -> bool:
     """True per un file dentro una .photoslibrary che non è un originale."""
     # Anche con le barre di Windows (una libreria copiata su un disco esterno).
@@ -409,11 +415,13 @@ class Catalog:
                 self.conn.execute(f"ALTER TABLE photos ADD COLUMN {column} {kind}")
             except sqlite3.OperationalError:
                 pass  # già presente
-        try:
-            self.conn.execute(
-                "ALTER TABLE people ADD COLUMN discarded INTEGER NOT NULL DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass
+        for column in ("discarded INTEGER NOT NULL DEFAULT 0",
+                       # compleanno: "1966-12-06", o "--12-06" senza l'anno
+                       "birthday TEXT"):
+            try:
+                self.conn.execute(f"ALTER TABLE people ADD COLUMN {column}")
+            except sqlite3.OperationalError:
+                pass
         self.conn.commit()
 
     def close(self) -> None:
@@ -771,6 +779,15 @@ class Catalog:
             found.setdefault(photo, []).append((person, name))
         return found
 
+    def birthdays(self) -> dict[int, str]:
+        """Persona -> compleanno ("1966-12-06" o "--12-06")."""
+        return {r[0]: r[1] for r in self.conn.execute(
+            "SELECT id, birthday FROM people WHERE birthday IS NOT NULL AND birthday <> ''")}
+
+    def set_birthday(self, person_id: int, birthday: str | None) -> None:
+        self.conn.execute("UPDATE people SET birthday=? WHERE id=?", (birthday or None, person_id))
+        self.conn.commit()
+
     def add_person(self, name: str | None) -> int:
         return self.conn.execute("INSERT INTO people (name) VALUES (?)", (name,)).lastrowid
 
@@ -790,6 +807,9 @@ class Catalog:
         if other is not None and other != person_id:
             self.conn.execute("UPDATE faces SET person_id=?, confirmed=1 WHERE person_id=?",
                               (other, person_id))
+            self.conn.execute(  # il compleanno non si perde unendo
+                "UPDATE people SET birthday=(SELECT birthday FROM people WHERE id=?) "
+                "WHERE id=? AND (birthday IS NULL OR birthday='')", (person_id, other))
             self.conn.execute("DELETE FROM people WHERE id=?", (person_id,))
             person_id = other
         else:
@@ -876,6 +896,7 @@ def find_images(src: Path, progress: Callable[[int, int, str], bool | None] | No
             return []
         if (p.suffix.lower() in IMAGE_EXTS and not p.name.startswith("._")
                 and not is_library_derivative(p) and p.is_file()
+                and not COVER_FOLDERS_SET.intersection(p.parts)
                 and not (own and p.resolve().is_relative_to(own))):
             found.append(p)
     return sorted(found)

@@ -329,6 +329,28 @@
     with the faces left without a name.</li>
   <li><span class="btn">Show everyone</span> removes the person filter.</li>
 </ul>
+<h3 id="birthdays">Birthdays</h3>
+<p>With people’s birthdays smart events recognize a birthday from the date, even at home and
+  without a cake. If the birthday is in your contacts it is taken from there, otherwise you type
+  it.</p>
+<ol class="steps">
+  <li>Export your contacts to a .vcf file: in Contacts on the Mac select all contacts (⌘A), then
+    <b>File → Export → Export vCard…</b>; in Google Contacts <b>Export → vCard</b>.</li>
+  <li>On <span class="page">People</span> press <span class="btn">Birthdays from
+    contacts…</span> and choose the file.
+    <p class="see">A window says how many people got a birthday and which are still without.
+    The same name counts with first and last name swapped or without accents; a single name
+    (“Anna”) counts if there is only one Anna in the contacts.</p></li>
+  <li>For people not in the contacts: choose the person and type the birthday in the field below
+    the name, for example <b>6/12/1966</b>, or <b>6/12</b> if you do not know the year; press
+    Return.</li>
+  <li>Then, on <span class="page">Events</span>, press <span class="btn">Smart events…</span> or
+    <span class="btn">Recompute smart events</span>.</li>
+</ol>
+<div class="tip">On the birthday, if the person is in the photos, the day becomes “Birthday of …”
+  (a concert or a wedding stays what it is). If the photos show a party with a cake, the person
+  celebrated is the one whose birthday is within a week. The contacts are read on this computer:
+  nothing goes online.</div>
 
 <h2 id="rate"><span class="n">6</span>View and rate photos</h2>
 <p>At the top right choose how to see the photos:</p>
@@ -393,19 +415,25 @@
 </ul>
 <h3>Album and covers</h3>
 <p>On <span class="page">Events</span>, in the <span class="page">Album</span> box, every event has
-  a cover: the best photo, that is the one with most known people (with a name on the People
-  page), good quality and rated “Good”; discarded photos and phone screenshots do not count.</p>
+  a cover: the poster of the concert, if there is one, otherwise the best photo, that is the one
+  with most known people (with a name on the People page), good quality and rated “Good”;
+  discarded photos and phone screenshots do not count.</p>
+<p>The posters of TicketOne tickets are in the <b>Event covers</b> folder of the library, with
+  the day before the name (“2026-08-13 Caparezza.jpg”): every event of that evening uses it as
+  its cover. You can put your own images there too, named the same way.</p>
 <ol class="steps">
   <li>Click a cover: the view shows only the photos of that event. Click it again to see them
     all.</li>
-  <li>To change the cover select a photo of the event, then right-click the cover →
-    <span class="btn">Use the selected photo as cover</span>.</li>
+  <li>To change the cover: right-click a photo of the event → <span class="btn">Use as cover of
+    “…”</span>. Or select the photo, then right-click the cover → <span class="btn">Use the
+    selected photo as cover</span>.</li>
   <li>Or right-click → <span class="btn">Cover from an image or a ticket…</span> and choose an
     image or the PDF of the ticket (its poster is used).</li>
   <li>Right-click → <span class="btn">Automatic cover</span> goes back to the best photo.</li>
-  <li>To dissolve an event click its cover and press <span class="btn">Dissolve event</span>
-    below the album (or right-click → <span class="btn">Dissolve event</span>): the photos go
-    back to their normal folder, no photo is deleted.</li>
+  <li>To dissolve one or more events click their covers (⌘ or Shift to choose more than one)
+    and press <span class="btn">Dissolve events</span> below the album, or right-click →
+    <span class="btn">Dissolve events</span>: the photos go back to their normal folder, no
+    photo is deleted; the posters stay in the folder.</li>
 </ol>
 <h3>Smart events</h3>
 <p>PhotoLibre finds events by itself: photos taken together (the same day, or several days in a
@@ -437,7 +465,7 @@
 <div class="tip">Only photos with the camera date count: the creation date of a copied file does
   not tell when the photo was taken. In the towns where you take most photos (home) an ordinary
   day does not become an event unless what happens is recognized.</div>
-<h3>Events from tickets</h3>
+<h3 id="tickets">Events from tickets</h3>
 <p>From TicketOne PDF tickets PhotoLibre reads artist, place, day and time, and finds the photos
   taken that evening (from an hour before the start to three and a half hours after: a concert lasts 2–3 hours; one that starts at 9 pm also takes the photos after midnight). If the ticket has a
   poster, it becomes the cover of the event. The PDF is read on this computer: nothing goes
@@ -445,8 +473,8 @@
 <ol class="steps">
   <li>On <span class="page">Events</span> press <span class="btn">Events from tickets…</span>.</li>
   <li>Choose one or more PDFs: print-at-home tickets, or the TicketOne <b>My events</b> page
-    saved as PDF (in the browser: Print → Save as PDF), which lists every concert of past
-    years. Cancelled concerts are skipped.
+    saved as PDF, which lists every concert of past years (see
+    <a href="#ticketone">Downloading the PDFs from TicketOne</a>). Cancelled concerts are skipped.
     <p class="see">The list of the concerts that have photos opens, named after the artist.
     Below, the poster (with a coloured border) and the thumbnails.</p></li>
   <li>Untick the ones you do not want, double-click a name to change it.
@@ -458,6 +486,29 @@
 </ol>
 <div class="tip">Only photos with the camera date count; phone screenshots (a notification, a
   message) are skipped.</div>
+<h3 id="ticketone">Downloading the PDFs from TicketOne</h3>
+<p>Two ways: one PDF with every concert of these years, or the ticket of one evening (which also
+  has the poster).</p>
+<ol class="steps">
+  <li>Open <a href="https://www.ticketone.it/dashboard/">ticketone.it/dashboard</a> and sign in
+    with your TicketOne account.</li>
+  <li><b>Every concert in one PDF:</b> in the menu choose <b>I miei eventi</b> (My events), press
+    <b>Mostra tutti</b> (Show all), then <b>Clicca qui per visualizzare gli ordini passati</b>
+    (past orders), and scroll to the bottom so that they all load.</li>
+  <li>Save the page as PDF from the browser: in Chrome and Edge <b>Print</b> (⌘P or Ctrl+P) →
+    Destination <b>Save as PDF</b>; in Safari <b>File → Export as PDF</b>; in Firefox
+    <b>Print</b> → <b>Save to PDF</b>.
+    <p class="see">The PDF has artist, day and time of every concert; the place only for future
+    ones, and no posters.</p></li>
+  <li><b>The ticket of one evening:</b> in <b>I miei eventi</b> open the order and download the
+    print-at-home (stampa@casa) ticket. It is also attached as a PDF to the purchase
+    confirmation email.</li>
+  <li>In PhotoLibre press <span class="btn">Events from tickets…</span> and choose the PDFs: you
+    can choose them all together, the same evening read from two files counts once.</li>
+</ol>
+<div class="tip">Give the ticket file a clear name, for example “2023 Pink Floyd Legend.pdf”: if
+  the ticket puts the title of the show before the artist, PhotoLibre uses the line it finds in
+  the file name.</div>
 <h3>Events from folder names</h3>
 <ol class="steps">
   <li>On <span class="page">Events</span> press <span class="btn">Events from folder names…</span>.

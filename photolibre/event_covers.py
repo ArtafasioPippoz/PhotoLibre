@@ -42,7 +42,8 @@ class EventCovers(QListWidget):
         self.setWordWrap(True)
         self.setUniformItemSizes(True)
         self.setMinimumHeight(SIDE * 2 + 100)
-        self.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
+        # Più copertine con ⌘ o Maiuscole: per sciogliere più eventi insieme.
+        self.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
         self.itemClicked.connect(self._chosen)
@@ -94,7 +95,10 @@ class EventCovers(QListWidget):
 
     # ----------------------------------------------------------------
     def _chosen(self, item: QListWidgetItem) -> None:
-        """La vista mostra solo l'evento cliccato; un secondo clic li mostra tutti."""
+        """La vista mostra solo l'evento cliccato; un secondo clic li mostra tutti. Con
+        più copertine scelte (per sciogliere) il filtro non cambia."""
+        if len(self.selectedItems()) > 1:
+            return
         box = self.main.event_box
         name = item.data(ROLE)
         index = 0 if box.currentData() == name else box.findData(name)
@@ -103,9 +107,14 @@ class EventCovers(QListWidget):
             self.clearSelection()
 
     def current_event(self) -> str | None:
-        """L'evento della copertina scelta (quello del filtro della vista)."""
+        """L'evento della copertina scelta, se ce n'è una sola."""
         items = self.selectedItems()
-        return items[0].data(ROLE) if items else None
+        return items[0].data(ROLE) if len(items) == 1 else None
+
+    def chosen_events(self) -> list[str]:
+        """Gli eventi delle copertine scelte, nell'ordine dell'album."""
+        return [self.item(r).data(ROLE) for r in range(self.count())
+                if self.item(r).isSelected()]
 
     def _menu(self, point) -> None:
         item = self.itemAt(point)
@@ -122,10 +131,12 @@ class EventCovers(QListWidget):
         picture = menu.addAction(_("Cover from an image or a ticket…"))
         automatic = menu.addAction(_("Automatic cover"))
         menu.addSeparator()
-        dissolve = menu.addAction(_("Dissolve event"))
+        many = self.chosen_events() if item.isSelected() else [name]
+        dissolve = menu.addAction(_("Dissolve event") if len(many) == 1 else
+                                  _("Dissolve {0} events").format(len(many)))
         chosen = menu.exec(self.viewport().mapToGlobal(point))
         if chosen is dissolve:
-            self.main.dissolve_event(name)
+            self.main.dissolve_event(many)
             return
         if chosen is use:
             repository.set_cover(self.main.catalog, name, photo_id=selected[0])

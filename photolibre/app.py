@@ -1322,8 +1322,8 @@ class MainWindow(QMainWindow):
         people = self.people_panel = PeoplePanel(self)
         panel.section(_("People"), people.sort_box, people.people,
                       people.all_btn,
-                      people.show_discarded, people.note)
-        panel.section(_("Chosen person"), people.name_box,
+                      people.show_discarded, people.note, people.contacts_btn)
+        panel.section(_("Chosen person"), people.name_box, people.birthday_edit,
                       (people.discard_btn, people.review_btn), people.reject_btn,
                       people.quick_title, people.quick_box)
         temporary = _label(_("Changes made here last until PhotoLibre is closed. The saved "
@@ -1406,12 +1406,14 @@ class MainWindow(QMainWindow):
         # L'album: una copertina per evento; il clic filtra la vista (event_covers.py).
         self.event_covers = EventCovers(self)
         note = _label(_("Click a cover to see only that event, click again to see all. "
-                        "Right click: choose the cover."), muted="true")
+                        "Right click: choose the cover. The posters of the tickets are in "
+                        "the “Event covers” folder of the library."), muted="true")
         note.setWordWrap(True)
         self.dissolve_button = sidebar.button(
-            _("Dissolve event"), self.dissolve_event,
-            _("Takes the event chosen in the album away from all its photos: they go back "
-              "to their normal folder, no photo is deleted"), quiet=True)
+            _("Dissolve events"), self.dissolve_event,
+            _("Takes the events chosen in the album (one, or more with ⌘ or Shift) away "
+              "from all their photos: they go back to their normal folder, no photo is "
+              "deleted"), quiet=True)
         panel.section(_("Album"), self.event_covers, note, self.dissolve_button)
         note = _label(_("With photos selected only those, otherwise every photo without an "
                         "event. You see the names before they are set."), muted="true")
@@ -1437,7 +1439,10 @@ class MainWindow(QMainWindow):
               "finds the photos taken that evening")), note,
             sidebar.button(_("Recompute from tickets"), self.recompute_tickets,
                            _("Reads again every ticket chosen so far and makes their events "
-                             "again; the other events stay"), quiet=True))
+                             "again; the other events stay"), quiet=True),
+            sidebar.button(_("How to download the PDFs from TicketOne"),
+                           lambda: about.open_manual("ticketone"),
+                           _("Opens the manual: the steps on the TicketOne site"), quiet=True))
         note = _label(_("Dates are removed from folder names; camera and phone folders are "
                         "skipped."), muted="true")
         note.setWordWrap(True)
@@ -2827,7 +2832,8 @@ class MainWindow(QMainWindow):
             tick(2, 3, _("recognizing the events"))
             proposals = smart_events.propose(
                 rows, vectors, catalog.photo_people(), repository.event_from_folder,
-                set(repository.events(catalog)) - set(old), smart_events.home_cities(every))
+                set(repository.events(catalog)) - set(old), smart_events.home_cities(every),
+                catalog.birthdays())
             return {"proposals": proposals, "analyzed": len(vectors), "rows": len(rows),
                     "photos": {r["id"]: (r["src_path"], r["rotation"] or 0) for r in rows}}
 
@@ -2852,24 +2858,49 @@ class MainWindow(QMainWindow):
 
         self._start_job(_("Smart events…"), _("Smart events:"), work, finished)
 
-    def dissolve_event(self, name: str | None = None) -> None:
-        """Scioglie l'evento scelto nell'album: le foto tornano nella loro cartella."""
+    def use_as_cover(self) -> None:
+        """La foto selezionata diventa la copertina del suo evento."""
+        ids = self.selected_ids()
+        event = self._events.get(ids[0], "") if len(ids) == 1 else ""
+        if not event:
+            self.status.setText(_("Select one photo that has an event."))
+            return
+        repository.set_cover(self.catalog, event, photo_id=ids[0])
+        self.event_covers.refresh()
+        self.status.setText(_("Cover of “{0}” changed.").format(event))
+
+    def dissolve_event(self, names: list[str] | str | None = None) -> None:
+        """Scioglie gli eventi scelti nell'album (uno o più): le foto tornano nella loro
+        cartella."""
         if self._job_running() or not self._src():
             return
-        name = name or self.event_covers.current_event()
-        if not name:
-            self.status.setText(_("Click the cover of the event to dissolve first."))
+        if isinstance(names, str):
+            names = [names]
+        names = names or self.event_covers.chosen_events()
+        if not names:
+            self.status.setText(_("Click the covers of the events to dissolve first "
+                                  "(⌘ or Shift for more than one)."))
             return
-        count = repository.events(self.catalog).get(name, 0)
-        if QMessageBox.question(
-                self, _("Dissolve event"),
-                _("Dissolve “{0}”? Its {1} photos go back to their normal folder; no photo "
-                  "is deleted.").format(name, count)) != QMessageBox.StandardButton.Yes:
+        counts = repository.events(self.catalog)
+        count = sum(counts.get(name, 0) for name in names)
+        question = (_("Dissolve “{0}”? Its {1} photos go back to their normal folder; no "
+                      "photo is deleted.").format(names[0], count) if len(names) == 1 else
+                    _("Dissolve {0} events ({1})? Their {2} photos go back to their normal "
+                      "folder; no photo is deleted.").format(
+                        len(names), ", ".join(names[:6]) + ("…" if len(names) > 6 else ""),
+                        count))
+        if QMessageBox.question(self, _("Dissolve event"), question) \
+                != QMessageBox.StandardButton.Yes:
             return
         self._close_viewer()
         progress, tick = self._progress(_("Moving photos…"), max(1, count), _("Moving"))
+        moved, kept = 0, []
         try:
-            result = repository.delete_event(self.catalog, name, tick)
+            for name in names:
+                result = repository.delete_event(self.catalog, name, tick)
+                moved += result["changed"]
+                if not result["deleted"]:
+                    kept.append(name)
         except Exception as exc:
             QMessageBox.critical(self, _("Events"), str(exc))
             return
@@ -2877,10 +2908,14 @@ class MainWindow(QMainWindow):
             self._finish(progress)
             self.event_box.setCurrentIndex(0)
             self.refresh_table()
-        self.status.setText(
-            _("Event “{0}” dissolved: {1} photos back in their folder.").format(
-                name, result["changed"]) if result["deleted"] else
-            _("Event “{0}” not deleted: some photos could not be moved.").format(name))
+        message = (_("Event “{0}” dissolved: {1} photos back in their folder.").format(
+                       names[0], moved) if len(names) == 1 else
+                   _("{0} events dissolved: {1} photos back in their folder.").format(
+                       len(names) - len(kept), moved))
+        if kept:
+            message += " " + _("Not dissolved, some photos could not be moved: {0}.").format(
+                ", ".join(kept))
+        self.status.setText(message)
 
     def recompute_tickets(self) -> None:
         self.events_from_tickets(recompute=True)
@@ -2917,9 +2952,18 @@ class MainWindow(QMainWindow):
                     found += tickets.read(Path(path))
                 except Exception:
                     unreadable.append(Path(path).name)
+            # Le locandine vanno nella cartella «Copertine eventi»: da lì ogni evento di
+            # quella sera le prende come copertina, anche uno fatto in un altro modo.
+            saved = 0
+            for event in found:
+                if event.get("poster") is not None:
+                    event["poster_file"] = repository.save_poster(
+                        catalog, event["start"], event["artist"], event["poster"])
+                    saved += 1
             rows = catalog.rows(root, light=True)
             proposals = tickets.propose(found, rows, set(repository.events(catalog)) - set(old))
             return {"proposals": proposals, "found": len(found), "unreadable": unreadable,
+                    "posters": saved,
                     "photos": {r["id"]: (r["src_path"], r["rotation"] or 0) for r in rows}}
 
         def finished(result, stopped, error) -> None:
@@ -2928,6 +2972,8 @@ class MainWindow(QMainWindow):
                 return
             if stopped or result is None:
                 return
+            if result["posters"]:
+                self.event_covers.refresh()  # eventi già fatti di quelle sere
             if result["unreadable"]:
                 QMessageBox.warning(self, _("Tickets"), "\n".join(
                     [_("These files could not be read:"), *result["unreadable"][:10]]))
@@ -2948,10 +2994,9 @@ class MainWindow(QMainWindow):
             chosen = dialog.chosen_proposals()
             self._apply_events([(name, p["ids"]) for name, p in chosen], repository.TICKET, old)
             for name, p in chosen:
-                if p.get("poster") is not None:
-                    repository.set_cover(self.catalog, name, image=p["poster"])
-            if any(p.get("poster") is not None for _name, p in chosen):
-                self.event_covers.refresh()
+                if p.get("poster_file") is not None:
+                    repository.set_cover(self.catalog, name, file=p["poster_file"])
+            self.event_covers.refresh()
 
         self._start_job(_("Reading the tickets…"), _("Tickets:"), work, finished)
 
@@ -3661,6 +3706,11 @@ class MainWindow(QMainWindow):
                 action.setChecked(current_rating == rating)
             menu.addAction(_("Remove rating"), lambda: self.rate_selected(None))
             menu.addAction(_("Set event…"), self.set_event)
+            cover = menu.addAction(_("Use as event cover"), self.use_as_cover)
+            event = self._events.get(self.photos.photo_id(row), "")
+            cover.setEnabled(len(rows) == 1 and bool(event))
+            if len(rows) == 1 and event:
+                cover.setText(_("Use as cover of “{0}”").format(event))
             menu.addAction(_("Information…"), self.show_info)
             menu.addSeparator()
             undo_keys = QKeySequence(QKeySequence.StandardKey.Undo).toString(

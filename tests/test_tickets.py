@@ -226,6 +226,39 @@ class CoverTest(unittest.TestCase):
             self.assertFalse(path.exists())
             self.assertEqual(repository.event_covers(catalog)["Festa"]["photo"], ids[1])
 
+    def test_poster_of_that_evening_is_the_cover(self) -> None:
+        """Una locandina salvata nella cartella «Copertine eventi» fa da copertina a ogni
+        evento di quella sera (anche dopo mezzanotte), e sciogliendo l'evento resta."""
+        import datetime as dt
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp) / "Libreria"
+            catalog = core.Catalog(library / ".photolibre" / "repository.sqlite")
+            for n, (when, event) in enumerate([("2026-08-13 21:30:00", "Concerto a Brescia"),
+                                               ("2026-08-14 00:40:00", "Concerto a Brescia"),
+                                               ("2026-08-20 12:00:00", "Mare")]):
+                catalog.conn.execute(
+                    "INSERT INTO photos (src_path, src_dir, file_name, date_taken, date_source, "
+                    "event, quality) VALUES (?, '/x', ?, ?, 'EXIF', ?, 50)",
+                    (f"/x/{n}.jpg", f"{n}.jpg", when, event))
+            catalog.conn.commit()
+            poster = repository.save_poster(catalog, dt.datetime(2026, 8, 13, 20, 30),
+                                            "Caparezza", Image.new("RGB", (30, 30), "red"))
+            self.assertIn(poster.parent.name, core.COVER_FOLDERS)  # secondo la lingua
+            self.assertEqual(poster.name, "2026-08-13 Caparezza.jpg")
+            covers = repository.event_covers(catalog)
+            self.assertEqual(covers["Concerto a Brescia"], {"file": poster})
+            self.assertIn("photo", covers["Mare"])
+            # una foto scelta a mano vince sulla locandina; tornando all'automatica, la
+            # locandina c'è ancora
+            repository.set_cover(catalog, "Concerto a Brescia", photo_id=1)
+            self.assertIn("photo", repository.event_covers(catalog)["Concerto a Brescia"])
+            repository.set_cover(catalog, "Concerto a Brescia", file=poster)
+            repository.set_cover(catalog, "Concerto a Brescia")
+            self.assertTrue(poster.exists())
+            # le immagini della cartella non sono foto da importare
+            Image.new("RGB", (30, 30)).save(library / "foto.jpg")
+            self.assertEqual([p.name for p in core.find_images(library)], ["foto.jpg"])
+
     def test_album_in_the_window(self) -> None:
         from PySide6.QtWidgets import QApplication
 

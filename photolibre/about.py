@@ -25,12 +25,16 @@ def manual_path(language: str | None = None) -> Path | None:
     return next((DOCS / name for name in names if (DOCS / name).is_file()), None)
 
 
-def open_manual() -> bool:
-    """Apre il manuale nel browser. False se manca."""
+def open_manual(section: str = "") -> bool:
+    """Apre il manuale nel browser, alla sezione `section` (l'id del titolo) se data.
+    False se manca."""
     path = manual_path()
     if path is None:
         return False
-    return QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+    url = QUrl.fromLocalFile(str(path))
+    if section:
+        url.setFragment(section)
+    return QDesktopServices.openUrl(url)
 
 
 def license_info() -> tuple[str, str]:

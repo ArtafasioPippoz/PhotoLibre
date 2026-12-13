@@ -331,6 +331,27 @@
     riprova con i volti rimasti senza nome.</li>
   <li><span class="btn">Mostra tutti</span> toglie il filtro sulla persona.</li>
 </ul>
+<h3 id="birthdays">Compleanni</h3>
+<p>Con il compleanno delle persone gli eventi intelligenti riconoscono un compleanno dalla data,
+  anche a casa e senza torta. Se il compleanno è nella rubrica si prende da lì, altrimenti si
+  scrive a mano.</p>
+<ol class="steps">
+  <li>Esporta la rubrica in un file .vcf: in Contatti del Mac seleziona tutti i contatti (⌘A),
+    poi <b>File → Esporta → Esporta vCard…</b>; in Google Contatti <b>Esporta → vCard</b>.</li>
+  <li>In <span class="page">Persone</span> premi <span class="btn">Compleanni dalla
+    rubrica…</span> e scegli il file.
+    <p class="see">Una finestra dice a quante persone è stato dato il compleanno e quali sono
+    ancora senza. Vale lo stesso nome anche con nome e cognome invertiti o senza accenti; un nome
+    solo («Anna») vale se in rubrica c’è una sola Anna.</p></li>
+  <li>Per chi non è in rubrica: scegli la persona e scrivi il compleanno nel campo sotto il
+    nome, per esempio <b>6/12/1966</b>, oppure <b>6/12</b> se non sai l’anno; premi Invio.</li>
+  <li>Poi, in <span class="page">Eventi</span>, premi <span class="btn">Eventi
+    intelligenti…</span> o <span class="btn">Ricalcola eventi intelligenti</span>.</li>
+</ol>
+<div class="tip">Il giorno del compleanno, se la persona è nelle foto, la giornata diventa
+  «Compleanno di …» (un concerto o un matrimonio restano quello che sono). Se le foto mostrano
+  una festa con la torta, il festeggiato è chi compie gli anni entro una settimana. La rubrica si
+  legge su questo computer: non va in rete niente.</div>
 
 <h2 id="rate"><span class="n">6</span>Guarda e vota le foto</h2>
 <p>In alto a destra scegli come vedere le foto:</p>
@@ -397,20 +418,25 @@
 </ul>
 <h3>Album e copertine</h3>
 <p>In <span class="page">Eventi</span>, nel riquadro <span class="page">Album</span>, ogni evento ha
-  una copertina: la foto migliore, cioè quella con più persone conosciute (con un nome nella
-  pagina Persone), di buona qualità e votata «Bella»; le foto scartate e le schermate del
-  telefono non contano.</p>
+  una copertina: la locandina del concerto, se c’è, altrimenti la foto migliore, cioè quella
+  con più persone conosciute (con un nome nella pagina Persone), di buona qualità e votata
+  «Bella»; le foto scartate e le schermate del telefono non contano.</p>
+<p>Le locandine dei biglietti TicketOne stanno nella cartella <b>Copertine eventi</b> della
+  libreria, con il giorno davanti al nome («2026-08-13 Caparezza.jpg»): ogni evento di quella
+  sera la usa come copertina. Puoi metterci anche immagini tue, chiamate allo stesso modo.</p>
 <ol class="steps">
   <li>Clicca una copertina: la vista mostra solo le foto di quell’evento. Cliccala di nuovo per
     vederle tutte.</li>
-  <li>Per cambiare la copertina seleziona una foto dell’evento, poi tasto destro sulla copertina
-    → <span class="btn">Usa la foto selezionata come copertina</span>.</li>
+  <li>Per cambiare la copertina: tasto destro su una foto dell’evento →
+    <span class="btn">Usa come copertina di «…»</span>. Oppure seleziona la foto, poi tasto
+    destro sulla copertina → <span class="btn">Usa la foto selezionata come copertina</span>.</li>
   <li>Oppure tasto destro → <span class="btn">Copertina da un’immagine o da un biglietto…</span>
     e scegli un’immagine o il PDF del biglietto (si prende la locandina).</li>
   <li>Tasto destro → <span class="btn">Copertina automatica</span> torna alla foto migliore.</li>
-  <li>Per sciogliere un evento clicca la sua copertina e premi <span class="btn">Sciogli
-    evento</span> sotto l’album (oppure tasto destro → <span class="btn">Sciogli evento</span>):
-    le foto tornano nella loro cartella normale, nessuna foto si cancella.</li>
+  <li>Per sciogliere uno o più eventi clicca le loro copertine (⌘ o Maiuscole per sceglierne più
+    di una) e premi <span class="btn">Sciogli eventi</span> sotto l’album, oppure tasto destro →
+    <span class="btn">Sciogli eventi</span>: le foto tornano nella loro cartella normale,
+    nessuna foto si cancella; le locandine restano nella cartella.</li>
 </ol>
 <h3>Eventi intelligenti</h3>
 <p>PhotoLibre riconosce da solo gli eventi: le foto scattate insieme (lo stesso giorno, o più
@@ -442,7 +468,7 @@
 <div class="tip">Contano solo le foto con la data della fotocamera: la data di creazione di un
   file copiato non dice quando è stata scattata la foto. Nelle città dove scatti di più (casa)
   una giornata qualsiasi non diventa un evento, se non si riconosce che cosa succede.</div>
-<h3>Eventi dai biglietti</h3>
+<h3 id="tickets">Eventi dai biglietti</h3>
 <p>Dai biglietti in PDF di TicketOne PhotoLibre legge artista, luogo, giorno e ora, e trova le
   foto scattate quella sera (da un’ora prima dell’inizio a tre ore e mezza dopo: un concerto dura 2–3 ore; per uno che inizia alle 21 contano anche le foto dopo mezzanotte). Se il biglietto ha
   la locandina, diventa la copertina dell’evento. Il PDF si legge su questo computer: non va
@@ -450,8 +476,8 @@
 <ol class="steps">
   <li>In <span class="page">Eventi</span> premi <span class="btn">Eventi dai biglietti…</span>.</li>
   <li>Scegli uno o più PDF: i biglietti stampa@casa, oppure la pagina <b>I miei eventi</b> del sito
-    TicketOne salvata in PDF (dal browser: Stampa → Salva come PDF), che contiene tutti i
-    concerti degli anni passati. I concerti annullati si saltano.
+    TicketOne salvata in PDF, che contiene tutti i concerti degli anni passati (vedi
+    <a href="#ticketone">Scaricare i PDF da TicketOne</a>). I concerti annullati si saltano.
     <p class="see">Si apre l’elenco dei concerti che hanno foto, con il nome dell’artista.
     Sotto, la locandina (con il bordo colorato) e le miniature.</p></li>
   <li>Togli la spunta a quelli che non vuoi, cambia i nomi con un doppio clic.
@@ -463,6 +489,29 @@
 </ol>
 <div class="tip">Contano solo le foto con la data della fotocamera; le schermate del telefono
   (una notifica, un messaggio) si saltano.</div>
+<h3 id="ticketone">Scaricare i PDF da TicketOne</h3>
+<p>Due modi: un PDF con tutti i concerti di questi anni, oppure il biglietto di una serata (che
+  ha anche la locandina).</p>
+<ol class="steps">
+  <li>Apri <a href="https://www.ticketone.it/dashboard/">ticketone.it/dashboard</a> e accedi col
+    tuo account TicketOne.</li>
+  <li><b>Tutti i concerti in un PDF:</b> nel menu scegli <b>I miei eventi</b>, premi
+    <b>Mostra tutti</b>, poi <b>Clicca qui per visualizzare gli ordini passati</b>, e scorri
+    fino in fondo perché si carichino tutti.</li>
+  <li>Salva la pagina in PDF dal browser: in Chrome ed Edge <b>Stampa</b> (⌘P o Ctrl+P) →
+    Destinazione <b>Salva come PDF</b>; in Safari <b>File → Esporta come PDF</b>; in Firefox
+    <b>Stampa</b> → <b>Salva in PDF</b>.
+    <p class="see">Il PDF ha artista, giorno e ora di ogni concerto; il luogo solo per quelli
+    futuri, e niente locandine.</p></li>
+  <li><b>Il biglietto di una serata:</b> in <b>I miei eventi</b> apri l’ordine e scarica il
+    biglietto stampa@casa. Lo trovi anche nell’email di conferma dell’acquisto, come allegato
+    PDF.</li>
+  <li>In PhotoLibre premi <span class="btn">Eventi dai biglietti…</span> e scegli i PDF: puoi
+    sceglierli tutti insieme, la stessa serata letta da due file conta una volta sola.</li>
+</ol>
+<div class="tip">Dai un nome chiaro al file del biglietto, per esempio «2023 Pink Floyd
+  Legend.pdf»: se sul biglietto il titolo dello spettacolo viene prima dell’artista, PhotoLibre
+  usa la riga che trova nel nome del file.</div>
 <h3>Eventi dai nomi delle cartelle</h3>
 <ol class="steps">
   <li>In <span class="page">Eventi</span> premi <span class="btn">Eventi dai nomi delle cartelle…</span>.

@@ -17,7 +17,7 @@ import sqlite3
 from pathlib import Path
 from typing import Callable
 
-from photolibre import core
+from photolibre import core, i18n
 from photolibre.i18n import _
 
 FOLDER = ".photolibre"
@@ -551,10 +551,17 @@ def event_covers(catalog: core.Catalog) -> dict[str, dict]:
     known = _known_faces(catalog)
     best: dict[str, tuple] = {}
     picked: dict[str, dict] = {}
+    days: dict[str, set[str]] = {}
     for row in catalog.conn.execute(
             "SELECT id, event, quality, rating, src_path, rotation, camera_model, file_name, "
-            "width, height FROM photos WHERE event <> '' ORDER BY date_taken, id"):
+            "width, height, date_taken, date_source FROM photos WHERE event <> '' "
+            "ORDER BY date_taken, id"):
         name = row["event"]
+        if row["date_source"] == "EXIF" and row["date_taken"]:
+            taken = dt.datetime.fromisoformat(row["date_taken"])
+            # dopo mezzanotte è ancora la sera prima (il bis, il ritorno)
+            days.setdefault(name, set()).add(
+                str((taken - dt.timedelta(hours=6)).date()))
         photo = {"photo": row["id"], "path": row["src_path"], "rotation": row["rotation"] or 0}
         cover_id, _file = chosen.get(name.casefold(), (None, None))
         if cover_id == row["id"]:
@@ -564,38 +571,97 @@ def event_covers(catalog: core.Catalog) -> dict[str, dict]:
         points = _cover_points(row, known.get(row["id"], 0))
         if name not in best or points > best[name][0]:
             best[name] = (points, photo)
+    on_day = posters(catalog)
+    folder = cover_folder(catalog)
     covers = {}
     for name in set(best) | set(picked):
         _id, cover_file = chosen.get(name.casefold(), (None, None))
-        path = cover_folder(catalog) / cover_file if cover_file else None
+        path = folder / cover_file if cover_file else None
         if path is not None and path.exists():
             covers[name] = {"file": path}
+        elif name in picked:
+            covers[name] = picked[name]
+        elif poster := _poster_for(name, days.get(name, set()), on_day):
+            covers[name] = {"file": poster}
         else:
-            covers[name] = picked.get(name) or best[name][1]
+            covers[name] = best[name][1]
     return covers
 
 
-def cover_folder(catalog: core.Catalog) -> Path:
-    return Path(catalog.db_path).parent / "covers"
+def _poster_for(name: str, days: set[str], on_day: dict) -> Path | None:
+    """La locandina di quella sera: dello stesso giorno, meglio se dello stesso artista
+    («Caparezza 2026» e «Caparezza»)."""
+    found = [(artist, path) for day in sorted(days) for artist, path in on_day.get(day, [])]
+    if not found:
+        return None
+    wanted = name.casefold()
+    return next((path for artist, path in found if artist.casefold() in wanted
+                 or wanted.startswith(artist.casefold())), found[0][1])
+
+
+_POSTER = re.compile(r"^(\d{4}-\d{2}-\d{2}) (.+)\.jpg$", re.IGNORECASE)
+
+
+def cover_folder(catalog: core.Catalog, create: bool = False) -> Path:
+    """La cartella «Copertine eventi» della libreria: le locandine dei biglietti
+    («2026-08-13 Caparezza.jpg») e le immagini scelte come copertina. Si vede nel Finder:
+    ci si possono mettere locandine a mano, col giorno davanti al nome."""
+    root = root_of(catalog)
+    folder = next((root / name for name in core.COVER_FOLDERS if (root / name).is_dir()),
+                  root / (core.COVER_FOLDERS[0] if i18n.language().startswith("it")
+                          else core.COVER_FOLDERS[1]))
+    old = Path(catalog.db_path).parent / "covers"  # dove stavano prima
+    if create or old.is_dir():
+        folder.mkdir(parents=True, exist_ok=True)
+    if old.is_dir():
+        for file in old.iterdir():
+            if not (folder / file.name).exists():
+                shutil.move(str(file), folder / file.name)
+        shutil.rmtree(old, ignore_errors=True)
+    return folder
+
+
+def posters(catalog: core.Catalog) -> dict[str, list[tuple[str, Path]]]:
+    """Le locandine della cartella delle copertine: giorno ("2026-08-13") -> [(nome,
+    percorso)]."""
+    folder = cover_folder(catalog)
+    found: dict[str, list] = {}
+    if folder.is_dir():
+        for file in sorted(folder.iterdir()):
+            match = _POSTER.match(file.name)
+            if match:
+                found.setdefault(match[1], []).append((match[2], file))
+    return found
+
+
+def save_poster(catalog: core.Catalog, day, artist: str, image) -> Path:
+    """Salva la locandina di un biglietto nella cartella delle copertine (una sola
+    volta per sera e artista) e ne ritorna il percorso."""
+    folder = cover_folder(catalog, create=True)
+    name = re.sub(r'[\\/:*?"<>|]+', " ", artist).strip()[:80] or "evento"
+    target = folder / f"{day:%Y-%m-%d} {name}.jpg"
+    if not target.exists():
+        image.convert("RGB").save(target, quality=92)
+    return target
 
 
 def set_cover(catalog: core.Catalog, name: str, photo_id: int | None = None,
-              image=None) -> None:
-    """La copertina dell'evento: una sua foto, oppure un'immagine (PIL) che si salva
-    nella libreria. Senza niente si torna alla scelta automatica."""
+              image=None, file: Path | None = None) -> None:
+    """La copertina dell'evento: una sua foto, un file della cartella delle copertine
+    (una locandina), oppure un'immagine (PIL) che vi si salva. Senza niente si torna
+    alla scelta automatica."""
     name = add_event(catalog, name)
-    cover_file = None
+    cover_file = Path(file).name if file is not None else None
     if image is not None:
-        folder = cover_folder(catalog)
-        folder.mkdir(parents=True, exist_ok=True)
+        folder = cover_folder(catalog, create=True)
         target = folder / f"{core._safe(name) or 'evento'}.jpg"
         image.convert("RGB").save(target, quality=92)
         cover_file = target.name
     with catalog.conn:
         old = catalog.conn.execute("SELECT cover_file FROM events WHERE name = ?",
                                    (name,)).fetchone()[0]
-        if old and old != cover_file:
-            (cover_folder(catalog) / old).unlink(missing_ok=True)
+        if old and old != cover_file and not _POSTER.match(old):
+            (cover_folder(catalog) / old).unlink(missing_ok=True)  # le locandine restano
         catalog.conn.execute("UPDATE events SET cover_id = ?, cover_file = ? WHERE name = ?",
                              (photo_id, cover_file, name))
 
@@ -631,7 +697,7 @@ def delete_event(catalog: core.Catalog, name: str, progress: Progress = None) ->
     if not left:
         cover = catalog.conn.execute("SELECT cover_file FROM events WHERE name = ?",
                                      (name,)).fetchone()
-        if cover and cover[0]:
+        if cover and cover[0] and not _POSTER.match(cover[0]):  # le locandine restano
             (cover_folder(catalog) / cover[0]).unlink(missing_ok=True)
         with catalog.conn:
             catalog.conn.execute("DELETE FROM events WHERE name = ?", (name,))

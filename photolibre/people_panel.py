@@ -4,14 +4,16 @@ singola) mostra solo le sue foto, con il filtro per persona della finestra princ
 le correzioni sui volti valgono per le foto scelte nella vista."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QCompleter, QGridLayout, QLabel, QListWidget,
-    QListWidgetItem, QMessageBox, QSizePolicy, QToolButton, QWidget,
+    QApplication, QCheckBox, QComboBox, QCompleter, QFileDialog, QGridLayout, QLabel,
+    QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QSizePolicy, QToolButton, QWidget,
 )
 
-from photolibre import core, prefs, sidebar
+from photolibre import birthdays, core, prefs, sidebar
 from photolibre.i18n import _
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -81,6 +83,19 @@ class PeoplePanel:
         completer.activated.connect(self._name_completed)
         self.name_box.lineEdit().returnPressed.connect(self.apply_name)
         self.name_box.activated.connect(lambda _index: self.apply_name())
+        # Il compleanno: dalla rubrica, o scritto qui. Serve agli eventi intelligenti.
+        self.birthday_edit = QLineEdit()
+        self.birthday_edit.setPlaceholderText(_("Birthday: 6/12/1966 or 6/12"))
+        self.birthday_edit.setClearButtonEnabled(True)
+        self.birthday_edit.setToolTip(
+            _("Day and month, the year if you know it. Smart events then recognize the "
+              "birthday from the date, even without a cake"))
+        self.birthday_edit.editingFinished.connect(self.apply_birthday)
+        self.contacts_btn = sidebar.button(
+            _("Birthdays from contacts…"), self.import_contacts,
+            _("Reads a contacts file (.vcf, exported from Contacts on the Mac, Google "
+              "Contacts or the phone) and gives the birthdays to the people with the same "
+              "name. The file is read on this computer"), quiet=True)
         self.discard_btn = sidebar.button(
             _("Discard person"), self.discard,
             _("Unknown or not interesting: hidden, and similar faces found later go with "
@@ -246,6 +261,13 @@ class PeoplePanel:
             widget.setEnabled(person and not discarded)
         if not self.name_box.hasFocus():  # non cancella quello che si sta scrivendo
             self.name_box.setEditText(self._current_name() or "")
+        named = person and not discarded and bool(self._current_name())
+        self.birthday_edit.setEnabled(named)
+        if not self.birthday_edit.hasFocus():
+            day = (self.main.catalog.birthdays().get(self.current_person())
+                   if named and self.main.catalog else None)
+            self.birthday_edit.setText(birthdays.shown(day))
+        self.contacts_btn.setEnabled(bool(self.main.catalog))
         self.all_btn.setEnabled(person)
         self.reject_btn.setEnabled(person and not discarded and bool(self.selected_faces()))
         movable = person and not discarded and bool(self._quick_faces())
@@ -348,6 +370,56 @@ class PeoplePanel:
             return
         self.name_box.clearFocus()
         self._changed(self.main.catalog.name_person(person, name))
+
+    def apply_birthday(self) -> None:
+        """Il compleanno scritto per la persona scelta (vuoto lo toglie)."""
+        person = self.current_person()
+        if person is None or not self._current_name() or not self.main.catalog:
+            return
+        day = birthdays.parse_typed(self.birthday_edit.text())
+        if day is False:
+            self.main.status.setText(_("Birthday not understood: write it like 6/12/1966 "
+                                       "or 6/12."))
+            return
+        if day != self.main.catalog.birthdays().get(person):
+            self.main.catalog.set_birthday(person, day)
+            self.main.status.setText(
+                _("Birthday of {0}: {1}.").format(self._current_name(), birthdays.shown(day))
+                if day else _("Birthday of {0} removed.").format(self._current_name()))
+        self.birthday_edit.setText(birthdays.shown(day))
+
+    def import_contacts(self) -> None:
+        """I compleanni dalla rubrica (.vcf): valgono per le persone con lo stesso nome
+        e prendono il posto di quelli scritti a mano."""
+        catalog = self.main.catalog
+        if not catalog:
+            return
+        path, _filter = QFileDialog.getOpenFileName(
+            self.people, _("Choose the contacts file"), str(Path.home()),
+            _("Contacts (*.vcf *.vcard)"))
+        if not path:
+            return
+        try:
+            contacts = birthdays.read_vcf(Path(path).read_text(encoding="utf-8",
+                                                               errors="replace"))
+        except OSError as exc:
+            QMessageBox.warning(self.people, _("Birthdays from contacts"), str(exc))
+            return
+        named = {p["id"]: p["name"] for p in catalog.people() if p["name"]}
+        found = birthdays.match(contacts, named)
+        for person_id, (_contact, day) in found.items():
+            catalog.set_birthday(person_id, day)
+        missing = sorted((n for i, n in named.items()
+                          if i not in found and i not in catalog.birthdays()), key=str.casefold)
+        lines = [_("{0} birthdays in the contacts; given to {1} people.").format(
+            len(contacts), len(found))]
+        lines += [f"• {named[i]}: {birthdays.shown(day)}" for i, (_c, day) in
+                  sorted(found.items(), key=lambda e: named[e[0]].casefold())][:15]
+        if missing:
+            lines += ["", _("Still without a birthday (write it in the field under the "
+                            "name): {0}").format(", ".join(missing[:20]))]
+        QMessageBox.information(self.people, _("Birthdays from contacts"), "\n".join(lines))
+        self._buttons()
 
     def discard(self) -> None:
         """Scarta la persona scelta (o la recupera, se si stanno guardando le scartate)."""

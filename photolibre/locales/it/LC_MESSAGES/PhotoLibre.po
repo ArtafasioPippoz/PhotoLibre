@@ -4016,3 +4016,84 @@ msgstr "Spunta le righe selezionate, o toglie la spunta se sono già tutte spunt
 
 msgid "merged: {0}"
 msgstr "uniti: {0}"
+
+msgid "How to download the PDFs from TicketOne"
+msgstr "Come scaricare i PDF da TicketOne"
+
+msgid "Opens the manual: the steps on the TicketOne site"
+msgstr "Apre il manuale: i passi da fare sul sito TicketOne"
+
+msgid "Birthday not understood: write it like 6/12/1966 or 6/12."
+msgstr "Compleanno non capito: scrivilo come 6/12/1966 o 6/12."
+
+msgid "Birthday of {0} removed."
+msgstr "Compleanno di {0} tolto."
+
+msgid "Birthday of {0}: {1}."
+msgstr "Compleanno di {0}: {1}."
+
+msgid "Birthday: 6/12/1966 or 6/12"
+msgstr "Compleanno: 6/12/1966 o 6/12"
+
+msgid "Birthdays from contacts"
+msgstr "Compleanni dalla rubrica"
+
+msgid "Birthdays from contacts…"
+msgstr "Compleanni dalla rubrica…"
+
+msgid "Choose the contacts file"
+msgstr "Scegli il file della rubrica"
+
+msgid "Click a cover to see only that event, click again to see all. Right click: choose the cover. The posters of the tickets are in the “Event covers” folder of the library."
+msgstr "Clicca una copertina per vedere solo quell’evento, clicca di nuovo per vederli tutti. Tasto destro: scegli la copertina. Le locandine dei biglietti sono nella cartella «Copertine eventi» della libreria."
+
+msgid "Click the covers of the events to dissolve first (⌘ or Shift for more than one)."
+msgstr "Prima clicca le copertine degli eventi da sciogliere (⌘ o Maiuscole per più di uno)."
+
+msgid "Contacts (*.vcf *.vcard)"
+msgstr "Rubrica (*.vcf *.vcard)"
+
+msgid "Cover of “{0}” changed."
+msgstr "Copertina di «{0}» cambiata."
+
+msgid "Day and month, the year if you know it. Smart events then recognize the birthday from the date, even without a cake"
+msgstr "Giorno e mese, l’anno se lo sai. Gli eventi intelligenti riconoscono allora il compleanno dalla data, anche senza torta"
+
+msgid "Dissolve events"
+msgstr "Sciogli eventi"
+
+msgid "Dissolve {0} events"
+msgstr "Sciogli {0} eventi"
+
+msgid "Dissolve {0} events ({1})? Their {2} photos go back to their normal folder; no photo is deleted."
+msgstr "Sciogliere {0} eventi ({1})? Le loro {2} foto tornano nella loro cartella normale; nessuna foto si cancella."
+
+msgid "Not dissolved, some photos could not be moved: {0}."
+msgstr "Non sciolti, alcune foto non si sono spostate: {0}."
+
+msgid "Reads a contacts file (.vcf, exported from Contacts on the Mac, Google Contacts or the phone) and gives the birthdays to the people with the same name. The file is read on this computer"
+msgstr "Legge un file della rubrica (.vcf, esportato da Contatti del Mac, Google Contatti o dal telefono) e dà i compleanni alle persone con lo stesso nome. Il file si legge su questo computer"
+
+msgid "Select one photo that has an event."
+msgstr "Seleziona una foto che ha un evento."
+
+msgid "Still without a birthday (write it in the field under the name): {0}"
+msgstr "Ancora senza compleanno (scrivilo nel campo sotto il nome): {0}"
+
+msgid "Takes the events chosen in the album (one, or more with ⌘ or Shift) away from all their photos: they go back to their normal folder, no photo is deleted"
+msgstr "Toglie gli eventi scelti nell’album (uno, o più con ⌘ o Maiuscole) da tutte le loro foto: tornano nella loro cartella normale, nessuna foto si cancella"
+
+msgid "Use as cover of “{0}”"
+msgstr "Usa come copertina di «{0}»"
+
+msgid "Use as event cover"
+msgstr "Usa come copertina evento"
+
+msgid "birthday on that day"
+msgstr "compleanno quel giorno"
+
+msgid "{0} birthdays in the contacts; given to {1} people."
+msgstr "{0} compleanni nella rubrica; dati a {1} persone."
+
+msgid "{0} events dissolved: {1} photos back in their folder."
+msgstr "{0} eventi sciolti: {1} foto tornate nella loro cartella."
