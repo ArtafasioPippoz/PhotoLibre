@@ -131,10 +131,14 @@ class EventCovers(QListWidget):
         picture = menu.addAction(_("Cover from an image or a ticket…"))
         automatic = menu.addAction(_("Automatic cover"))
         menu.addSeparator()
+        rename = menu.addAction(_("Rename event…"))
         many = self.chosen_events() if item.isSelected() else [name]
         dissolve = menu.addAction(_("Dissolve event") if len(many) == 1 else
                                   _("Dissolve {0} events").format(len(many)))
         chosen = menu.exec(self.viewport().mapToGlobal(point))
+        if chosen is rename:
+            self.main.rename_event(name)
+            return
         if chosen is dissolve:
             self.main.dissolve_event(many)
             return

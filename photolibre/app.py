@@ -2923,6 +2923,54 @@ class MainWindow(QMainWindow):
                 ", ".join(kept))
         self.status.setText(message)
 
+    def rename_event(self, name: str | None = None) -> None:
+        """Cambia il nome di un evento (dal menu del tasto destro): le foto passano alla
+        cartella col nome nuovo; con il nome di un altro evento, i due si uniscono."""
+        if self._job_running() or not self._src():
+            return
+        if not name:
+            ids = self.selected_ids()
+            names = {self._events.get(i, "") for i in ids} - {""}
+            name = names.pop() if len(names) == 1 else self.event_covers.chosen_event()
+        if not name:
+            self.status.setText(_("Select the photos or the cover of one event first."))
+            return
+        new, ok = QInputDialog.getText(self, _("Rename event"), _("New name of “{0}”:")
+                                       .format(name), QLineEdit.EchoMode.Normal, name)
+        new = " ".join(new.split())
+        if not ok or not new or new == name:
+            return
+        counts = repository.events(self.catalog)
+        other = next((e for e in counts if e.lower() == new.lower()
+                      and e.lower() != name.lower()), None)
+        if other and not self._ask(
+                _("Rename event"), _("“{0}” already exists: merge “{1}” into it?").format(
+                    other, name),
+                _("The {0} photos of “{1}” join the {2} of “{3}”. No photo is deleted.")
+                .format(counts.get(name, 0), name, counts.get(other, 0), other),
+                [_("Merge")]):
+            return
+        self._close_viewer()
+        progress, tick = self._progress(_("Moving photos…"), max(1, counts.get(name, 0)),
+                                        _("Moving"))
+        try:
+            result = repository.rename_event(self.catalog, name, new, tick)
+        except Exception as exc:
+            QMessageBox.critical(self, _("Rename event"), str(exc))
+            return
+        finally:
+            self._finish(progress)
+            self.event_box.setCurrentIndex(0)
+            self.refresh_table()
+            self.event_covers.refresh()
+        if result["failed"]:
+            QMessageBox.warning(self, _("Rename event"), "\n".join(
+                [_("{0} photos could not be moved:").format(result["failed"]),
+                 *result["errors"]]))
+        self.status.setText(
+            (_("“{0}” merged into “{1}”.") if result["merged"] else
+             _("Event “{0}” renamed “{1}”.")).format(name, other or new))
+
     def recompute_tickets(self) -> None:
         self.events_from_tickets(recompute=True)
 
@@ -3715,6 +3763,11 @@ class MainWindow(QMainWindow):
                 action.setChecked(current_rating == rating)
             menu.addAction(_("Remove rating"), lambda: self.rate_selected(None))
             menu.addAction(_("Set event…"), self.set_event)
+            events = {self._events.get(self.photos.photo_id(r), "") for r in rows} - {""}
+            if len(events) == 1:
+                [event_name] = events
+                menu.addAction(_("Rename event “{0}”…").format(event_name),
+                               lambda: self.rename_event(event_name))
             cover = menu.addAction(_("Use as event cover"), self.use_as_cover)
             event = self._events.get(self.photos.photo_id(row), "")
             cover.setEnabled(len(rows) == 1 and bool(event))

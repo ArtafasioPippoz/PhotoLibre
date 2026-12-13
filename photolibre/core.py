@@ -313,7 +313,9 @@ def event_folder(folder: str, old: str, new: str, year: int | None = None) -> st
     old, new = _safe(old), _safe(new)
     if old:
         for suffix in (f"/{old}", f"-{old}"):
-            if folder.endswith(suffix) and len(folder) > len(suffix):
+            # senza badare alle maiuscole: un evento rinominato «Mare» -> «MARE» tiene
+            # la sua cartella
+            if folder.lower().endswith(suffix.lower()) and len(folder) > len(suffix):
                 folder = folder[:-len(suffix)]
                 break
     if not new:

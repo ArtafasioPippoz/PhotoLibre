@@ -26,6 +26,7 @@ class EventFolderTest(unittest.TestCase):
         # le cartelle di prima, accanto all'anno, si riconoscono ancora
         self.assertEqual(core.event_folder("2005-Gita", "Gita", "Mare"), "2005/Mare")
         self.assertEqual(core.event_folder("2005-Gita", "Gita", ""), "2005")
+        self.assertEqual(core.event_folder("2005/Mare", "MARE", "Lago"), "2005/Lago")
         self.assertEqual(core.nested_event_folder("2005-Gita", "Gita"), "2005/Gita")
         # fuori dalle cartelle degli anni: nell'anno, se si sa, mai accanto agli anni
         self.assertEqual(core.event_folder("Old_photos", "", "Gita", 2005), "2005/Gita")
@@ -88,6 +89,42 @@ class EventFolderTest(unittest.TestCase):
             # nessuna cartella d'evento accanto agli anni, in cima alla libreria
             top = {p.name for p in library.iterdir() if p.is_dir()}
             self.assertFalse([name for name in top if "_" in name or "-" in name], top)
+            catalog.conn.close()
+
+    def test_rename_moves_the_folder_and_merges(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp) / "Libreria"
+            catalog = core.Catalog(library / ".photolibre" / "repository.sqlite")
+            for n, name in enumerate(["a.jpg", "b.jpg", "c.jpg"]):
+                path = library / "2005" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"x" * (n + 1))
+                catalog.conn.execute(
+                    "INSERT INTO photos (src_path, src_dir, file_name, dest_folder, date_taken, "
+                    "date_source, quality) VALUES (?, ?, ?, '2005', '2005-07-01 10:00:00', "
+                    "'EXIF', 50)", (str(path), str(library), name))
+            catalog.conn.commit()
+            ids = [r[0] for r in catalog.conn.execute("SELECT id FROM photos ORDER BY id")]
+            repository.set_event(catalog, ids[:2], "Gita 2005")
+            repository.set_event(catalog, ids[2:], "Mare 2005")
+            repository.set_event_source(catalog, "Gita 2005", repository.SMART)
+            result = repository.rename_event(catalog, "Gita 2005", "Lago di Como 2005")
+            self.assertEqual((result["changed"], result["merged"], result["renamed"]),
+                             (2, False, True))
+            self.assertTrue((library / "2005" / "Lago_di_Como_2005" / "a.jpg").is_file())
+            self.assertFalse((library / "2005" / "Gita_2005").exists())
+            events = repository.events(catalog)
+            self.assertEqual(events, {"Lago di Como 2005": 2, "Mare 2005": 1})
+            # rinominato a mano: un ricalcolo degli eventi intelligenti non lo tocca
+            self.assertEqual(repository.events_from_source(catalog, repository.SMART), {})
+            # solo maiuscole: cambia il nome, non la cartella
+            repository.rename_event(catalog, "Mare 2005", "MARE 2005")
+            self.assertIn("MARE 2005", repository.events(catalog))
+            # col nome di un altro evento: si uniscono
+            result = repository.rename_event(catalog, "MARE 2005", "lago di como 2005")
+            self.assertTrue(result["merged"])
+            self.assertEqual(repository.events(catalog), {"Lago di Como 2005": 3})
+            self.assertTrue((library / "2005" / "Lago_di_Como_2005" / "c.jpg").is_file())
             catalog.conn.close()
 
 

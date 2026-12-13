@@ -711,6 +711,52 @@ def delete_event(catalog: core.Catalog, name: str, progress: Progress = None) ->
     return count
 
 
+def rename_event(catalog: core.Catalog, old: str, new: str,
+                 progress: Progress = None) -> dict:
+    """Cambia il nome dell'evento: le foto passano alla cartella col nome nuovo, dentro
+    l'anno; la copertina resta. Se il nome è già di un altro evento, i due si uniscono.
+    Rinominato a mano, un ricalcolo non lo rifà più (source vuoto).
+    Ritorna i conteggi di set_event, più merged e renamed (il vecchio nome è sparito)."""
+    _event_table(catalog)
+    new = " ".join(new.split())
+    if not new:
+        raise ValueError(_("The event needs a name."))
+    count = {"changed": 0, "failed": 0, "errors": [], "merged": False, "renamed": False}
+    if new == old:
+        return count
+    ids = [r[0] for r in catalog.conn.execute("SELECT id FROM photos WHERE event = ?", (old,))]
+    existing = catalog.conn.execute("SELECT name FROM events WHERE name = ?",
+                                    (new,)).fetchone()
+    if existing and existing[0].lower() == old.lower():
+        # solo maiuscole: le cartelle (su Mac le stesse) restano, cambia il nome
+        with catalog.conn:
+            catalog.conn.execute("UPDATE events SET name = ?, source = NULL WHERE name = ?",
+                                 (new, old))
+            catalog.conn.execute("UPDATE photos SET event = ? WHERE event = ?", (new, old))
+        count.update(changed=len(ids), renamed=True)
+        return count
+    merged = existing is not None
+    if not merged:
+        with catalog.conn:  # il nuovo prende copertina e data del vecchio
+            catalog.conn.execute(
+                "INSERT INTO events (name, created_at, cover_id, cover_file, source) "
+                "SELECT ?, created_at, cover_id, cover_file, NULL FROM events WHERE name = ?",
+                (new, old))
+    result = set_event(catalog, ids, new, progress)
+    count.update(result, merged=merged)
+    left = catalog.conn.execute("SELECT COUNT(*) FROM photos WHERE event = ?",
+                                (old,)).fetchone()[0]
+    if not left:
+        cover = catalog.conn.execute("SELECT cover_file FROM events WHERE name = ?",
+                                     (old,)).fetchone()
+        if merged and cover and cover[0] and not _POSTER.match(cover[0]):
+            (cover_folder(catalog) / cover[0]).unlink(missing_ok=True)  # non serve più
+        with catalog.conn:
+            catalog.conn.execute("DELETE FROM events WHERE name = ?", (old,))
+        count["renamed"] = True
+    return count
+
+
 def drop_empty_events(catalog: core.Catalog) -> list[str]:
     """Cancella dall'elenco gli eventi rimasti senza foto (dopo un ricalcolo, uno
     spostamento): occupano il nome e costringono il nuovo evento ad aggiungere la data."""

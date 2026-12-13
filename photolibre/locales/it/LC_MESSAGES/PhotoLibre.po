@@ -4226,3 +4226,30 @@ msgstr "Festività"
 
 msgid "The date gives the name: Christmas, New Year's Eve, Easter, Ferragosto"
 msgstr "La data dà il nome: Natale, Capodanno, Pasqua, Ferragosto"
+
+msgid "Event “{0}” renamed “{1}”."
+msgstr "Evento «{0}» rinominato «{1}»."
+
+msgid "New name of “{0}”:"
+msgstr "Nuovo nome di «{0}»:"
+
+msgid "Rename event"
+msgstr "Rinomina evento"
+
+msgid "Rename event “{0}”…"
+msgstr "Rinomina evento «{0}»…"
+
+msgid "Rename event…"
+msgstr "Rinomina evento…"
+
+msgid "Select the photos or the cover of one event first."
+msgstr "Prima seleziona le foto o la copertina di un evento."
+
+msgid "The {0} photos of “{1}” join the {2} of “{3}”. No photo is deleted."
+msgstr "Le {0} foto di «{1}» si aggiungono alle {2} di «{3}». Nessuna foto viene cancellata."
+
+msgid "“{0}” already exists: merge “{1}” into it?"
+msgstr "«{0}» esiste già: unire «{1}» a questo evento?"
+
+msgid "“{0}” merged into “{1}”."
+msgstr "«{0}» unito a «{1}»."

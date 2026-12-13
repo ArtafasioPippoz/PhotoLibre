@@ -1031,6 +1031,26 @@ class EnhanceTest(unittest.TestCase):
         self.assertTrue(upscale.fits(4000, 3000, 2))
 
 
+class RenameEventTest(unittest.TestCase):
+    def test_rename_from_the_right_click(self) -> None:
+        from photolibre import repository
+        import photolibre.app as app_module
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            ids = EnhanceTest._library(self, window, tmp)
+            catalog = window.catalog
+            repository.set_event(catalog, [ids["single"]], "Gita 2024")
+            window.refresh_table()
+            window._select_ids({ids["single"]})
+            texts = [a.text() for a in window.row_menu().actions()]
+            self.assertIn("Rename event “Gita 2024”…", texts)
+            with mock.patch.object(app_module.QInputDialog, "getText",
+                                   return_value=("Lago 2024", True)):
+                window.rename_event("Gita 2024")
+            self.assertEqual(catalog.row(ids["single"])["event"], "Lago 2024")
+            self.assertIn("Lago_2024", catalog.row(ids["single"])["src_path"])
+            self.assertNotIn("Gita 2024", repository.events(catalog))
+
+
 class PlaceTest(unittest.TestCase):
     def test_find_only_real_places(self) -> None:
         from photolibre import places
