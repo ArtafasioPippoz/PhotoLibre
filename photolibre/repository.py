@@ -71,8 +71,10 @@ def open_repository(root: Path) -> core.Catalog:
 def _follow_folder(catalog: core.Catalog, root: Path) -> None:
     found = catalog.conn.execute("SELECT value FROM meta WHERE key='root'").fetchone()
     old = found[0] if found else None
+    if old == str(root):
+        return  # niente da scrivere: a ogni avvio un salvataggio sul disco esterno costa secondi
     with catalog.conn:
-        if old and old != str(root):
+        if old:
             prefix = old.rstrip(os.sep) + os.sep
             catalog.conn.execute(
                 "UPDATE photos SET src_path = ? || substr(src_path, ?), src_dir = ? "
@@ -476,6 +478,8 @@ def _event_table(catalog: core.Catalog) -> None:
         catalog.conn.execute("CREATE INDEX IF NOT EXISTS photos_event ON photos(event)")
         catalog.conn.execute("CREATE INDEX IF NOT EXISTS faces_cover "
                              "ON faces(person_id, photo_id, ignored)")
+        # I conteggi all'avvio leggono i dati visivi senza le impronte CLIP: l'indice basta.
+        catalog.conn.execute(core.VISUAL_LIGHT_INDEX)
         catalog.conn.execute(
             "INSERT OR IGNORE INTO events (name, created_at) "
             "SELECT DISTINCT event, datetime('now') FROM photos WHERE event <> ''")
@@ -519,9 +523,11 @@ def _cover_points(row, known: int) -> int:
 
 def _known_faces(catalog: core.Catalog) -> dict[int, int]:
     """Foto -> quante persone con un nome ci sono."""
+    # Prima le persone, poi i loro volti dall'indice faces_cover: così non si leggono le
+    # righe dei volti (con le impronte), che a disco freddo costano secondi.
     return {r[0]: r[1] for r in catalog.conn.execute(
-        """SELECT f.photo_id, COUNT(DISTINCT f.person_id) FROM faces f
-           JOIN people pe ON pe.id = f.person_id
+        """SELECT f.photo_id, COUNT(DISTINCT f.person_id) FROM people pe
+           CROSS JOIN faces f ON f.person_id = pe.id
            WHERE f.ignored = 0 AND pe.discarded = 0 AND pe.name IS NOT NULL AND pe.name <> ''
            GROUP BY f.photo_id""")}
 

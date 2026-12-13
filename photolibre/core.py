@@ -590,10 +590,11 @@ class Catalog:
         self.conn.execute("UPDATE photos SET status=? WHERE id=?", (f"errore: {message}"[:200], row_id))
 
     def visual(self) -> dict[int, sqlite3.Row]:
-        """Dati visivi per id (senza embedding: si leggono con embeddings())."""
+        """Dati visivi per id (senza embedding: si leggono con embeddings()). Si leggono
+        dall'indice VISUAL_LIGHT_INDEX, senza toccare le righe con le impronte."""
         return {r["photo_id"]: r for r in self.conn.execute(
             "SELECT photo_id, size_bytes, rotation, phash, dhash, sha256, sha_size, "
-            "embedding IS NOT NULL AS analyzed FROM visual")}
+            "(embedding IS NOT NULL) AS analyzed FROM visual")}
 
     def embeddings(self, row_ids: list[int]) -> dict[int, bytes]:
         found: dict[int, bytes] = {}
@@ -1093,6 +1094,11 @@ def check_rotations(catalog: Catalog, src: Path, only_missing: bool,
     finally:
         catalog.commit()
     return done, proposed, failed
+
+
+# Tutte le colonne che legge Catalog.visual(): l'indice basta alla lettura.
+VISUAL_LIGHT_INDEX = ("CREATE INDEX IF NOT EXISTS visual_light ON visual(photo_id, size_bytes, "
+                      "rotation, phash, dhash, sha256, sha_size, (embedding IS NOT NULL))")
 
 
 def _needs_visual(row, data) -> bool:
