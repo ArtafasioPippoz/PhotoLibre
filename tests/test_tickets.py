@@ -178,15 +178,23 @@ class PosterTest(unittest.TestCase):
             image = Image.new("RGB", (222, 222), colour)
             image.paste((255, 255, 255), (0, 0, 60, 60))
             return image
+        banner = Image.new("RGB", (1054, 408), "green")  # largo: sconfina nella scheda a destra
+        banner.paste((255, 255, 255), (0, 0, 60, 60))
         page = FakePage([("frame", Image.new("RGB", (334, 296), (60, 60, 60)), 328, 5954, 334, 296),
+                         ("blur", Image.effect_noise((1732, 1488), 40).convert("RGB"),
+                          -371, 5402, 1732, 1488),  # lo sfondo sfocato, grande come la pagina
                          ("a", picture("red"), 404, 6056, 180, 180),
-                         ("b", picture("blue"), 1120, 6056, 180, 180)])
+                         ("c", banner, 845, 6044, 527, 204),
+                         ("b", picture("blue"), 1478, 6056, 180, 180)])
         page.texts = [("giovedì, 13/07/2017, 21", 352, 5978),
                       ("martedì, 07/11/2017, 19", 709, 5978),  # senza foto
-                      ("venerdì, 04/05/2018, 21", 1067, 5978)]
+                      ("venerdì, 04/05/2018, 21", 1067, 5978),  # il banner, tagliato
+                      ("sabato, 05/05/2018, 21", 1424, 5978)]
         found = tickets.card_pictures(page)
         self.assertEqual([(key, im.getpixel((100, 100))) for key, im in found],
-                         [((2017, 7, 13, 21), (255, 0, 0)), ((2018, 5, 4, 21), (0, 0, 255))])
+                         [((2017, 7, 13, 21), (255, 0, 0)), ((2018, 5, 4, 21), (0, 128, 0)),
+                          ((2018, 5, 5, 21), (0, 0, 255))])
+        self.assertLess(found[1][1].width, 1054)  # solo la parte che si vede nella scheda
 
     def test_poster_rebuilt_from_tiles(self) -> None:
         """Una locandina divisa in quattro riquadri si rimette insieme; lo sfondo chiaro,

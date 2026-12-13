@@ -241,24 +241,36 @@ def card_pictures(page) -> list[tuple[tuple, Image.Image]]:
         return []
     found = []
     for key, x, y in dates:
+        # la testata della scheda: sopra la data, larga quanto la scheda
+        left, bottom, right, top = x - 24, y + 40, x + 310, y + 260
         best = None
         for name, (a, b, c, d, e, f) in placed:
-            # sopra la data (fino a 250 punti), che comincia poco a sinistra della foto
-            if b or c or not 60 <= a <= 400 or not 0.6 < a / d < 1.7 \
-                    or not 0 <= f - y <= 250 or not x - 20 <= e <= x + 150:
+            if b or c or name not in images or a > 700 or d > 260 or a < 60 or d < 60:
+                continue  # ruotate, gli sfondi sfocati grandi come la pagina, le cornici
+            wide = min(e + a, right) - max(e, left)
+            high = min(f + d, top) - max(f, bottom)
+            if wide <= 0 or high <= 0 or wide * high < 0.25 * (right - left) * (top - bottom):
                 continue
-            if best is None or f - y < best[0]:
-                best = (f - y, name)
-        if best is None or best[1] not in images:
+            if not (left <= e + a / 2 <= right and bottom <= f + d / 2 <= top):
+                continue  # un banner largo della scheda accanto, che sconfina
+            # vince l'ultima disegnata: è quella sopra
+            best = (wide * high, name, (a, d, e, f), (max(e, left), max(f, bottom),
+                                                      min(e + a, right), min(f + d, top)))
+        if best is None:
             continue
+        _area, name, (a, d, e, f), (x0, y0, x1, y1) = best
         try:
-            picture = images[best[1]].image.convert("RGB")
+            picture = images[name].image.convert("RGB")
         except Exception:
             continue
         if min(picture.size) < 120 or ImageStat.Stat(picture.convert("L")).stddev[0] < 8 \
                 or is_ad(picture):
             continue
-        found.append((key, picture))
+        # Solo la parte che si vede nella scheda (un banner largo è tagliato ai lati).
+        sx, sy = picture.width / a, picture.height / d
+        picture = picture.crop((round((x0 - e) * sx), round((f + d - y1) * sy),
+                                round((x1 - e) * sx), round((f + d - y0) * sy)))
+        found.append((key, _trim(picture)))
     return found
 
 
