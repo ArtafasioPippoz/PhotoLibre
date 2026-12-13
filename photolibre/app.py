@@ -38,6 +38,7 @@ from photolibre.geometry_dialog import GeometryDialog
 from photolibre.duplicates_view import DuplicatesView
 from photolibre.events_dialog import ASSIGN as ASSIGN_EVENT, DELETE as DELETE_EVENT
 from photolibre.events_dialog import EventsDialog, SetEventDialog
+from photolibre.smart_events_dialog import SmartEventsDialog
 from photolibre import discarded_dialog, gallery
 from photolibre.discarded_dialog import DiscardedDialog
 from photolibre.place_dialog import PlaceDialog
@@ -48,7 +49,7 @@ from photolibre.people_panel import PeoplePanel
 from photolibre.preferences import PreferencesDialog
 from photolibre.viewer import PhotoViewer
 from photolibre import about, background, cloud, i18n, repository, upscale
-from photolibre import thumbs, tools
+from photolibre import smart_events, thumbs, tools, visual
 from photolibre.i18n import _
 
 NO_ORIGINALS = (_("No originals in this Photos library (thumbnails are skipped): with iCloud "
@@ -1403,6 +1404,15 @@ class MainWindow(QMainWindow):
             primary=True))
         note = _label(_("With photos selected only those, otherwise every photo without an "
                         "event. You see the names before they are set."), muted="true")
+        note.setWordWrap(True)
+        panel.section(_("Smart events"), sidebar.tool(
+            "wand", colour, _("Smart events…"),
+            _("By date: concert, birthday, sea… with place and folder"), self.smart_events,
+            _("Groups the photos taken together and names each group from what they show "
+              "(concert, birthday, sea…), the place, the original folder and who is there. "
+              "Needs “Analyze images”; works on this computer")), note)
+        note = _label(_("Dates are removed from folder names; camera and phone folders are "
+                        "skipped."), muted="true")
         note.setWordWrap(True)
         panel.section(_("From folder names"), sidebar.tool(
             "folder", colour, _("Events from folder names…"),
@@ -2761,7 +2771,53 @@ class MainWindow(QMainWindow):
         dialog = EventsDialog(proposals, self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        chosen = dialog.chosen()
+        self._apply_events(dialog.chosen())
+
+    def smart_events(self) -> None:
+        """Propone gli eventi dai gruppi di foto scattate insieme (smart_events)."""
+        if self._job_running() or not self._src():
+            return
+        wanted = set(self.selected_ids())
+        root = self._root()
+
+        def work(catalog, tick):
+            every = catalog.rows(root, light=True)
+            rows = [r for r in every if (r["id"] in wanted if wanted else not r["event"])]
+            tick(1, 3, _("loading the model"))
+            vectors = {i: visual.to_vector(b)
+                       for i, b in catalog.embeddings([r["id"] for r in rows]).items()}
+            if vectors:  # senza foto analizzate il modello non serve
+                smart_events.kind_vectors()
+            tick(2, 3, _("recognizing the events"))
+            proposals = smart_events.propose(
+                rows, vectors, catalog.photo_people(), repository.event_from_folder,
+                set(repository.events(catalog)), smart_events.home_cities(every))
+            return {"proposals": proposals, "analyzed": len(vectors), "rows": len(rows),
+                    "photos": {r["id"]: (r["src_path"], r["rotation"] or 0) for r in rows}}
+
+        def finished(result, stopped, error) -> None:
+            if error:
+                QMessageBox.critical(self, _("Smart events"), str(error))
+                return
+            if stopped or not result:
+                return
+            if not result["proposals"]:
+                self.status.setText(_("No event found: they need photos with the camera "
+                                      "date, at least {0} taken together.").format(
+                                          smart_events.MIN_PHOTOS))
+                return
+            if result["analyzed"] < result["rows"]:
+                self.status.setText(_("{0} photos are not analyzed yet: their kind of event "
+                                      "is not recognized (run “Analyze images”).").format(
+                                          result["rows"] - result["analyzed"]))
+            dialog = SmartEventsDialog(result["proposals"], result["photos"], self)
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                self._apply_events(dialog.chosen())
+
+        self._start_job(_("Smart events…"), _("Smart events:"), work, finished)
+
+    def _apply_events(self, chosen: list[tuple[str, list[int]]]) -> None:
+        """Dà a ogni gruppo di foto il suo evento (e la cartella), con l'avanzamento."""
         total = sum(len(group) for _name, group in chosen)
         self._close_viewer()
         progress, tick = self._progress(_("Moving photos…"), total, _("Moving"))

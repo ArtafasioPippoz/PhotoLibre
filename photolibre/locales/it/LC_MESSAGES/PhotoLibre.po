@@ -3782,3 +3782,108 @@ msgstr "Di ogni gruppo resta la foto migliore (più pixel, poi qualità); ogni a
 
 msgid "No copy is ticked “Delete”: tick the copies to remove under their thumbnails."
 msgstr "Nessuna copia ha la spunta «Cancella»: spunta sotto le miniature le copie da togliere."
+
+msgid "Amusement park"
+msgstr "Luna park"
+
+msgid "Birthday"
+msgstr "Compleanno"
+
+msgid "Carnival"
+msgstr "Carnevale"
+
+msgid "Ceremony"
+msgstr "Cerimonia"
+
+msgid "Christmas"
+msgstr "Natale"
+
+msgid "Concert"
+msgstr "Concerto"
+
+msgid "Dinner"
+msgstr "Cena"
+
+msgid "Graduation"
+msgstr "Laurea"
+
+msgid "Match"
+msgstr "Partita"
+
+msgid "Mountains"
+msgstr "Montagna"
+
+msgid "Museum"
+msgstr "Museo"
+
+msgid "Party"
+msgstr "Festa"
+
+msgid "Sea"
+msgstr "Mare"
+
+msgid "Snow"
+msgstr "Neve"
+
+msgid "Trip"
+msgstr "Gita"
+
+msgid "Wedding"
+msgstr "Matrimonio"
+
+msgid "Zoo"
+msgstr "Zoo"
+
+msgid "By date: concert, birthday, sea… with place and folder"
+msgstr "Per data: concerto, compleanno, mare… con luogo e cartella"
+
+msgid "Dates are removed from folder names; camera and phone folders are skipped."
+msgstr "Dai nomi delle cartelle si tolgono le date; le cartelle di fotocamere e telefoni si saltano."
+
+msgid "Groups the photos taken together and names each group from what they show (concert, birthday, sea…), the place, the original folder and who is there. Needs “Analyze images”; works on this computer"
+msgstr "Raggruppa le foto scattate insieme e dà a ogni gruppo un nome da ciò che mostrano (concerto, compleanno, mare…), dal luogo, dalla cartella d’origine e da chi c’è. Serve «Analizza immagini»; tutto avviene su questo computer"
+
+msgid "No event found: they need photos with the camera date, at least {0} taken together."
+msgstr "Nessun evento trovato: servono foto con la data della fotocamera, almeno {0} scattate insieme."
+
+msgid "Opens a search in your browser with the kind of event, the town and the day: who played, which match it was. Nothing is sent until you press it."
+msgstr "Apre nel browser una ricerca con il tipo di evento, la città e il giorno: chi suonava, che partita era. Non parte niente finché non lo premi."
+
+msgid "Photos taken together (the same day, or several days in the same place away from home) are one event. The name comes from what the photos show, the place, the original folder and, for a birthday, who is there. Double-click a name to change it, untick the ones you do not want."
+msgstr "Le foto scattate insieme (lo stesso giorno, o più giorni nello stesso posto lontano da casa) sono un evento. Il nome viene da ciò che mostrano le foto, dal luogo, dalla cartella d’origine e, per un compleanno, da chi c’è. Fai doppio clic su un nome per cambiarlo, togli la spunta a quelli che non vuoi."
+
+msgid "Search the web"
+msgstr "Cerca sul web"
+
+msgid "Set {0} events on {1} photos"
+msgstr "Assegna {0} eventi a {1} foto"
+
+msgid "Smart events"
+msgstr "Eventi intelligenti"
+
+msgid "Smart events:"
+msgstr "Eventi intelligenti:"
+
+msgid "Smart events…"
+msgstr "Eventi intelligenti…"
+
+msgid "When"
+msgstr "Quando"
+
+msgid "Why this name"
+msgstr "Perché questo nome"
+
+msgid "folder “{0}”"
+msgstr "cartella «{0}»"
+
+msgid "loading the model"
+msgstr "caricamento del modello"
+
+msgid "recognizing the events"
+msgstr "riconoscimento degli eventi"
+
+msgid "{0} in {1}"
+msgstr "{0} a {1}"
+
+msgid "{0} photos are not analyzed yet: their kind of event is not recognized (run “Analyze images”)."
+msgstr "{0} foto non sono ancora analizzate: per loro il tipo di evento non si riconosce (usa «Analizza immagini»)."

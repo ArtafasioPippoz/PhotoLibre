@@ -510,18 +510,28 @@ _FOLDER_DATE = re.compile(
     r"(?<!\d)(?:(?:19|20)\d{2}[-_. ]?[01]\d(?:[-_. ]?[0-3]\d)?"
     r"|[0-3]?\d[-_.][01]?\d[-_.](?:19|20)?\d{2}"
     r"|(?:19|20)\d{2})(?!\d)")
+# Date in parole: «5 luglio», «agosto», «12 March», «Sept».
+_MONTHS = (r"gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|"
+           r"novembre|dicembre|january|february|march|april|may|june|july|august|"
+           r"september|october|november|december|gen|feb|mar|apr|mag|giu|lug|ago|set|ott|"
+           r"nov|dic|jan|jun|jul|aug|sep|sept|oct|dec")
+_WORD_DATE = re.compile(rf"(?<![^\W\d_])(?:[0-3]?\d\s*)?(?:{_MONTHS})(?![^\W\d_])",
+                        re.IGNORECASE)
 # Cartelle di fotocamere, telefoni e programmi: non dicono niente dell'evento.
 _GENERIC_FOLDER = re.compile(
     r"^(?:dcim|\d{3}[a-z_]*|camera|camera roll|rullino|foto|photos?|pictures?|immagini|"
     r"images?|img|download[s]?|screenshots?|desktop|documents?|whatsapp.*|"
     r"telegram.*|new folder|nuova cartella|untitled.*|senza titolo.*|misc|varie|"
+    r"iphone.*|ipad.*|android|phone|telefono|cellulare|camera uploads|caricamenti.*|"
+    r"google (?:photos|foto)|icloud.*|onedrive|dropbox|takeout|backup.*|export.*|"
+    r"nuovo album|[@#].*|recycle.*|foto ?cell.*|cell(?:ulare)? .*|"
     r"\d+)$", re.IGNORECASE)
 
 
 def event_from_folder(name: str) -> str:
     """Il nome dell'evento da quello di una cartella, senza date e separatori:
     «2023-08 Vacanze Sardegna» -> «Vacanze Sardegna». Vuoto se non dice niente."""
-    text = _FOLDER_DATE.sub(" ", name or "")
+    text = _WORD_DATE.sub(" ", _FOLDER_DATE.sub(" ", name or ""))
     text = re.sub(r"[_]+", " ", text)
     text = re.sub(r"\s+", " ", text).strip(" -–—_.,;:()[]")
     text = text.strip()
