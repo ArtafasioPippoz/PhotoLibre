@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhotoLibre — Step-by-step manual</title>
+<style>
+  :root {
+    --bg: #fbfbfd; --card: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --line: #e3e3e8;
+    --accent: #0a63d1; --good: #d99a00; --review: #0a63d1; --discard: #d70015; --tip: #eef5ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e; --card: #2c2c2e; --text: #f2f2f7; --muted: #a1a1a6; --line: #3a3a3c;
+      --accent: #64b0ff; --good: #ffcc33; --review: #64b0ff; --discard: #ff6961; --tip: #1f2a3a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { margin-bottom: 28px; }
+  h1 { font-size: 2em; margin: 0 0 4px; }
+  .subtitle { color: var(--muted); margin: 0; }
+  .lang { float: right; font-size: .9em; }
+  h2 {
+    font-size: 1.25em; margin: 36px 0 10px; padding-top: 8px; border-top: 1px solid var(--line);
+  }
+  h2 .n {
+    display: inline-block; min-width: 1.7em; height: 1.7em; line-height: 1.7em; margin-right: 8px;
+    border-radius: 50%; background: var(--accent); color: #fff; text-align: center; font-size: .8em;
+  }
+  h3 { font-size: 1.05em; margin: 20px 0 6px; }
+  p, ul, ol { margin: 6px 0 10px; }
+  li { margin: 3px 0; }
+  a { color: var(--accent); }
+  nav {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 20px; columns: 2; column-gap: 32px;
+  }
+  nav a { display: block; text-decoration: none; padding: 2px 0; }
+  .btn {
+    display: inline-block; padding: 0 7px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--card); font-weight: 600; font-size: .92em; white-space: nowrap;
+  }
+  .page { font-weight: 600; color: var(--accent); }
+  kbd {
+    display: inline-block; min-width: 1.6em; padding: 0 6px; border: 1px solid var(--line);
+    border-bottom-width: 2px; border-radius: 5px; background: var(--card); text-align: center;
+    font: 600 .88em ui-monospace, Menlo, Consolas, monospace;
+  }
+  .tip {
+    background: var(--tip); border-left: 4px solid var(--accent); border-radius: 8px;
+    padding: 10px 14px; margin: 12px 0;
+  }
+  .good { color: var(--good); font-weight: 700; }
+  .review { color: var(--review); font-weight: 700; }
+  .discard { color: var(--discard); font-weight: 700; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; }
+  td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .9em; }
+  footer { margin-top: 48px; color: var(--muted); font-size: .9em; }
+  @media (max-width: 600px) { nav { columns: 1; } }
+  .see {
+    color: var(--muted); font-size: .95em; margin: 2px 0 6px;
+  }
+  .see::before { content: "→ "; }
+  ol.steps > li { margin: 8px 0; }
+  .warn {
+    background: #fff4e5; border-left: 4px solid #e4570b; border-radius: 8px;
+    padding: 10px 14px; margin: 12px 0;
+  }
+  @media (prefers-color-scheme: dark) { .warn { background: #3a2a1a; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <a class="lang" href="manuale.html" lang="it">Italiano</a>
+  <h1>PhotoLibre</h1>
+  <p class="subtitle">Step-by-step manual: install, tidy up, rate and clean up your photos.</p>
+</header>
+
+<div class="tip"><b>How to read this manual.</b> Every task is a numbered list: do the steps in
+  order, one at a time. Grey lines that start with → tell you what you should see. Words in a
+  <span class="btn">box</span> are buttons; words in <span class="page">blue</span> are the pages
+  in the bar on the left of the window.</div>
+
+<nav aria-label="Contents">
+  <a href="#install">0. Install PhotoLibre</a>
+  <a href="#firsttime">Your first time, in 10 steps</a>
+  <a href="#start">The window at a glance</a>
+  <a href="#library">1. Create or open the library</a>
+  <a href="#import">2. Import your photos</a>
+  <a href="#analyze">3. Analyze</a>
+  <a href="#duplicates">4. Duplicates</a>
+  <a href="#people">5. People</a>
+  <a href="#rate">6. View and rate photos</a>
+  <a href="#editor">7. Preview and adjustments</a>
+  <a href="#events">8. Events and places</a>
+  <a href="#filters">9. Filters and search</a>
+  <a href="#enhance">10. Enhance</a>
+  <a href="#cleanup">11. Clean up and Undo</a>
+  <a href="#export">12. Export</a>
+  <a href="#preferences">13. Preferences</a>
+  <a href="#problems">Problems and answers</a>
+  <a href="#privacy">Privacy</a>
+  <a href="#keys">Useful keys</a>
+</nav>
+
+<h2 id="install"><span class="n">0</span>Install PhotoLibre</h2>
+<p>Download the file for your computer from the
+  <a href="https://github.com/ArtafasioPippoz/PhotoLibre/releases/latest">download page</a>.
+  You do not need to install anything else: Python and all the libraries are already inside.</p>
+<table>
+  <tr><th>Your computer</th><th>Normal installation</th><th>Portable (USB drive, no installation)</th></tr>
+  <tr><td>Mac with Apple chip (M1, M2, M3…)</td><td><code>PhotoLibre-Mac.dmg</code></td><td><code>PhotoLibre-Mac-Portable.zip</code></td></tr>
+  <tr><td>Windows 10 or 11</td><td><code>PhotoLibre-Windows-Setup.exe</code></td><td><code>PhotoLibre-Windows-Portable.zip</code></td></tr>
+  <tr><td>Linux (PC)</td><td><code>PhotoLibre-Linux-Installer.run</code></td><td><code>PhotoLibre-Linux-Portable.tar.gz</code></td></tr>
+</table>
+<p>Not sure which Mac you have? Click the Apple menu  › <b>About This Mac</b>: next to
+  <b>Chip</b> it says “Apple M…”. If it says “Intel”, PhotoLibre cannot run on it.</p>
+
+<h3>Mac</h3>
+<ol class="steps">
+  <li>Double-click <code>PhotoLibre-Mac.dmg</code> in your Downloads folder.
+    <p class="see">A window opens with a <b>PhotoLibre</b> folder and an <b>Applications</b> folder.</p></li>
+  <li>Drag the <b>PhotoLibre</b> folder onto the <b>Applications</b> folder and wait for the copy to finish.</li>
+  <li>Open Finder › <b>Applications</b> › <b>PhotoLibre</b> and double-click <b>PhotoLibre.app</b>.</li>
+  <li>If macOS says it cannot check the app: open  › <b>System Settings</b> ›
+    <b>Privacy &amp; Security</b>, scroll down and press <span class="btn">Open Anyway</span>, then
+    confirm. This is needed only the first time.</li>
+  <li>To keep it handy, drag <b>PhotoLibre.app</b> to the Dock. Do not move it out of its folder.</li>
+</ol>
+
+<h3>Windows</h3>
+<ol class="steps">
+  <li>Double-click <code>PhotoLibre-Windows-Setup.exe</code>.</li>
+  <li>If a blue window says “Windows protected your PC”: click <b>More info</b>, then
+    <span class="btn">Run anyway</span>.</li>
+  <li>Press <span class="btn">Next</span> on each page, then <span class="btn">Install</span>.
+    No administrator password is needed.</li>
+  <li>At the end leave <b>Launch PhotoLibre</b> ticked and press <span class="btn">Finish</span>.
+    <p class="see">Next times, open PhotoLibre from the Start menu.</p></li>
+</ol>
+
+<h3>Linux</h3>
+<ol class="steps">
+  <li>Open a terminal in the folder with the download (usually <code>Downloads</code>).</li>
+  <li>Type <code>sh PhotoLibre-Linux-Installer.run</code> and press <kbd>Enter</kbd>.
+    <p class="see">PhotoLibre goes into <code>~/.local/share/PhotoLibre</code> and appears in the applications menu.</p></li>
+  <li>Open it from the applications menu (it is under Graphics).</li>
+</ol>
+
+<h3>Portable version (any system)</h3>
+<ol class="steps">
+  <li>Unzip the portable file where you want it, for example on a USB drive.</li>
+  <li>Open the <b>PhotoLibre</b> folder and start <b>PhotoLibre.app</b> (Mac),
+    <b>PhotoLibre.exe</b> (Windows) or <b>PhotoLibre.sh</b> (Linux).</li>
+</ol>
+<p>The portable version keeps its settings in a <code>data</code> folder next to the program, so
+  it works the same on another computer.</p>
+<div class="tip">The first time you use an AI function (analysis, tags, faces, search), PhotoLibre
+  downloads its models: a few hundred MB, only once. Keep the internet on that time.</div>
+
+<h2 id="firsttime">Your first time, in 10 steps</h2>
+<p>This is the whole path from a folder of photos to a tidy library. Each step has its own
+  chapter below if you want more detail.</p>
+<ol class="steps">
+  <li>Open PhotoLibre. Click <span class="page">Library</span> in the bar on the left.</li>
+  <li>Press <span class="btn">New</span>, choose where to put the library (for example your
+    Pictures folder), type a name such as <b>My photos</b> and confirm.
+    <p class="see">The name of the library appears in the window title.</p></li>
+  <li>Click <span class="page">Import</span>. Press <span class="btn">…</span> next to
+    <b>Import from</b> and choose the folder, card or disk with your photos.</li>
+  <li>Press <span class="btn">Import</span> and wait.
+    <p class="see">At the bottom you see the counters: imported, discarded, duplicates, and “read N of total”.</p></li>
+  <li>Click <span class="page">Analyze</span>. Tick <b>Then add AI tags</b> and press
+    <span class="btn">Analyze images</span>. It can take a while: you can keep working.</li>
+  <li>Still in <span class="page">Analyze</span>, press <span class="btn">Find faces</span>.</li>
+  <li>Click <span class="page">Duplicates</span>, press <span class="btn">Find duplicates</span>,
+    look at the groups, then press <span class="btn">Delete duplicates…</span> and confirm.</li>
+  <li>Click a photo and rate it: <kbd>B</kbd> = <span class="good">Good</span>,
+    <kbd>V</kbd> = <span class="review">Review</span>, <kbd>S</kbd> = <span class="discard">Discard</span>.</li>
+  <li>When you have rated them, go to <span class="page">Analyze</span> and press
+    <span class="btn">Remove discarded photos…</span>.</li>
+  <li>Done. Removed something by mistake? <span class="page">Undo</span> ›
+    <span class="btn">Undo last removal</span>.</li>
+</ol>
+
+<h2 id="start">The window at a glance</h2>
+<ul>
+  <li><b>On the left</b> is the bar with the pages: <span class="page">Library</span>,
+    <span class="page">Import</span>, <span class="page">Analyze</span>,
+    <span class="page">Duplicates</span>, <span class="page">People</span>,
+    <span class="page">Events</span>, <span class="page">Filters</span>,
+    <span class="page">Enhance</span>, <span class="page">Undo</span> and, at the bottom,
+    <span class="page">Preferences</span>. Below the bar is the preview of the chosen photo.</li>
+  <li><b>At the top</b> is the <b>guide</b>: it explains the page you are on.
+    <span class="btn">Back</span> and <span class="btn">Next</span> move between steps; the ✕
+    hides it.</li>
+  <li><b>In the middle</b> are the photos, below the search field.</li>
+  <li><b>At the bottom</b> are the rating buttons and, during a long job, the progress bar with
+    <span class="btn">Stop</span>.</li>
+</ul>
+<div class="tip">You do not need to wait: while a job runs you can keep using the window. Start
+  another job and it queues up (<span class="btn">Empty queue</span> removes it). If you press
+  <span class="btn">Stop</span>, what is already done stays saved.</div>
+
+<h2 id="library"><span class="n">1</span>Create or open the library</h2>
+<p>The library is a folder where PhotoLibre keeps your photos, tidied by date, together with its
+  database. You make it once.</p>
+<h3>The first time</h3>
+<ol class="steps">
+  <li>Click <span class="page">Library</span> on the left.</li>
+  <li>Press <span class="btn">New</span>.</li>
+  <li>Choose where to put it (a disk with plenty of free space) and type a name, for example
+    “My photos”. Confirm.
+    <p class="see">The library name appears in the window title.</p></li>
+</ol>
+<h3>The next times</h3>
+<ol class="steps">
+  <li>PhotoLibre opens the last library by itself. To open another one: <span class="page">Library</span> ›
+    <span class="btn">Open</span> and choose its folder.</li>
+</ol>
+<div class="warn">Do not put the library in a folder synced with iCloud, OneDrive, Dropbox or
+  Google Drive: PhotoLibre warns you if you do. An external disk is fine.</div>
+
+<h2 id="import"><span class="n">2</span>Import your photos</h2>
+<ol class="steps">
+  <li>Click <span class="page">Import</span> on the left.</li>
+  <li>Press <span class="btn">…</span> next to <b>Import from</b> and choose the folder, memory
+    card or disk with the photos.</li>
+  <li>Optional: under <b>Names and folders</b> choose how to name the files (at first
+    <code>{date}-{place}-{n}</code>), how to split them into folders (<b>Year</b> or
+    <b>Year / Month</b>) and what to do with <b>Photos without EXIF</b>. If unsure, leave them as
+    they are.</li>
+  <li>Press <span class="btn">Import</span>.
+    <p class="see">At the bottom: imported, discarded, duplicates, and “read N of total”. When N reaches the total, it is finished.</p></li>
+</ol>
+<p>Photos are <b>copied</b>: your originals are never touched. Identical files are imported only
+  once (they count as duplicates).</p>
+<h3>If PhotoLibre asks about “Photos already discarded”</h3>
+<p>This window appears when some photos are ones you had already removed in the past.</p>
+<ol class="steps">
+  <li>Look at the list. To see a photo, select it and press <span class="btn">View</span>.</li>
+  <li>To bring back only some: select them and press <span class="btn">Import this photo</span>
+    (with several selected it says “Import these N photos”).</li>
+  <li>For all the others, choose one button at the bottom:
+    <ul>
+      <li><span class="btn">Don't import</span> (the safe choice): leave them out.</li>
+      <li><span class="btn">Move to quarantine</span>: copy them into a separate folder of the library, outside the catalog.</li>
+      <li><span class="btn">Import and flag</span>: import them marked <span class="review">Review</span>.</li>
+      <li><span class="btn">Add to library</span> (red): import them like any other photo.</li>
+    </ul></li>
+</ol>
+
+<h2 id="analyze"><span class="n">3</span>Analyze</h2>
+<p>Here PhotoLibre “looks” at the photos. Everything happens on this computer.</p>
+<ol class="steps">
+  <li>Click <span class="page">Analyze</span> on the left.</li>
+  <li>Tick <b>Then add AI tags</b>.</li>
+  <li>Press <span class="btn">Analyze images</span>.
+    <p class="see">It measures quality, prepares duplicates and search, then recognizes the environment (indoor, sea, mountain…) and counts people.</p></li>
+  <li>When it has finished, press <span class="btn">Find faces</span>. You will name the people on
+    the <span class="page">People</span> page.</li>
+</ol>
+<h3>Photos turned the wrong way</h3>
+<ol class="steps">
+  <li>Under <b>Rotation</b> press <span class="btn">Check rotations</span>.</li>
+  <li>Tick <b>Only suggestions to review</b>.</li>
+  <li>For each photo shown press <span class="btn">Confirm suggestion</span>,
+    <span class="btn">Rotate 90°</span> or <span class="btn">Leave as is</span>.</li>
+</ol>
+<h3>Quick cleanup on this page</h3>
+<ul>
+  <li><span class="btn">Remove discarded photos…</span>: removes the photos rated
+    <span class="discard">Discard</span>.</li>
+  <li><span class="btn">Remove low quality…</span>: removes photos below the level you choose;
+    photos rated <span class="good">Good</span> always stay.</li>
+  <li><span class="btn">Fix missing photos…</span>: for files that disappeared or are empty:
+    copied again from the original, or removed.</li>
+</ul>
+<p>Every removal shows how many photos go before you confirm, and can be undone.</p>
+
+<h2 id="duplicates"><span class="n">4</span>Duplicates</h2>
+<ol class="steps">
+  <li>Click <span class="page">Duplicates</span> on the left.</li>
+  <li>Press <span class="btn">Find duplicates</span>.
+    <p class="see">Groups appear: identical photos, resized copies and near-identical shots.</p></li>
+  <li>In each group, the photo to keep has a coloured border. To keep another one, press
+    <b>Keep</b> on it.</li>
+  <li>Under <b>Delete</b> choose <b>Only 100% identical</b> (safest) or <b>Also similar shots</b>.</li>
+  <li>Press <span class="btn">Delete duplicates…</span>, read how many photos go, and confirm.</li>
+</ol>
+<p>The photo to keep of each group always stays, and so do photos rated
+  <span class="good">Good</span>.</p>
+
+<h2 id="people"><span class="n">5</span>People</h2>
+<ol class="steps">
+  <li>First press <span class="btn">Find faces</span> on the <span class="page">Analyze</span> page.</li>
+  <li>Click <span class="page">People</span> and choose a group in the list.
+    <p class="see">In the middle you see only the photos of that group.</p></li>
+  <li>Press <span class="btn">Name…</span>, type the name and confirm.</li>
+  <li>If two groups are the same person, choose one and press <span class="btn">Merge with…</span>.</li>
+</ol>
+<ul>
+  <li><span class="btn">Discard person</span>: for strangers; they are not proposed again.
+    <span class="btn">Dissolve</span> removes name and faces.</li>
+  <li><b>Faces in the selected photos</b>: if a face is wrong, use
+    <span class="btn">Not this person</span>, <span class="btn">Move to…</span> or
+    <span class="btn">Ignore</span> (not a face).</li>
+  <li><span class="btn">Re-check unassigned faces…</span>: after naming some people, tries again
+    with the faces left without a name.</li>
+  <li><span class="btn">Show everyone</span> removes the person filter.</li>
+</ul>
+
+<h2 id="rate"><span class="n">6</span>View and rate photos</h2>
+<p>At the top right choose how to see the photos:</p>
+<ul>
+  <li><b>Table</b>: a list with date, place, quality and more. Click a column title to sort.</li>
+  <li><b>Mosaic</b>: many thumbnails. Double-click one to see it large.</li>
+  <li><b>Single photo</b>: one large photo; the <kbd>←</kbd> <kbd>→</kbd> arrows go to the
+    previous or next one.</li>
+</ul>
+<h3>Rate photos</h3>
+<ol class="steps">
+  <li>Click a photo. For several: hold <kbd>⌘</kbd> (Mac) or <kbd>Ctrl</kbd> (Windows, Linux) and
+    click each one; hold <kbd>Shift</kbd> to select a whole run.</li>
+  <li>Press a key (or the buttons at the bottom):</li>
+</ol>
+<table>
+  <tr><th>Key</th><th>Rating</th><th>When to use it</th></tr>
+  <tr><td><kbd>B</kbd></td><td class="good">Good</td><td>keep it: automatic cleanups leave it alone</td></tr>
+  <tr><td><kbd>V</kbd></td><td class="review">Review</td><td>look at it again later</td></tr>
+  <tr><td><kbd>S</kbd></td><td class="discard">Discard</td><td>throw it away: later remove them all at once with
+    <span class="btn">Remove discarded photos…</span></td></tr>
+</table>
+<p>Pressing the same key again removes the rating. Right-click a photo for
+  <span class="btn">Remove rating</span>, <span class="btn">Set event…</span> and
+  <span class="btn">Open with…</span>.</p>
+
+<h2 id="editor"><span class="n">7</span>Preview and adjustments</h2>
+<ol class="steps">
+  <li>Double-click a photo (or the preview on the left).
+    <p class="see">The photo opens large, with the adjustments on the side.</p></li>
+  <li>Move the sliders in <b>Light and tone</b>, <b>Color</b>, <b>Detail</b>, <b>Geometry</b>
+    (<span class="btn">Crop…</span>) and <b>Effect</b>.</li>
+  <li>Hold <span class="btn">Before</span> to compare with the original;
+    <span class="btn">Reset</span> removes all adjustments.</li>
+  <li>To give the same adjustments to other photos: select them in the table first, then press
+    <span class="btn">Apply to selected</span>.</li>
+  <li>Close the window: adjustments are saved by themselves.</li>
+</ol>
+<p>Adjustments are saved in the catalog: the photo file does not change. <b>Show faces</b> draws
+  boxes with names; click a box to correct it.</p>
+
+<h2 id="events"><span class="n">8</span>Events and places</h2>
+<p>An event is a name for a group of photos (“Sardinia 2023”, “Anna’s birthday”). The photos move
+  into a folder with the event name.</p>
+<h3>Give an event to some photos</h3>
+<ol class="steps">
+  <li>Select the photos of the event.</li>
+  <li>Click <span class="page">Events</span> and press <span class="btn">Set event…</span>.
+    <p class="see">The <b>Events</b> window opens with the list of the events in the library.</p></li>
+  <li>Click an event in the list, <b>or</b> type a new name under <b>New event</b>.</li>
+  <li>Press <span class="btn">Assign</span>.
+    <p class="see">At the bottom: “Event … set on N photos.”</p></li>
+</ol>
+<h3>Other things in the Events window</h3>
+<ul>
+  <li><b>Create an event without photos</b>: type the name and press <span class="btn">Create</span>.</li>
+  <li><b>Take the event away from some photos</b>: select them, open the window and press
+    <span class="btn">Remove event</span>.</li>
+  <li><b>Delete an event completely</b>: open the window (no photos need to be selected), click
+    the event in the list and press <span class="btn">Delete event</span> (red), then confirm.
+    The photos lose the event and go back to their normal folder; no photo is deleted.</li>
+</ul>
+<h3>Events from folder names</h3>
+<ol class="steps">
+  <li>On <span class="page">Events</span> press <span class="btn">Events from folder names…</span>.
+    <p class="see">“2023-08 Sardinia” becomes the event “Sardinia”.</p></li>
+  <li>Untick the folders you do not want, double-click a name to change it, then confirm.</li>
+</ol>
+<h3>Place of photos without GPS</h3>
+<ol class="steps">
+  <li>Select the photos.</li>
+  <li>On <span class="page">Events</span> press <span class="btn">Set place…</span>.</li>
+  <li>Type the town, pick the right one in the list and confirm.</li>
+</ol>
+
+<h2 id="filters"><span class="n">9</span>Filters and search</h2>
+<h3>Search</h3>
+<ol class="steps">
+  <li>Click the search field at the top.</li>
+  <li>Type what you are looking for, for example “birthday cake 2010” or “sea summer”, and press
+    <kbd>Enter</kbd>. You can search subject, year, month or season, place and people.</li>
+  <li>To go back to all photos, press the ⓧ in the field.</li>
+</ol>
+<h3>Filters</h3>
+<ol class="steps">
+  <li>Click <span class="page">Filters</span>.</li>
+  <li>Choose what to show: duplicates, low quality, WhatsApp, a year or period, a country or town,
+    an event, a rating, a person; or hide duplicates and discarded photos.
+    <p class="see">Above the photos you always see which filters are on.</p></li>
+  <li><span class="btn">Clear all filters</span> turns them all off.</li>
+</ol>
+
+<h2 id="enhance"><span class="n">10</span>Enhance</h2>
+<ol class="steps">
+  <li>Select the photos to improve.</li>
+  <li>Click <span class="page">Enhance</span> and press a tool:
+    <ul>
+      <li><b>Corrections</b>: <span class="btn">Straighten</span>,
+        <span class="btn">Fix perspective</span>, <span class="btn">Rotate and perspective…</span>
+        (by hand), <span class="btn">Auto enhance</span>, <span class="btn">Reduce noise</span>.</li>
+      <li><b>Background</b>: <span class="btn">Blur background</span>,
+        <span class="btn">Remove background</span>.</li>
+      <li><b>AI upscaling</b>: <span class="btn">Upscale selected…</span> (2× or 4×; slow without a
+        graphics card).</li>
+      <li><b>Multiple images</b>: extracts the other shots of a burst.</li>
+    </ul></li>
+  <li>The result is saved as a <b>new file next to the original</b> (you can change this in
+    <span class="page">Preferences</span> › Editing).</li>
+</ol>
+<p>Made a mistake? <span class="btn">Undo last edit</span> at the top of the page, or
+  <kbd>⌘</kbd>+<kbd>Z</kbd> (<kbd>Ctrl</kbd>+<kbd>Z</kbd> on Windows and Linux).</p>
+
+<h2 id="cleanup"><span class="n">11</span>Clean up and Undo</h2>
+<p>You can remove photos from several pages: <span class="btn">Remove selected…</span>
+  (<span class="page">Library</span>), discarded and low-quality photos
+  (<span class="page">Analyze</span>), duplicates (<span class="page">Duplicates</span>), WhatsApp
+  photos (<span class="page">Filters</span>). Before each removal you see how many photos go.</p>
+<h3>Choose where removed photos go (do it once)</h3>
+<ol class="steps">
+  <li>Click <span class="page">Undo</span>.</li>
+  <li>Under <b>Removed files</b> choose:
+    <ul>
+      <li><b>Library trash</b>: a folder inside the library (the safest; recommended).</li>
+      <li><b>System trash</b>: the computer’s trash, until you empty it.</li>
+      <li><b>Delete permanently</b>: only if the original is still in the folder it was imported
+        from; “Undo” copies it again from there.</li>
+    </ul></li>
+</ol>
+<h3>Bring back removed photos</h3>
+<ol class="steps">
+  <li>Click <span class="page">Undo</span>.</li>
+  <li>Press <span class="btn">Undo last removal</span>, or <span class="btn">Restore a removal…</span>
+    to choose an older one.</li>
+</ol>
+
+<h2 id="export"><span class="n">12</span>Export</h2>
+<h3>Copy the library or some photos</h3>
+<ol class="steps">
+  <li>To copy only some photos, select them first.</li>
+  <li>Click <span class="page">Library</span> and press <span class="btn">Export…</span>.</li>
+  <li>Choose the whole library (with its database) or the selected photos, choose the folder, and
+    confirm.</li>
+</ol>
+<h3>Convert to JPEG (e.g. iPhone HEIC photos)</h3>
+<ol class="steps">
+  <li>Select the photos and press <span class="btn">Convert selected…</span>.</li>
+  <li>Tick <b>Extract multiple images</b> if you also want the other shots of bursts, then confirm.</li>
+</ol>
+
+<h2 id="preferences"><span class="n">13</span>Preferences</h2>
+<p>Open them from the last item of the bar on the left or from the <b>Options › Preferences…</b>
+  menu (<kbd>⌘</kbd>+<kbd>,</kbd> on the Mac).</p>
+<table>
+  <tr><th>Page</th><th>What you find</th></tr>
+  <tr><td>Appearance</td><td>language, style, light or dark theme, technical columns, <b>Show the guide again</b></td></tr>
+  <tr><td>Quality</td><td>the thresholds of the score colors and of similar shots</td></tr>
+  <tr><td>Export</td><td>JPEG quality of converted photos</td></tr>
+  <tr><td>Editing</td><td>whether the Enhance tools create a new image or modify the photo</td></tr>
+  <tr><td>Environment</td><td>the model that recognizes indoor, sea, mountain</td></tr>
+  <tr><td>People</td><td>the model that counts people and the face thresholds</td></tr>
+  <tr><td>Privacy</td><td><b>Delete face data…</b> and <b>Clear tags</b></td></tr>
+  <tr><td>Storage</td><td>the thumbnail cache (see below)</td></tr>
+</table>
+<h3>Storage: the thumbnail cache</h3>
+<p>PhotoLibre keeps small copies of the photos so previews and mosaic show at once, even from an
+  external drive. Choose how much space to use in <b>Thumbnail cache</b> (<b>Off</b> to use
+  none). You see the space <b>In use</b> and the space <b>Free on disk</b>.</p>
+<ul>
+  <li>With a small disk choose 128 MB or less, or <b>Off</b>.</li>
+  <li><span class="btn">Empty cache</span> deletes the thumbnails; they are made again when
+    needed.</li>
+  <li><b>Empty the cache on exit</b>: no space used between sessions, but the first previews are
+    slower.</li>
+</ul>
+<p>The cache always leaves at least 2 GB (or 5% of the disk) free.</p>
+
+<h2 id="problems">Problems and answers</h2>
+<table>
+  <tr><th>What happens</th><th>What to do</th></tr>
+  <tr><td>Mac: “PhotoLibre can’t be opened” or “cannot verify the developer”</td><td> › System Settings › Privacy &amp; Security › <span class="btn">Open Anyway</span>.</td></tr>
+  <tr><td>Mac: PhotoLibre cannot read a folder or a disk</td><td>System Settings › Privacy &amp; Security › <b>Full Disk Access</b>: turn on PhotoLibre, then close and reopen it.</td></tr>
+  <tr><td>Windows: “Windows protected your PC”</td><td><b>More info</b> › <span class="btn">Run anyway</span>.</td></tr>
+  <tr><td>A button does nothing and a message says to select photos</td><td>Click at least one photo first (it turns blue), then press the button again.</td></tr>
+  <tr><td>“Download failed” the first time you analyze</td><td>Check the internet connection and press the button again: the models are downloaded only once.</td></tr>
+  <tr><td>The window seems stuck</td><td>Look at the progress bar at the bottom: a long job is running. You can press <span class="btn">Stop</span>; what is done stays saved.</td></tr>
+  <tr><td>I removed photos by mistake</td><td><span class="page">Undo</span> › <span class="btn">Undo last removal</span>.</td></tr>
+  <tr><td>Something else</td><td>Write to us on <a href="https://github.com/ArtafasioPippoz/PhotoLibre/issues">GitHub</a>: say what you did, what you expected and what happened.</td></tr>
+</table>
+
+<h2 id="privacy">Privacy</h2>
+<p>PhotoLibre works <b>entirely on this computer</b>: analysis, tags, faces and search send your
+  photos to nobody. Internet is needed only to download the AI models the first time. To delete
+  what PhotoLibre knows about people: <span class="page">Preferences</span> › Privacy ›
+  <span class="btn">Delete face data…</span>.</p>
+
+<h2 id="keys">Useful keys</h2>
+<table>
+  <tr><th>Key</th><th>What it does</th></tr>
+  <tr><td><kbd>B</kbd> <kbd>V</kbd> <kbd>S</kbd></td><td>rate Good, Review, Discard (again: removes it)</td></tr>
+  <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>previous or next photo</td></tr>
+  <tr><td><kbd>Enter</kbd></td><td>search, in the search field</td></tr>
+  <tr><td><kbd>⌘</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>undo the last Enhance edit</td></tr>
+  <tr><td><kbd>R</kbd></td><td>in the adjustments: rotate by 90°</td></tr>
+  <tr><td><kbd>0</kbd> / <kbd>1</kbd></td><td>in the adjustments: whole photo / actual size</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>cancel the crop</td></tr>
+  <tr><td>double-click</td><td>opens the photo large with the adjustments</td></tr>
+</table>
+
+<footer>PhotoLibre 1.0 · MIT license · this manual is also in the app’s <b>Help</b> menu.</footer>
+</main>
+</body>
+</html>

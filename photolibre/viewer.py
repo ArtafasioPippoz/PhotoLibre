@@ -734,10 +734,7 @@ class PhotoViewer(QWidget):
         self._after_faces()
 
     def _after_faces(self) -> None:
-        self.main.people_changed()  # aggiorna tabella e riquadri
-        window = self.main.people_window
-        if window is not None and window.isVisible():
-            window.refresh()
+        self.main.people_changed()  # aggiorna tabella, riquadri e pannello Persone
 
     # ---------- ritaglio ----------
     def start_crop(self) -> None:

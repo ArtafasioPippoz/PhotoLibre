@@ -23,6 +23,28 @@ from photolibre.i18n import _
 FOLDER = ".photolibre"
 DATABASE = "repository.sqlite"
 TRASH = "trash"
+# Dove vanno i file tolti (preferenza «removal» → «mode»).
+REMOVE_LIBRARY = "library"  # nel cestino della libreria (FOLDER/TRASH/<rimozione>/…)
+REMOVE_SYSTEM = "system"    # nel Cestino del sistema (Finder, Cestino di Windows…)
+REMOVE_DELETE = "delete"    # cancellati: solo se l'originale c'è ancora, identico
+REMOVE_MODES = (REMOVE_LIBRARY, REMOVE_SYSTEM, REMOVE_DELETE)
+
+
+def removal_mode(value) -> str:
+    """La modalità da una preferenza: anche il vecchio sì/no «trash» (True = cestino
+    della libreria, False = cancella)."""
+    if value in REMOVE_MODES:
+        return value
+    return REMOVE_LIBRARY if value in (True, None) else REMOVE_DELETE
+
+
+def to_system_trash(path: Path) -> Path:
+    """Sposta il file nel Cestino del sistema e ritorna dove è finito."""
+    from PySide6.QtCore import QFile  # solo qui: il resto del modulo non dipende da Qt
+    moved = QFile(str(path))
+    if not moved.moveToTrash():
+        raise OSError(_("cannot move {0} to the system trash").format(path))
+    return Path(moved.fileName())
 BATCH = 25  # foto lette prima di copiarle: piccolo, così le importate salgono presto
 
 Progress = Callable[[int, int, str], "bool | None"] | None
@@ -110,7 +132,7 @@ def _import_files(catalog: core.Catalog, files: list[Path], layout: str, templat
     root = root_of(catalog)
     count = {} if count is None else count
     count.update(found=len(files), imported=0, duplicates=0, removed=0, failed=0,
-                 discarded=[])
+                 waiting=0, discarded=[])
     present = {r[0] for r in catalog.conn.execute(
         "SELECT sha256 FROM photos WHERE sha256 IS NOT NULL")}
     # Tolte senza che l'utente le scartasse (file mancanti): non tornano da sole.
@@ -134,6 +156,7 @@ def _import_files(catalog: core.Catalog, files: list[Path], layout: str, templat
         for photo, sha in pending:
             if stopped:  # il resto si importa la prossima volta
                 break
+            count["waiting"] -= 1
             try:
                 _store(catalog, root, photo, sha, layout, template, undated_mode,
                        counters, len(files), rating)
@@ -162,6 +185,7 @@ def _import_files(catalog: core.Catalog, files: list[Path], layout: str, templat
                         count["removed"] += 1
                     else:
                         pending.append((photo, sha))
+                        count["waiting"] += 1
                         present.add(sha)
             except Exception as exc:
                 count["failed"] += 1
@@ -317,7 +341,8 @@ def _fill_discarded(catalog: core.Catalog) -> None:
         return
     with catalog.conn:
         for record in catalog.conn.execute(
-                "SELECT * FROM removed WHERE reason IS NOT 'assente' AND id NOT IN "
+                "SELECT * FROM removed "
+                "WHERE COALESCE(reason, '') NOT IN ('assente', 'sostituita') AND id NOT IN "
                 "(SELECT removed_id FROM discarded WHERE removed_id IS NOT NULL)").fetchall():
             try:
                 photo = _decode(json.loads(record["data"])["photo"])
@@ -623,13 +648,17 @@ def _insert(catalog: core.Catalog, table: str, values: dict) -> int:
         list(values.values())).lastrowid
 
 
-def remove_photos(catalog: core.Catalog, reasons: dict[int, str], to_trash: bool,
+def remove_photos(catalog: core.Catalog, reasons: dict[int, str], mode: str | bool,
                   progress: Progress = None) -> dict:
     """Toglie le foto dal database, segnandole in `removed` per poterle recuperare.
 
-    to_trash: il file va nel cestino del repository. Altrimenti si cancella, ma solo se
-    l'originale nella cartella di provenienza c'è ancora ed è identico: senza, la foto
-    resta dov'è (sarebbe persa per sempre).
+    mode (vedi REMOVE_MODES; True/False come la vecchia scelta «cestino»):
+      - REMOVE_LIBRARY: il file va nel cestino del repository;
+      - REMOVE_SYSTEM: il file va nel Cestino del sistema; in `removed` resta il percorso
+        lì dentro, così «Annulla» lo riprende finché il Cestino non si svuota;
+      - REMOVE_DELETE: il file si cancella, ma solo se l'originale nella cartella di
+        provenienza c'è ancora ed è identico: senza, la foto resta dov'è (sarebbe persa
+        per sempre).
 
     Un doppione (o scatto simile) si toglie solo se la foto da tenere del suo gruppo
     c'è ancora, intera, e non sta per essere tolta anche lei; per i file identici si
@@ -637,6 +666,7 @@ def remove_photos(catalog: core.Catalog, reasons: dict[int, str], to_trash: bool
 
     Ritorna i conteggi: removed, no_origin, no_keeper, failed.
     """
+    mode = removal_mode(mode)
     root = root_of(catalog)
     batch = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     count = {"removed": 0, "no_origin": 0, "no_keeper": 0, "failed": 0}
@@ -679,13 +709,15 @@ def remove_photos(catalog: core.Catalog, reasons: dict[int, str], to_trash: bool
                 continue
             path = Path(row["src_path"])
             relative = str(path.relative_to(root))
-            trash = None
-            if not to_trash:
+            trash = None  # dove resta il file, rispetto alla libreria (o assoluto)
+            if mode == REMOVE_DELETE:
                 origin = Path(row["origin_dir"] or "") / (row["origin_file"] or "")
                 if not (row["origin_file"] and origin.is_file()
                         and file_hash(origin) == row["sha256"]):
                     count["no_origin"] += 1
                     continue
+            elif path.exists() and mode == REMOVE_SYSTEM:
+                trash = str(to_system_trash(path))  # assoluto: root / trash lo ritrova
             elif path.exists():
                 kept = root / FOLDER / TRASH / batch / relative
                 kept.parent.mkdir(parents=True, exist_ok=True)
@@ -695,10 +727,10 @@ def remove_photos(catalog: core.Catalog, reasons: dict[int, str], to_trash: bool
                 with catalog.conn:
                     _record(catalog, row, batch, reason, relative, trash, discard=True)
             except BaseException:
-                if trash:
+                if trash:  # il catalogo non è cambiato: il file torna al suo posto
                     shutil.move(root / trash, path)
                 raise
-            if not to_trash:
+            if mode == REMOVE_DELETE:
                 path.unlink(missing_ok=True)
             if row["dup_group"] is not None:
                 groups.add(row["dup_group"])
@@ -758,19 +790,28 @@ def batches(catalog: core.Catalog) -> list:
     ).fetchall()
 
 
-def undo(catalog: core.Catalog, batch: str, progress: Progress = None) -> dict:
-    """Rimette nel repository le foto di una rimozione: dal cestino, oppure ricopiandole
-    dalla cartella di provenienza. Quelle non recuperabili restano in elenco.
+def undo(catalog: core.Catalog, batch: str, progress: Progress = None,
+         forget: Callable[[str], None] | None = None) -> dict:
+    """Rimette nel repository le foto di una rimozione: dal cestino (della libreria o del
+    sistema, se non è stato svuotato), oppure ricopiandole dalla cartella di
+    provenienza. Quelle non recuperabili restano in elenco.
 
-    Ritorna i conteggi: restored, failed.
+    Gli originali di una modifica («Modify the current photo») tornano nella loro
+    riga al posto del file modificato, che si cancella; `forget` toglie le miniature.
+
+    Ritorna i conteggi: restored, failed; changed: i file con miniature da rifare.
     """
     root = root_of(catalog)
     records = catalog.conn.execute("SELECT * FROM removed WHERE batch=?", (batch,)).fetchall()
-    count = {"restored": 0, "failed": 0}
+    count = {"restored": 0, "failed": 0, "changed": []}
     for i, record in enumerate(records, 1):
         if progress and progress(i, len(records), Path(record["rel_path"]).name) is False:
             break
         try:
+            if record["reason"] == REPLACED and _undo_replace(
+                    catalog, record, root, count["changed"], forget):
+                count["restored"] += 1
+                continue
             target = root / record["rel_path"]
             target.parent.mkdir(parents=True, exist_ok=True)
             target = core.unique_path(target)
@@ -933,6 +974,217 @@ def discard_derived(catalog: core.Catalog, row_id: int) -> None:
     Path(row["src_path"]).unlink(missing_ok=True)
 
 
+# Che cosa fanno gli strumenti che cambiano una foto (preferenza «editing» → «result»).
+EDIT_NEW = "new"          # un'immagine nuova accanto alla foto, che resta com'è
+EDIT_REPLACE = "replace"  # il risultato prende il posto della foto; l'originale va nel cestino
+REPLACED = "sostituita"   # motivo in `removed` dell'originale tolto da una modifica
+# Colonne che dipendono dal file: cambiano con la modifica e tornano con «Annulla».
+# Voto, evento, data, luogo e persone restano quelli della foto.
+FILE_COLUMNS = ("src_path", "src_dir", "file_name", "size_bytes", "width", "height",
+                "exif_json", "sha256", "rotation", "rot_suggested", "rot_confidence",
+                "edits", "quality", "quality_note", "sharpness", "brightness", "contrast",
+                "faces_state", "dup_group", "dup_kind", "dup_keep")
+
+
+def new_batch() -> str:
+    return dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+
+
+def replace_photo(catalog: core.Catalog, row, new: Path, mode: str | bool, batch: str,
+                  forget: Callable[[str], None] | None = None) -> int:
+    """Mette il file `new` (appena creato da uno strumento) al posto della foto `row`.
+
+    La riga resta la stessa (numero, voto, evento, persone); cambiano le colonne del
+    file. L'originale va dove dice `mode` (REMOVE_MODES) e in `removed` (motivo
+    REPLACED, lotto `batch`), così «Annulla» lo rimette. Con REMOVE_DELETE si cancella
+    solo se l'originale esterno c'è ancora identico; altrimenti va nel cestino della
+    libreria, per non perderlo. Il file nuovo prende il nome della foto (con la sua
+    estensione) se è libero. `forget(percorso)` toglie le miniature dalla cache.
+    Ritorna il numero della riga."""
+    mode = removal_mode(mode)
+    root = root_of(catalog)
+    old = Path(row["src_path"])
+    relative = str(old.relative_to(root))
+    delete = mode == REMOVE_DELETE
+    if delete:
+        origin = Path(row["origin_dir"] or "") / (row["origin_file"] or "")
+        delete = bool(row["origin_file"] and origin.is_file()
+                      and file_hash(origin) == row["sha256"])
+    if forget:
+        forget(str(old))
+    # Prima l'originale si sposta (anche quello da cancellare: si cancella solo quando
+    # il catalogo è salvato), poi il nuovo prende il suo nome.
+    trash = None  # dove resta l'originale, rispetto alla libreria (o assoluto)
+    if old.exists() and mode == REMOVE_SYSTEM:
+        trash = str(to_system_trash(old))
+    elif old.exists():
+        kept = root / FOLDER / TRASH / batch / relative
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(old, kept)
+        trash = str(kept.relative_to(root))
+    final = new
+    try:
+        wanted = old.with_suffix(new.suffix)
+        if wanted != new and not wanted.exists():
+            shutil.move(new, wanted)
+            final = wanted
+        # Un istante dopo: la chiave delle miniature cambia anche con lo stesso nome.
+        stat = final.stat()
+        os.utime(final, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+        photo = core.read_photo(final)
+        state = f"{row['size_bytes']}:{row['rotation'] or 0}"
+        values = {
+            "src_path": str(final), "src_dir": str(root), "file_name": final.name,
+            "size_bytes": final.stat().st_size, "width": photo.width,
+            "height": photo.height,
+            "exif_json": json.dumps(photo.exif, ensure_ascii=False),
+            "sha256": file_hash(final), "rotation": 0, "rot_suggested": None,
+            "rot_confidence": None, "edits": None, "quality": None, "quality_note": None,
+            "sharpness": None, "brightness": None, "contrast": None,
+            # i riquadri dei volti sono frazioni della foto dritta: restano validi
+            "faces_state": (f"{final.stat().st_size}:0" if row["faces_state"] == state
+                            else row["faces_state"]),
+            "dup_group": None, "dup_kind": None, "dup_keep": None}
+        visual = catalog.conn.execute("SELECT * FROM visual WHERE photo_id=?",
+                                      (row["id"],)).fetchone()
+        faces = catalog.conn.execute("SELECT * FROM faces WHERE photo_id=?",
+                                     (row["id"],)).fetchall()
+        data = {"photo": _encode(row), "visual": _encode(visual),
+                "faces": [_encode(face) for face in faces]}
+        with catalog.conn:
+            removed_id = _insert(catalog, "removed", {
+                "batch": batch,
+                "removed_at": dt.datetime.now().isoformat(sep=" ", timespec="seconds"),
+                "reason": REPLACED, "rel_path": relative, "trash_path": trash,
+                "origin_dir": row["origin_dir"], "origin_file": row["origin_file"],
+                "sha256": row["sha256"], "data": json.dumps(data, ensure_ascii=False)})
+            catalog.conn.execute(
+                f"UPDATE photos SET {', '.join(f'{k}=?' for k in values)} WHERE id=?",
+                [*values.values(), row["id"]])
+            catalog.conn.execute("DELETE FROM visual WHERE photo_id=?", (row["id"],))
+    except BaseException:
+        # Il catalogo non è cambiato: l'originale torna al suo posto, il nuovo si toglie.
+        if final != new and final.exists():
+            shutil.move(final, new)
+        if trash:
+            shutil.move(root / trash, old)
+        new.unlink(missing_ok=True)
+        raise
+    if delete and trash:  # «Annulla» lo ricopierà dalla cartella di provenienza
+        (root / trash).unlink(missing_ok=True)
+        with catalog.conn:
+            catalog.conn.execute("UPDATE removed SET trash_path=NULL WHERE id=?",
+                                 (removed_id,))
+        _drop_empty_folders(root / FOLDER / TRASH)
+    if row["dup_group"] is not None:
+        _repair_groups(catalog, {row["dup_group"]})
+    if forget:
+        forget(str(final))
+    return row["id"]
+
+
+def _derived(catalog: core.Catalog, row, path: Path, replace, batch: str, forget) -> tuple:
+    """La coppia (prima, dopo) per un file creato da uno strumento: una foto nuova, o con
+    `replace` (la modalità del cestino) la stessa foto con il file nuovo."""
+    if replace:
+        return row["id"], replace_photo(catalog, row, path, replace, batch, forget)
+    return row["id"], add_derived(catalog, row, path)
+
+
+def last_edit_batch(catalog: core.Catalog) -> str | None:
+    """Il lotto più recente fatto solo di originali tolti da una modifica, se c'è."""
+    found = catalog.conn.execute(
+        "SELECT batch FROM removed GROUP BY batch HAVING MIN(reason = ?) = 1 "
+        "ORDER BY batch DESC LIMIT 1", (REPLACED,)).fetchone()
+    return found[0] if found else None
+
+
+def undo_edit(catalog: core.Catalog, batch: str | None = None, created=(),
+              forget: Callable[[str], None] | None = None) -> dict:
+    """«Annulla l'ultima modifica»: con «Modify the current photo» rimette gli originali
+    del lotto `batch` (il file modificato si cancella); con «Create a new image» toglie
+    le immagini nuove `created` (numeri di riga), file compreso.
+
+    Ritorna: restored, deleted, failed, changed (file con miniature da rifare)."""
+    count = {"restored": 0, "deleted": 0, "failed": 0, "changed": []}
+    if batch and catalog.conn.execute("SELECT 1 FROM removed WHERE batch=?",
+                                      (batch,)).fetchone():
+        result = undo(catalog, batch, forget=forget)
+        count.update(restored=result["restored"], failed=result["failed"],
+                     changed=result["changed"])
+    for row_id in created:
+        row = catalog.row(row_id)
+        if row is None:
+            continue
+        if forget:
+            forget(row["src_path"])
+        discard_derived(catalog, row_id)
+        count["deleted"] += 1
+        count["changed"].append(row["src_path"])
+    return count
+
+
+def _undo_replace(catalog: core.Catalog, record, root: Path, changed: list,
+                  forget: Callable[[str], None] | None = None) -> bool:
+    """Rimette l'originale di una modifica al posto del file modificato, nella stessa
+    riga; il file modificato si cancella. In `changed` i percorsi le cui miniature non
+    valgono più. False se la foto non c'è più (allora si rimette come una foto tolta)."""
+    data = json.loads(record["data"])
+    photo = _decode(data["photo"])
+    current = catalog.row(photo["id"])
+    if current is None:
+        return False
+    edited = Path(current["src_path"])
+    if forget:
+        forget(str(edited))
+    aside = edited.with_name(f".{edited.name}.undo") if edited.exists() else None
+    if aside:
+        shutil.move(edited, aside)
+    target = core.unique_path(root / record["rel_path"])
+    target.parent.mkdir(parents=True, exist_ok=True)
+    kept = root / record["trash_path"] if record["trash_path"] else None
+    try:
+        if kept and kept.is_file():
+            shutil.move(kept, target)
+        else:
+            kept = None
+            origin = Path(record["origin_dir"] or "") / (record["origin_file"] or "")
+            if not origin.is_file() or file_hash(origin) != record["sha256"]:
+                raise OSError(_("the original {0} is missing or has changed").format(origin))
+            shutil.copy2(origin, target)
+        try:
+            values = {key: photo.get(key) for key in FILE_COLUMNS}
+            values.update(src_path=str(target), src_dir=str(root), file_name=target.name,
+                          dup_group=None, dup_kind=None, dup_keep=None)
+            with catalog.conn:
+                catalog.conn.execute(
+                    f"UPDATE photos SET {', '.join(f'{k}=?' for k in values)} WHERE id=?",
+                    [*values.values(), photo["id"]])
+                catalog.conn.execute("DELETE FROM visual WHERE photo_id=?", (photo["id"],))
+                if data["visual"]:
+                    _insert(catalog, "visual", {**_decode(data["visual"]),
+                                                "photo_id": photo["id"]})
+                catalog.conn.execute("DELETE FROM removed WHERE id=?", (record["id"],))
+        except BaseException:
+            if kept:
+                shutil.move(target, kept)
+            else:
+                target.unlink(missing_ok=True)
+            raise
+    except BaseException:
+        if aside:
+            shutil.move(aside, edited)
+        raise
+    if aside:
+        aside.unlink(missing_ok=True)
+    if forget:
+        forget(str(target))
+    changed += [str(edited), str(target)]
+    if current["dup_group"] is not None:
+        _repair_groups(catalog, {current["dup_group"]})
+    return True
+
+
 def extract_into_library(catalog: core.Catalog, ids: list[int],
                          progress: Progress = None) -> dict:
     """Dai file con più immagini (HEIC a raffica, MPO…) salva le altre accanto alla
@@ -968,12 +1220,15 @@ def extract_into_library(catalog: core.Catalog, ids: list[int],
 
 
 def upscale_into_library(catalog: core.Catalog, ids: list[int], factor: int,
-                         progress: Progress = None) -> dict:
+                         progress: Progress = None, replace=None, forget=None) -> dict:
     """Ingrandisce con l'AI le foto indicate: un file nuovo accanto a ciascuna, nella
-    libreria. Ritorna: done, too_large, failed."""
+    libreria. Ritorna: done, too_large, failed, pairs (prima, dopo).
+    Con `replace` (la modalità del cestino, REMOVE_MODES) il risultato prende il posto
+    della foto e l'originale va nel cestino (replace_photo); `forget` toglie le miniature."""
+    batch = new_batch()
     from photolibre import upscale
 
-    count = {"done": 0, "too_large": 0, "failed": 0, "pairs": []}
+    count = {"done": 0, "too_large": 0, "failed": 0, "pairs": [], "batch": batch}
     stopped = False
 
     def stop() -> bool:
@@ -992,7 +1247,7 @@ def upscale_into_library(catalog: core.Catalog, ids: list[int], factor: int,
             continue
         try:
             target = upscale.upscale(Path(row["src_path"]), factor, row["rotation"] or 0, stop)
-            count["pairs"].append((row_id, add_derived(catalog, row, target)))
+            count["pairs"].append(_derived(catalog, row, target, replace, batch, forget))
             count["done"] += 1
         except ValueError:
             count["too_large"] += 1
@@ -1003,12 +1258,15 @@ def upscale_into_library(catalog: core.Catalog, ids: list[int], factor: int,
 
 
 def correct_into_library(catalog: core.Catalog, ids: list[int], kind: str,
-                         progress: Progress = None) -> dict:
+                         progress: Progress = None, replace=None, forget=None) -> dict:
     """Raddrizza, migliora o pulisce (tools.OPERATIONS) le foto indicate: un file nuovo
-    accanto a ciascuna, nella libreria. Ritorna: done, unchanged, failed."""
+    accanto a ciascuna, nella libreria. Ritorna: done, unchanged, failed, pairs.
+    Con `replace` (la modalità del cestino, REMOVE_MODES) il risultato prende il posto
+    della foto e l'originale va nel cestino (replace_photo); `forget` toglie le miniature."""
+    batch = new_batch()
     from photolibre import tools
 
-    count = {"done": 0, "unchanged": 0, "failed": 0, "pairs": []}
+    count = {"done": 0, "unchanged": 0, "failed": 0, "pairs": [], "batch": batch}
     for i, row_id in enumerate(ids, 1):
         row = catalog.row(row_id)
         if row is None:
@@ -1017,7 +1275,7 @@ def correct_into_library(catalog: core.Catalog, ids: list[int], kind: str,
             break
         try:
             target = tools.apply(Path(row["src_path"]), kind, row["rotation"] or 0)
-            count["pairs"].append((row_id, add_derived(catalog, row, target)))
+            count["pairs"].append(_derived(catalog, row, target, replace, batch, forget))
             count["done"] += 1
         except tools.NothingToDo:
             count["unchanged"] += 1
@@ -1028,12 +1286,16 @@ def correct_into_library(catalog: core.Catalog, ids: list[int], kind: str,
 
 
 def geometry_into_library(catalog: core.Catalog, ids: list[int], roll: float, pitch: float,
-                          yaw: float, crop: bool = True, progress: Progress = None) -> dict:
+                          yaw: float, crop: bool = True, progress: Progress = None,
+                          replace=None, forget=None) -> dict:
     """Stessa rotazione sui tre assi per tutte le foto indicate: nome_adjusted.jpg
-    accanto a ciascuna, nella libreria. Ritorna: done, failed, pairs."""
+    accanto a ciascuna, nella libreria. Ritorna: done, failed, pairs.
+    Con `replace` (la modalità del cestino, REMOVE_MODES) il risultato prende il posto
+    della foto e l'originale va nel cestino (replace_photo); `forget` toglie le miniature."""
+    batch = new_batch()
     from photolibre import tools
 
-    count = {"done": 0, "failed": 0, "pairs": []}
+    count = {"done": 0, "failed": 0, "pairs": [], "batch": batch}
     for i, row_id in enumerate(ids, 1):
         row = catalog.row(row_id)
         if row is None:
@@ -1043,7 +1305,7 @@ def geometry_into_library(catalog: core.Catalog, ids: list[int], roll: float, pi
         try:
             target = tools.apply_geometry(Path(row["src_path"]), roll, pitch, yaw, crop,
                                           row["rotation"] or 0)
-            count["pairs"].append((row_id, add_derived(catalog, row, target)))
+            count["pairs"].append(_derived(catalog, row, target, replace, batch, forget))
             count["done"] += 1
         except Exception as exc:
             count["failed"] += 1
@@ -1052,13 +1314,16 @@ def geometry_into_library(catalog: core.Catalog, ids: list[int], roll: float, pi
 
 
 def background_into_library(catalog: core.Catalog, ids: list[int], mode: str, model: str,
-                            progress: Progress = None) -> dict:
+                            progress: Progress = None, replace=None, forget=None) -> dict:
     """Sfoca ("blur") o toglie ("remove") lo sfondo delle foto indicate: un file nuovo
     accanto a ciascuna, nella libreria. Ritorna: done, unchanged (nessun soggetto chiaro),
-    failed, pairs (originale, nuova)."""
+    failed, pairs (originale, nuova).
+    Con `replace` (la modalità del cestino, REMOVE_MODES) il risultato prende il posto
+    della foto e l'originale va nel cestino (replace_photo); `forget` toglie le miniature."""
+    batch = new_batch()
     from photolibre import background, tools
 
-    count = {"done": 0, "unchanged": 0, "failed": 0, "pairs": []}
+    count = {"done": 0, "unchanged": 0, "failed": 0, "pairs": [], "batch": batch}
     for i, row_id in enumerate(ids, 1):
         row = catalog.row(row_id)
         if row is None:
@@ -1067,7 +1332,7 @@ def background_into_library(catalog: core.Catalog, ids: list[int], mode: str, mo
             break
         try:
             target = background.apply(Path(row["src_path"]), mode, model, row["rotation"] or 0)
-            count["pairs"].append((row_id, add_derived(catalog, row, target)))
+            count["pairs"].append(_derived(catalog, row, target, replace, batch, forget))
             count["done"] += 1
         except tools.NothingToDo:
             count["unchanged"] += 1

@@ -422,18 +422,34 @@ class Catalog:
              json.dumps(photo.exif, ensure_ascii=False), "analizzata"),
         )
 
-    def rows(self, src_dir: Path, after: int | None = None) -> list[sqlite3.Row]:
+    # Colonne che la tabella della finestra non legge: l'EXIF completo (di gran lunga la
+    # più pesante) e quelle che il programma non legge mai per nome.
+    LIGHT_SKIP = ("exif_json", "src_dir", "new_name", "dest_path", "processed_at")
+
+    def rows(self, src_dir: Path, after: int | None = None,
+             light: bool = False) -> list[sqlite3.Row]:
         """Le foto sotto la cartella, anche se analizzate partendo da una cartella superiore.
-        Con `after` solo quelle aggiunte dopo la riga con quel numero."""
+        Con `after` solo quelle aggiunte dopo la riga con quel numero.
+
+        `light`: senza le colonne di LIGHT_SKIP, per riempire la tabella (con decine di
+        migliaia di foto leggere l'EXIF di tutte costava quasi metà del tempo). Righe così
+        non vanno passate a chi salva la foto intera (rimozione, annullamento)."""
         prefix = str(src_dir).rstrip(os.sep) + os.sep  # "/" oppure "\\" su Windows
         upper = prefix[:-1] + chr(ord(os.sep) + 1)  # primo testo dopo tutti i "prefix..."
+        columns = self._light_columns() if light else "*"
         found = self.conn.execute(
-            "SELECT * FROM photos WHERE src_path >= ? AND src_path < ? AND id > ? "
+            f"SELECT {columns} FROM photos WHERE src_path >= ? AND src_path < ? AND id > ? "
             "ORDER BY date_taken, file_name",
             (prefix, upper, after or 0),
         ).fetchall()
-        # Miniature catalogate in passato: restano nel database ma non si usano.
-        return [r for r in found if not is_library_derivative(r["src_path"])]
+        # Miniature catalogate in passato: restano nel database ma non si usano. Il
+        # controllo completo serve solo ai percorsi dentro una libreria di Foto.
+        return [r for r in found if ".photoslibrary" not in r["src_path"]
+                or not is_library_derivative(r["src_path"])]
+
+    def _light_columns(self) -> str:
+        names = [row[1] for row in self.conn.execute("PRAGMA table_info(photos)")]
+        return ", ".join(name for name in names if name not in self.LIGHT_SKIP)
 
     def clear_tags(self, row_ids: list[int]) -> None:
         """Cancella Scena, Ambiente e Persone; il resto del catalogo non cambia."""
@@ -648,6 +664,22 @@ class Catalog:
             "JOIN photos p ON p.id = f.photo_id "
             "WHERE f.person_id=? AND f.ignored=0 ORDER BY f.confirmed DESC, p.date_taken, f.id",
             (person_id,)).fetchall()
+
+    def person_boxes(self, person_id: int) -> dict[int, tuple[int, list[tuple]]]:
+        """Per ogni foto della persona (rotazione, [(x, y, w, h)]): i riquadri dei suoi
+        volti, in frazioni della foto girata di quella rotazione. Solo le foto con i volti
+        ancora validi (stesso file, stessa rotazione)."""
+        found: dict[int, tuple[int, list[tuple]]] = {}
+        for r in self.conn.execute(
+                "SELECT f.photo_id, f.x, f.y, f.w, f.h, p.faces_state, p.size_bytes, "
+                "p.rotation FROM faces f JOIN photos p ON p.id = f.photo_id "
+                "WHERE f.person_id=? AND f.ignored=0 AND f.x IS NOT NULL", (person_id,)):
+            rotation = r["rotation"] or 0
+            if r["faces_state"] != f"{r['size_bytes']}:{rotation}":
+                continue
+            found.setdefault(r["photo_id"], (rotation, []))[1].append(
+                (r["x"], r["y"], r["w"], r["h"]))
+        return found
 
     def person_covers(self, photo_ids: list[int] | None = None) -> dict[int, tuple]:
         """Per ogni persona (thumb del primo volto, foto): in una sola query, come
@@ -1157,6 +1189,8 @@ def search_photos(catalog: Catalog, src: Path, raw: str, limit: int | None = Non
                          [r["name"] for r in catalog.people() if r["name"]])
     if not query.has_filters and not query.text:
         return [], "", 0
+    if query.text:
+        _translate_query(query)
     matching = [r for r in rows if query.matches(r, people.get(r["id"], set()))]
     if not query.text:
         return [r["id"] for r in matching], query.describe(), 0
@@ -1175,6 +1209,22 @@ def search_photos(catalog: Catalog, src: Path, raw: str, limit: int | None = Non
     scores = vectors @ visual.embed_text(query.english or query.text)
     best = np.argsort(-scores, kind="stable")[:limit]
     return [ready[i] for i in best], query.describe(), skipped
+
+
+def _translate_query(query) -> None:
+    """In italiano, con il traduttore offline scaricato, la frase cercata passa a CLIP
+    tradotta per intero (il dizionario conosce solo le parole più comuni)."""
+    from photolibre import i18n, translate
+
+    if i18n.language() != "it" or not translate.available():
+        return
+    try:
+        english = translate.english(query.text)
+    except Exception as exc:  # modello rovinato: resta il dizionario
+        print(_("Translation failed: {0}").format(exc))
+        return
+    if english and english.casefold() != query.text.casefold():
+        query.english = english
 
 
 def duplicate_candidates(catalog: Catalog, src: Path, include_similar: bool) -> list[int]:

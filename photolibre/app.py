@@ -1,21 +1,24 @@
 """Interfaccia PySide6 di PhotoLibre (stile macOS da ChartLibre)."""
 from __future__ import annotations
 
+import atexit
+import gc
 import html
 import json
 import os
 import signal
 import sys
 import time
+import weakref
 from collections import Counter
 from pathlib import Path
 
 from PySide6.QtCore import (
-    QAbstractTableModel, QDate, QItemSelection, QModelIndex, QItemSelectionModel, QSize, QThread, Qt, QTimer, QUrl, Signal,
+    QAbstractTableModel, QDate, QItemSelection, QModelIndex, QItemSelectionModel, QRectF, QSize, QThread, Qt, QTimer, QUrl, Signal,
 )
 from PySide6.QtGui import (
-    QBrush, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPainter, QPixmap,
-    QShortcut,
+    QAction, QBrush, QDesktopServices, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPainter,
+    QPen, QPixmap, QShortcut,
 )
 from PySide6.QtWidgets import (
     QPushButton,
@@ -23,7 +26,7 @@ from PySide6.QtWidgets import (
     QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
     QProgressBar,
-    QProgressDialog,
+    QProgressDialog, QButtonGroup, QRadioButton,
     QSizePolicy, QSpinBox, QStackedWidget, QStyle, QTableView, QVBoxLayout, QWidget,
 )
 
@@ -39,10 +42,10 @@ from photolibre import discarded_dialog, gallery
 from photolibre.discarded_dialog import DiscardedDialog
 from photolibre.place_dialog import PlaceDialog
 from photolibre.export_dialog import ExportDialog
-from photolibre.people_window import PeopleWindow
+from photolibre.people_panel import PeoplePanel
 from photolibre.preferences import PreferencesDialog
 from photolibre.viewer import PhotoViewer
-from photolibre import background, cloud, i18n, repository, upscale
+from photolibre import about, background, cloud, i18n, repository, upscale
 from photolibre import thumbs, tools
 from photolibre.i18n import _
 
@@ -134,15 +137,14 @@ STEPS = (
        "imported only once.")),
     ("ai", _("Let PhotoLibre look at the photos"),
      _("Press “Analyze images”: quality, fingerprints and search data. You need not wait, "
-       "jobs queue up.\nHere you also remove discarded or low-quality photos.")),
+       "jobs queue up.\nHere you also remove discarded or low-quality photos and "
+       "straighten rotated ones (“Check rotations”).")),
     ("twins", _("Find duplicates"),
      _("Press “Find duplicates”, look at the groups, then press “Delete duplicates…”: "
        "you see how many before confirming.")),
     ("people", _("Recognize people"),
-     _("Press “Find faces”, then “People…” to give the groups a name. Everything stays "
-       "on this computer.")),
-    ("rotate", _("Straighten rotated photos"),
-     _("Press “Check”, then confirm or reject each suggestion.")),
+     _("Press “Find faces” in Analyze, then choose a group in the list to see its photos "
+       "and give it a name. Everything stays on this computer.")),
     ("calendar", _("Name the events"),
      _("Select the photos of an event (Shift or {0} for several), then press "
        "“Set event…”.").format("⌘" if sys.platform == "darwin" else "Ctrl")),
@@ -169,6 +171,32 @@ def rotation_state(row) -> tuple[str, int, bool]:
     if proposed:
         return _("suggested {0}° ↻ ({1:.0%})").format(proposed, row['rot_confidence']), proposed, True
     return ("ok" if proposed == 0 else ""), 0, False
+
+
+def mark_faces(image: QImage, boxes: list[tuple], request: tuple | None) -> QImage:
+    """Una copia dell'immagine con i riquadri dei volti (x, y, w, h in frazioni della
+    foto girata), spostati come la foto da specchiatura, raddrizzamento e ritaglio
+    (le modifiche della richiesta a thumbs.Loader)."""
+    if not boxes or image.isNull():
+        return image
+    edits = request[2] if request else None
+    params = adjust.loads(edits) if edits else {}
+    x0, y0, x1, y1 = params.get("crop", (0, 0, 1, 1))
+    # La foto di base, prima del ritaglio: per il raddrizzamento conta la sua forma.
+    size = (image.width() / (x1 - x0), image.height() / (y1 - y0))
+    image = image.copy()
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QPen(gallery.FACE_COLOUR, max(2, round(min(image.width(), image.height()) / 150))))
+    whole = QRectF(0, 0, image.width(), image.height())
+    for box in boxes:
+        x, y, w, h = adjust.map_box(box, params, size)
+        rect = QRectF(x * image.width(), y * image.height(),
+                      w * image.width(), h * image.height()).intersected(whole)
+        if not rect.isEmpty():
+            painter.drawRoundedRect(rect, 4, 4)
+    painter.end()
+    return image
 
 
 def quality_level(score: int | None, limits: dict) -> str | None:
@@ -592,15 +620,44 @@ def _label(text: str, **props) -> QLabel:
 
 
 def _import_status(name: str, count: dict) -> str:
-    """La riga di avanzamento dell'importazione: nome del file e conteggi colorati."""
+    """La riga di avanzamento dell'importazione: nome del file e conteggi colorati.
+    Le voci sommate fanno i file già letti («letti N di totali»); quelle a zero che
+    capitano di rado (da copiare, rimosse prima, errori) non si mostrano."""
     parts = [f"<b>{html.escape(name)}</b>"]
-    for text, number, colour in (
-            (_("imported: {0}"), count.get("imported", 0), "#007aff"),
-            (_("discarded: {0}"), len(count.get("discarded", ())), "#b8860b"),
-            (_("duplicates: {0}"), count.get("duplicates", 0), "#e0342a")):
-        parts.append(f'<span style="color:{colour}">{text.format(number)}</span>')
-    parts.append(_("total: {0}").format(count.get("found", 0)))
+    entries = (
+        (_("imported: {0}"), count.get("imported", 0), "#007aff", True),
+        (_("to copy: {0}"), count.get("waiting", 0), "#8e8e93", False),
+        (_("discarded: {0}"), len(count.get("discarded", ())), "#b8860b", True),
+        (_("duplicates: {0}"), count.get("duplicates", 0), "#e0342a", True),
+        (_("removed before: {0}"), count.get("removed", 0), "#8e8e93", False),
+        (_("errors: {0}"), count.get("failed", 0), "#e0342a", False))
+    for text, number, colour, always in entries:
+        if always or number:
+            parts.append(f'<span style="color:{colour}">{text.format(number)}</span>')
+    read = sum(number for _text, number, _colour, _always in entries)
+    parts.append(_("read {0} of {1}").format(read, count.get("found", 0)))
     return " · ".join(parts)
+
+
+#: I thread in secondo piano ancora vivi (Job e FileCheck).
+_THREADS: weakref.WeakSet = weakref.WeakSet()
+
+
+@atexit.register
+def _stop_threads() -> None:
+    """All'uscita di Python ferma e aspetta i thread ancora in corsa. Uno script che
+    esce mentre un lavoro gira (la finestra rimanda la chiusura) altrimenti fa
+    distruggere a PySide un QThread vivo, e Qt interrompe tutto («QThread: Destroyed
+    while thread is still running»). Registrata dopo PySide, gira prima della sua
+    pulizia."""
+    for thread in list(_THREADS):
+        try:
+            if not thread.isRunning():
+                continue
+            thread.cancelled = thread.stopped = True
+            thread.wait(30000)
+        except RuntimeError:  # l'oggetto C++ è già stato distrutto
+            pass
 
 
 class Job(QThread):
@@ -620,6 +677,7 @@ class Job(QThread):
         self.result = None
         self.error: Exception | None = None
         self._last = 0.0
+        _THREADS.add(self)
 
     def tick(self, i: int, n: int, name: str) -> bool:
         # Al massimo 20 aggiornamenti al secondo: con file piccoli ne arriverebbero
@@ -652,6 +710,7 @@ class FileCheck(QThread):
         super().__init__(parent)
         self.turn, self.root, self.rows = turn, root, rows
         self.stopped = False
+        _THREADS.add(self)
 
     def run(self) -> None:
         synced = self.root is not None and cloud.is_synced(self.root)
@@ -697,7 +756,12 @@ class MainWindow(QMainWindow):
         self.search_rank: dict[int, int] | None = None  # id -> posizione, se c'è una ricerca
         self.search_limited = False  # per descrizione si mostrano solo le prime
         self.viewer: PhotoViewer | None = None
-        self.people_window: PeopleWindow | None = None
+        self.people_panel: PeoplePanel | None = None
+        # Una persona scartata scelta nel pannello Persone: (id, nome, id delle sue foto).
+        # Non sta nel filtro per persona, che mostra solo quelle non scartate.
+        self._discarded_person: tuple[int, str, set[int]] | None = None
+        # I riquadri dei volti della persona scelta, per il mosaico: (persona, riquadri).
+        self._boxes_cache: tuple[int | None, dict] = (None, {})
         self._operation: QProgressDialog | None = None  # il lavoro in corso (con finestra)
         self._extra_duplicates: set[int] = set()  # doppioni oltre a quello da tenere
         self._whatsapp: set[int] = set()  # foto salvate da WhatsApp
@@ -717,6 +781,9 @@ class MainWindow(QMainWindow):
         self.preview_loader.ready.connect(self._preview_arrived)
         self._preview_request: tuple | None = None
         self._single_request: tuple | None = None
+        # I volti della persona scelta da segnare nell'anteprima e nella foto singola.
+        self._preview_faces: list[tuple] = []
+        self._single_faces: list[tuple] = []
         self._preview_timer = QTimer(self)  # un solo aggiornamento per più segnali di fila
         self._preview_timer.setSingleShot(True)
         self._preview_timer.timeout.connect(self._show_preview_now)
@@ -731,6 +798,9 @@ class MainWindow(QMainWindow):
         self.face_prefs = prefs.get("faces")
         self.conversion = prefs.get("conversion")
         self.removal = prefs.get("removal")
+        # L'ultimo lavoro di Migliora, per «Undo last edit»: titolo, lotto degli originali
+        # tolti («Modify the current photo») e immagini nuove («Create a new image»).
+        self._last_edit: dict | None = None
         self.repository_path = ""
 
         self._build_ui()
@@ -751,6 +821,11 @@ class MainWindow(QMainWindow):
                 QShortcut(QKeySequence(key), view,
                           lambda r=rating: self.toggle_rating(r),
                           context=Qt.ShortcutContext.WidgetShortcut)
+        # Cmd+Z (Ctrl+Z su Windows e Linux) annulla l'ultimo strumento di Migliora, solo
+        # con le foto in primo piano: nei campi di testo resta l'annulla del testo.
+        for view in (self.table, self.mosaic, self.single):
+            QShortcut(QKeySequence(QKeySequence.StandardKey.Undo), view, self.undo_last_edit,
+                      context=Qt.ShortcutContext.WidgetShortcut)
         self.table.horizontalHeader().sortIndicatorChanged.connect(lambda *_unused: self.apply_filter())
 
         options_menu = self.menuBar().addMenu(_("Options"))
@@ -763,6 +838,13 @@ class MainWindow(QMainWindow):
         self.technical_action.setChecked(self._technical_saved)
         self._show_technical(self._technical_saved)
         self.technical_action.toggled.connect(self._technical_toggled)
+        # Aiuto: il manuale nel browser e le informazioni. Sul Mac «Informazioni su
+        # PhotoLibre» va da sé nel menu dell'applicazione (AboutRole).
+        help_menu = self.menuBar().addMenu(_("Help"))
+        manual_action = help_menu.addAction(_("PhotoLibre manual"), self.open_manual)
+        manual_action.setShortcut(QKeySequence(QKeySequence.StandardKey.HelpContents))
+        about_action = help_menu.addAction(_("About PhotoLibre"), self.show_about)
+        about_action.setMenuRole(QAction.MenuRole.AboutRole)
         # La stessa voce anche con il clic destro sulle intestazioni e sulla tabella,
         # dove sta insieme a «Apri con».
         header = self.table.horizontalHeader()
@@ -778,6 +860,13 @@ class MainWindow(QMainWindow):
             self.set_view(saved)
         self.open_repository(self.repository_path)
         self.sidebar.select("copy" if self.catalog else "folder")
+
+    def open_manual(self) -> None:
+        if not about.open_manual():
+            self.status.setText(_("The manual is missing: it should be in the docs folder."))
+
+    def show_about(self) -> None:
+        about.AboutDialog(self).exec()
 
     # ---------- costruzione della finestra ----------
     def _build_ui(self) -> None:
@@ -800,11 +889,10 @@ class MainWindow(QMainWindow):
             ("ai", _("Analyze"), STEPS[2][1], self._analyze_panel),
             ("twins", _("Duplicates"), STEPS[3][1], self._duplicates_panel),
             ("people", _("People"), STEPS[4][1], self._people_panel),
-            ("rotate", _("Rotation"), STEPS[5][1], self._rotation_panel),
-            ("calendar", _("Events"), STEPS[6][1], self._events_panel),
-            ("filter", _("Filters"), STEPS[7][1], self._filter_panel),
-            ("wand", _("Enhance"), STEPS[8][1], self._enhance_panel),
-            ("undo", _("Undo"), STEPS[9][1], self._undo_panel),
+            ("calendar", _("Events"), STEPS[5][1], self._events_panel),
+            ("filter", _("Filters"), STEPS[6][1], self._filter_panel),
+            ("wand", _("Enhance"), STEPS[7][1], self._enhance_panel),
+            ("undo", _("Undo"), STEPS[8][1], self._undo_panel),
         )
         # Le soglie dei filtri servono ad Analizza: la loro pagina nasce prima.
         filters = self._filter_panel()
@@ -1090,7 +1178,20 @@ class MainWindow(QMainWindow):
         self.tag_btn = sidebar.tool(
             "tag", colour, _("Tag with AI"), _("Environment and number of people"), self.tag,
             _("Environment and number of people, on this computer"))
-        panel.section(_("Environment and people"), self.tag_btn,
+        # I volti stanno qui, accanto alle altre analisi; nomi e correzioni in Persone.
+        find_faces = sidebar.tool(
+            "face_scan", sidebar.NAV_COLOURS["people"], _("Find faces"),
+            _("And groups similar ones, on this computer"), self.find_faces,
+            _("Finds faces and groups similar ones, all on this computer"))
+        self.recheck_note = _label("", muted="true")
+        self.recheck_note.setWordWrap(True)
+        recheck = sidebar.tool(
+            "refresh", sidebar.NAV_COLOURS["people"], _("Re-check unassigned faces…"),
+            _("Tries again the faces without a person"), self.recheck_faces,
+            _("Tries again the faces without a person, and if you want the ignored ones, "
+              "with the recognition threshold of the People page"))
+        panel.section(_("Environment and people"), self.tag_btn, find_faces, recheck,
+                      self.recheck_note,
                       sidebar.button(_("Model and settings…"), self.open_model_dialog,
                                      quiet=True))
         self.level_spin = QSpinBox()
@@ -1121,6 +1222,7 @@ class MainWindow(QMainWindow):
                          _("Photos whose file is missing or empty: copies them again "
                            "from the original, or removes them")),
             self.absent_note)
+        self._rotation_section(panel)  # per ultima, dopo l'etichettatura e i volti
         return panel
 
     def _option(self, text: str, key: str, tip: str) -> QCheckBox:
@@ -1167,16 +1269,6 @@ class MainWindow(QMainWindow):
 
     def _people_panel(self) -> sidebar.Panel:
         panel = sidebar.Panel()
-        panel.section(
-            _("Faces"),
-            sidebar.tool("face_scan", sidebar.NAV_COLOURS["people"], _("Find faces"),
-                         _("And groups similar ones, on this computer"), self.find_faces,
-                         _("Finds faces and groups similar ones, all on this computer"),
-                         primary=True),
-            sidebar.tool("people", sidebar.NAV_COLOURS["people"], _("People…"),
-                         _("Names, groups and corrections"), lambda: self.open_people(),
-                         _("Names, groups and corrections")),
-            )
 
         def spin(key: str, low: int, high: int, prefix: str, tip: str) -> QSpinBox:
             box = QSpinBox()
@@ -1185,7 +1277,7 @@ class MainWindow(QMainWindow):
             box.setPrefix(prefix)
             box.setSuffix(" %")
             box.setToolTip(tip)
-            box.valueChanged.connect(lambda v: self._set_face_pref(key, v))
+            # Qui il valore vale fino alla chiusura: quello salvato sta nelle Preferenze.
             return box
 
         self.match_spin = spin(
@@ -1197,20 +1289,28 @@ class MainWindow(QMainWindow):
             _("How sure the detector must be that it is a face.\nLower: also small, blurred "
               "or side faces, and some false faces. Default 70 %. Applies when you search "
               "faces again."))
-        # Le due soglie stanno nella finestra Persone (people_window.py): lì si vede subito
-        # l'effetto. Qui restano gli widget, da cui le funzioni leggono i valori.
-        self.recheck_note = _label("", muted="true")
-        self.recheck_note.setWordWrap(True)
-        panel.section(_("Check again"), sidebar.tool(
-            "refresh", sidebar.NAV_COLOURS["people"], _("Re-check unassigned faces…"),
-            _("Tries again the faces without a person"), self.recheck_faces,
-            _("Tries again the faces without a person, and if you want the ignored ones, "
-              "with the threshold set in “People…”")), self.recheck_note)
+        self.min_face_spin = spin(
+            "min_size", 0, 20, _("faces larger than "),
+            _("The smallest face kept, as a share of the photo's shorter side.\nHigher: "
+              "ignores small faces in the background. 0 keeps every face the detector "
+              "finds. Default 2 %. Applies when you search faces again."))
+        # L'elenco delle persone e le correzioni (people_panel.py): la persona scelta
+        # filtra la vista principale.
+        people = self.people_panel = PeoplePanel(self)
+        panel.section(_("People"), people.sort_box, people.people,
+                      people.all_btn,
+                      people.show_discarded, people.note)
+        panel.section(_("Chosen person"), people.name_box,
+                      (people.discard_btn, people.review_btn), people.reject_btn,
+                      people.quick_title, people.quick_box)
+        temporary = _label(_("Changes made here last until PhotoLibre is closed. The saved "
+                             "values are in Preferences › People."), muted="true")
+        temporary.setWordWrap(True)
+        panel.section(_("Recognition thresholds"), self.match_spin, self.detect_spin,
+                      self.min_face_spin, temporary, sidebar.button(_("Preferences…"),
+                                                lambda: self.open_preferences("people"),
+                                                quiet=True))
         return panel
-
-    def _set_face_pref(self, key: str, value: int) -> None:
-        self.face_prefs[key] = value
-        prefs.update("faces", self.face_prefs)
 
     def _show_face_counts(self) -> None:
         if not self.catalog:
@@ -1255,23 +1355,22 @@ class MainWindow(QMainWindow):
                         lambda catalog, tick: core.recheck_faces(catalog, threshold, with_ignored),
                         finished)
 
-    def _rotation_panel(self) -> sidebar.Panel:
-        panel = sidebar.Panel()
-        panel.section(_("Find"), sidebar.tool(
-            "rotate", sidebar.NAV_COLOURS["rotate"], _("Check"),
-            _("Looks for rotated photos in this source"), self.check_rotations,
-            _("Looks for rotated photos in this source"), primary=True))
+    def _rotation_section(self, panel: sidebar.Panel) -> None:
+        """La rotazione, in una sezione sua in fondo alla pagina Analizza."""
         self.review_check = QCheckBox(_("Only suggestions to review"))
         self.review_check.toggled.connect(self.apply_filter)
         panel.section(
-            _("Decide"), self.review_check,
+            _("Rotation"),
+            sidebar.tool("rotate", sidebar.NAV_COLOURS["ai"], _("Check rotations"),
+                         _("Looks for rotated photos in this source"), self.check_rotations,
+                         _("Looks for rotated photos in this source")),
+            self.review_check,
             sidebar.glyph(sidebar.button(_("Confirm suggestion"), self.accept_rotation,
                                          _("Accepts the suggestion")), "check"),
             sidebar.glyph(sidebar.button(_("Rotate 90°"), self.turn_rotation,
                                          _("Rotate by hand")), "rotate"),
             sidebar.glyph(sidebar.button(_("Leave as is"), self.reject_rotation,
                                          _("No rotation")), "close"))
-        return panel
 
     def _events_panel(self) -> sidebar.Panel:
         panel = sidebar.Panel()
@@ -1303,9 +1402,15 @@ class MainWindow(QMainWindow):
         colour = sidebar.NAV_COLOURS["wand"]  # tutte le schede nel colore della pagina
         # Gli strumenti come schede, come le domande dell'analisi guidata di ChartLibre:
         # figura, nome e una riga; la spiegazione lunga resta nel tooltip.
+        # In cima, così si trova subito dopo aver usato uno strumento.
+        self.undo_edit_card = sidebar.tool(
+            "undo", sidebar.NAV_COLOURS["undo"], _("Undo last edit"),
+            _("The photos go back as they were"), self.undo_last_edit)
+        self._show_last_edit()
         note = _label(_("On the selected photos, without AI. The original is not changed: "
                         "a new file is saved next to it."), muted="true")
         note.setWordWrap(True)
+        panel.section(_("Undo"), self.undo_edit_card)
         panel.section(
             _("Corrections"),
             sidebar.tool("straighten", colour, _("Straighten"),
@@ -1436,38 +1541,66 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.critical(self, title, str(exc))
             return
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        roll, pitch, yaw = dialog.values()
+        # Il dialogo si distrugge subito: figlio della finestra, resterebbe in memoria a
+        # ogni uso, e all'uscita PySide ne distruggerebbe i cursori due volte (crash).
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            roll, pitch, yaw = dialog.values()
+            crop = dialog.crop_enabled()
+        finally:
+            dialog.setParent(None)  # ora è di Python: sparisce all'uscita dalla funzione
         if not (roll or pitch or yaw):
             return
-        crop = dialog.crop_enabled()
         ids = [row["id"] for row in rows]
+        replace = self._edit_replace()
 
         def finished(result, stopped, error) -> None:
             self.refresh_table()
             if error:
                 QMessageBox.critical(self, title, str(error))
                 return
-            message = _("{0}: new photos {1}; the originals are unchanged.").format(
-                title, result["done"])
+            message = (self._modified_text(title, result["done"]) if replace else
+                       _("{0}: new photos {1}; the originals are unchanged.").format(
+                           title, result["done"]))
             if result["failed"]:
                 message += _(" Errors: {0}.").format(result["failed"])
             if stopped:
                 message = _("Stopped. {0}").format(message)
             self.status.setText(message)
             # con una foto l'anteprima l'ha già vista: niente confronto
-            self._after_derived(title, result["pairs"], compare=len(ids) > 1)
+            self._after_derived(title, result["pairs"], compare=len(ids) > 1,
+                                batch=result["batch"])
 
         self._start_job(_("Correcting…"), title,
                         lambda catalog, tick: repository.geometry_into_library(
-                            catalog, ids, roll, pitch, yaw, crop, tick),
+                            catalog, ids, roll, pitch, yaw, crop, tick,
+                            replace=replace, forget=thumbs.forget),
                         finished)
 
-    def _after_derived(self, title: str, pairs: list, compare: bool = True) -> None:
+    def _after_derived(self, title: str, pairs: list, compare: bool = True,
+                       batch: str | None = None) -> None:
         """Dopo Migliora: selezionate restano le foto di prima e le nuove, e un confronto
-        prima / dopo permette di eliminare i risultati che non piacciono."""
+        prima / dopo permette di eliminare i risultati che non piacciono. «Undo last
+        edit» annulla tutto il lavoro (batch: il lotto degli originali sostituiti)."""
         if not pairs or not self.catalog:
+            return
+        replaced = {before for before, after in pairs if before == after}
+        self._last_edit = {"title": title, "batch": batch if replaced else None,
+                           "created": [after for before, after in pairs if before != after]}
+        self._show_last_edit()
+        if replaced:
+            # «Modifica la foto corrente»: stessa riga, file nuovo; l'originale è nel
+            # cestino e torna con «Annulla». Niente confronto: la foto di prima non c'è.
+            for row_id in replaced:
+                row = self.catalog.row(row_id)
+                if row is not None:
+                    self.mosaic.forget(row["src_path"])
+            if self.viewer is not None and self.viewer.isVisible():
+                self.viewer.reload()
+            self.table.clearSelection()
+            self._select_ids(replaced)
+            self.show_preview()
             return
         self.table.clearSelection()
         self._select_ids({row_id for pair in pairs for row_id in pair})
@@ -1481,10 +1614,58 @@ class MainWindow(QMainWindow):
                                                discarded.append(row_id)))
         dialog.exec()
         if discarded:
+            self._last_edit["created"] = [i for i in self._last_edit["created"]
+                                          if i not in discarded]
             self.refresh_table()
             self._select_ids({row_id for pair in pairs for row_id in pair} - set(discarded))
             self.status.setText(_("Results deleted: {0}; the originals are unchanged.").format(
                 len(discarded)))
+
+    def _show_last_edit(self) -> None:
+        """La scheda «Undo last edit» dice che cosa annulla."""
+        card = getattr(self, "undo_edit_card", None)
+        if card is None:
+            return
+        title = self._last_edit["title"] if self._last_edit else None
+        card.setToolTip(_("Undoes “{0}”: the originals come back, the results are "
+                          "deleted").format(title) if title else
+                        _("Undoes the last tool of this page: the originals come back, "
+                          "the results are deleted"))
+
+    def undo_last_edit(self) -> None:
+        """Annulla l'ultimo lavoro di Migliora: con «Modify the current photo» tornano gli
+        originali (dal cestino), con «Create a new image» si tolgono le immagini nuove.
+        Dopo una riapertura vale per l'ultima modifica sul posto ancora nel cestino."""
+        if self._job_running() or not self._src():
+            return
+        edit = self._last_edit or {}
+        batch = edit.get("batch") if edit else repository.last_edit_batch(self.catalog)
+        created = edit.get("created", [])
+        if not batch and not created:
+            self.status.setText(_("There is no edit to undo."))
+            return
+        self._close_viewer()
+        try:
+            result = repository.undo_edit(self.catalog, batch, created, forget=thumbs.forget)
+        except Exception as exc:
+            self.refresh_table()
+            QMessageBox.critical(self, _("Undo last edit"), str(exc))
+            return
+        self._last_edit = None
+        self._show_last_edit()
+        for path in result["changed"]:
+            self.mosaic.forget(path)
+        self.refresh_table()
+        if not (result["restored"] or result["deleted"] or result["failed"]):
+            self.status.setText(_("There is no edit to undo."))
+            return
+        message = _("Edit undone: originals back {0}, new images deleted {1}.").format(
+            result["restored"], result["deleted"])
+        if result["failed"]:
+            message += _(" Not restored: {0} (original missing or changed).").format(
+                result["failed"])
+        self.status.setText(message)
+        self.show_preview()
 
     def correct(self, kind: str) -> None:
         """Raddrizza, migliora o pulisce le foto selezionate (tools.OPERATIONS)."""
@@ -1496,13 +1677,15 @@ class MainWindow(QMainWindow):
             return
         title = {"straighten": _("Straighten"), "perspective": _("Fix perspective"),
                  "enhance": _("Auto enhance"), "denoise": _("Reduce noise")}[kind]
+        replace = self._edit_replace()
 
         def finished(result, stopped, error) -> None:
             self.refresh_table()
             if error:
                 QMessageBox.critical(self, title, str(error))
                 return
-            message = _("{0}: new photos {1}.").format(title, result["done"])
+            message = (self._modified_text(title, result["done"]) if replace else
+                       _("{0}: new photos {1}.").format(title, result["done"]))
             if result["unchanged"]:
                 message += _(" Already straight, or no clear lines: {0}.").format(
                     result["unchanged"])
@@ -1511,11 +1694,11 @@ class MainWindow(QMainWindow):
             if stopped:
                 message = _("Stopped. {0}").format(message)
             self.status.setText(message)
-            self._after_derived(title, result["pairs"])
+            self._after_derived(title, result["pairs"], batch=result["batch"])
 
         self._start_job(_("Correcting…"), title,
                         lambda catalog, tick: repository.correct_into_library(
-                            catalog, ids, kind, tick),
+                            catalog, ids, kind, tick, replace=replace, forget=thumbs.forget),
                         finished)
 
     def _model_ready(self, title: str, megabytes: int, ready: bool, download) -> bool:
@@ -1549,13 +1732,15 @@ class MainWindow(QMainWindow):
                                  background.available(model),
                                  lambda tick: background.download(model, tick)):
             return
+        replace = self._edit_replace()
 
         def finished(result, stopped, error) -> None:
             self.refresh_table()
             if error:
                 QMessageBox.critical(self, title, str(error))
                 return
-            message = _("{0}: new photos {1}.").format(title, result["done"])
+            message = (self._modified_text(title, result["done"]) if replace else
+                       _("{0}: new photos {1}.").format(title, result["done"]))
             if result["unchanged"]:
                 message += _(" No clear subject, left as they are: {0}.").format(
                     result["unchanged"])
@@ -1564,11 +1749,12 @@ class MainWindow(QMainWindow):
             if stopped:
                 message = _("Stopped. {0}").format(message)
             self.status.setText(message)
-            self._after_derived(title, result["pairs"])
+            self._after_derived(title, result["pairs"], batch=result["batch"])
 
         self._start_job(_("Loading model…"), title,
                         lambda catalog, tick: repository.background_into_library(
-                            catalog, ids, mode, model, tick),
+                            catalog, ids, mode, model, tick,
+                            replace=replace, forget=thumbs.forget),
                         finished)
 
     def upscale_selected(self) -> None:
@@ -1582,6 +1768,7 @@ class MainWindow(QMainWindow):
         if not self._model_ready(_("AI upscaling"), upscale.MODEL_MB, upscale.available(),
                                  upscale.download):
             return
+        replace = self._edit_replace()
 
         def finished(result, stopped, error) -> None:
             self.refresh_table()
@@ -1589,6 +1776,9 @@ class MainWindow(QMainWindow):
                 QMessageBox.critical(self, _("AI upscaling"), str(error))
                 return
             message = _("Photos enlarged {0}×: {1}.").format(factor, result["done"])
+            if replace and result["done"]:
+                message += _(" The originals are in the trash: "
+                             "“Undo last edit” brings them back.")
             if result["too_large"]:
                 message += _(" Already too large: {0}.").format(result["too_large"])
             if result["failed"]:
@@ -1596,12 +1786,28 @@ class MainWindow(QMainWindow):
             if stopped:
                 message = _("Stopped. {0}").format(message)
             self.status.setText(message)
-            self._after_derived(_("AI upscaling"), result["pairs"])
+            self._after_derived(_("AI upscaling"), result["pairs"], batch=result["batch"])
 
         self._start_job(_("Loading model…"), _("Enlarging"),
                         lambda catalog, tick: repository.upscale_into_library(
-                            catalog, ids, factor, tick),
+                            catalog, ids, factor, tick, replace=replace, forget=thumbs.forget),
                         finished)
+
+    def _edit_replace(self) -> str | None:
+        """Con «Modify the current photo» nelle Preferenze, il cestino dove va l'originale
+        (la modalità di «Removed files»); None = si crea un'immagine nuova."""
+        if prefs.get("editing").get("result") != repository.EDIT_REPLACE:
+            return None
+        self._flush_viewer()  # le regolazioni in corso finiscono con l'originale
+        return self._removal_mode()
+
+    @staticmethod
+    def _modified_text(title: str, done: int) -> str:
+        message = _("{0}: photos modified {1}.").format(title, done)
+        if done:
+            message += _(" The originals are in the trash: "
+                         "“Undo last edit” brings them back.")
+        return message
 
     def _undo_panel(self) -> sidebar.Panel:
         panel = sidebar.Panel()
@@ -1612,14 +1818,38 @@ class MainWindow(QMainWindow):
                          primary=True),
             sidebar.tool("history", sidebar.NAV_COLOURS["undo"], _("Restore a removal…"),
                          _("Choose from the earlier ones"), self.choose_undo))
-        self.trash_check = self._option(
-            _("Move files to the trash"), "trash",
-            _("Ticked: the files are kept in the library trash.\nNot ticked: they are deleted, "
-              "and “Undo” copies them again from the folder they came from."))
+        # Dove vanno i file tolti: una scelta sola, per ogni rimozione.
+        self.removal_buttons: dict[str, QRadioButton] = {}
+        self.removal_group = QButtonGroup(self)
+        current = repository.removal_mode(self.removal.get("mode") or self.removal.get("trash"))
+        for mode, text, tip in (
+                (repository.REMOVE_LIBRARY, _("Library trash"),
+                 _("The files move to a trash folder inside the library.\n"
+                   "“Undo” puts them back.")),
+                (repository.REMOVE_SYSTEM, _("System trash"),
+                 _("The files move to the trash of this computer (Finder).\n"
+                   "“Undo” puts them back until the trash is emptied.")),
+                (repository.REMOVE_DELETE, _("Delete permanently"),
+                 _("The files are deleted, only if the original is still in the folder it "
+                   "came from.\n“Undo” copies them again from there."))):
+            button = QRadioButton(text)
+            button.setToolTip(tip)
+            button.setChecked(mode == current)
+            button.toggled.connect(lambda on, m=mode: on and self._set_removal_mode(m))
+            self.removal_group.addButton(button)
+            self.removal_buttons[mode] = button
         note = _label(_("Applies to every removal, on every page."), muted="true")
         note.setWordWrap(True)
-        panel.section(_("Removed files"), self.trash_check, note)
+        panel.section(_("Removed files"), *self.removal_buttons.values(), note)
         return panel
+
+    def _removal_mode(self) -> str:
+        return repository.removal_mode(self.removal.get("mode") or self.removal.get("trash"))
+
+    def _set_removal_mode(self, mode: str) -> None:
+        self.removal["mode"] = mode
+        self.removal["trash"] = mode != repository.REMOVE_DELETE  # per le versioni di prima
+        prefs.update("removal", self.removal)
 
     def _filter_panel(self) -> sidebar.Panel:
         panel = sidebar.Panel()
@@ -1633,14 +1863,12 @@ class MainWindow(QMainWindow):
         self.bad_spin.setFixedWidth(70)
         self.bad_spin.setToolTip(_("Also the threshold of the red color"))
         self.bad_spin.valueChanged.connect(lambda v: self._set_quality("bad", v))
-        self.legend = _label("", muted="true")
-        self.legend.setWordWrap(True)
         self.whatsapp_check = QCheckBox(_("WhatsApp photos only"))
         self.whatsapp_check.setToolTip(
             _("Photos saved from WhatsApp, recognized by their original name or folder"))
         self.whatsapp_check.toggled.connect(self.apply_filter)
         panel.section(_("Show"), self.dup_check, (self.bad_check, self.bad_spin),
-                      self.whatsapp_check, self.legend)
+                      self.whatsapp_check)
         panel.section(_("WhatsApp"), sidebar.tool(
             "chat", sidebar.NAV_COLOURS["filter"], _("Remove WhatsApp photos…"),
             _("Except those rated “Good”"), self.remove_whatsapp,
@@ -1864,6 +2092,7 @@ class MainWindow(QMainWindow):
         if self.catalog:
             self.catalog.close()
             self.catalog = None
+        self._last_edit = None
         self._clear_search()
         status = ""
         try:
@@ -1884,11 +2113,21 @@ class MainWindow(QMainWindow):
         return self.catalog is not None
 
     def _check_files(self) -> None:
-        """Avvia il controllo dei file (cloud, mancanti) in secondo piano."""
+        """Avvia il controllo dei file (cloud, mancanti) in secondo piano, appena finito
+        di riempire la tabella: prima le toglierebbe tempo. I controlli precedenti non
+        valgono più e si fermano."""
         self._file_checks += 1
+        for old in self._checks:
+            old.stopped = True
+        turn = self._file_checks
+        QTimer.singleShot(0, self, lambda: self._start_file_check(turn))
+
+    def _start_file_check(self, turn: int) -> None:
+        if turn != self._file_checks or self.catalog is None:
+            return  # nel frattempo un altro giro, un'altra libreria o la finestra chiusa
         rows = [{"id": r["id"], "src_path": r["src_path"], "size_bytes": r["size_bytes"]}
                 for r in self._rows.values()]
-        check = FileCheck(self._file_checks, self._root(), rows, self)
+        check = FileCheck(turn, self._root(), rows, self)
         check.counted.connect(self._files_checked)
         check.finished.connect(lambda: self._checks.remove(check) if check in self._checks
                                else None)
@@ -2210,15 +2449,21 @@ class MainWindow(QMainWindow):
         selected = set(self.selected_ids()) if self.table.rowCount() else set()
         current = self._current_id()
         top = self._top_id()
-        # Con decine di migliaia di foto servono secondi: il cursore lo fa capire.
+        # Con decine di migliaia di foto ci vuole un attimo: il cursore lo fa capire.
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         self._syncing = True  # l'anteprima si aggiorna una volta sola, alla fine
+        # Si creano decine di migliaia di righe in un colpo: il garbage collector, che
+        # scatterebbe più volte a metà, ripassa una volta sola dopo.
+        collecting = gc.isenabled()
+        gc.disable()
         try:
             self._fill_table()
             if selected or current is not None:
                 self._select_ids(selected, current)
             self._scroll_to_id(top)
         finally:
+            if collecting:
+                gc.enable()
             self._syncing = False
             QApplication.restoreOverrideCursor()
         self.show_preview()
@@ -2252,18 +2497,17 @@ class MainWindow(QMainWindow):
         bar.set_badge("copy", "✓" if rows else "", "done",
                       _("{0} photos in the library").format(len(rows)) if rows else "")
         missing = core.count_missing_visual(self.catalog, rows) if rows else 0
-        if missing:
-            bar.set_badge("ai", str(missing), "todo",
-                          _("{0} photos to analyze").format(missing))
+        pending = sum(1 for r in rows if rotation_state(r)[2])
+        todo = ([_("{0} photos to analyze").format(missing)] if missing else []) + \
+            ([_("{0} rotations to review").format(pending)] if pending else [])
+        if todo:  # prima le foto da analizzare, poi le rotazioni da rivedere
+            bar.set_badge("ai", str(missing or pending), "todo", "\n".join(todo))
         else:
             bar.set_badge("ai", "✓" if rows else "", "done",
                           _("Every photo is analyzed") if rows else "")
         extra = sum(1 for r in rows if r["dup_group"] is not None and not r["dup_keep"])
         bar.set_badge("twins", str(extra) if extra else "", "todo",
                       _("{0} extra copies to delete").format(extra) if extra else "")
-        pending = sum(1 for r in rows if rotation_state(r)[2])
-        bar.set_badge("rotate", str(pending) if pending else "", "todo",
-                      _("{0} rotations to review").format(pending) if pending else "")
 
     def _fill_table(self) -> None:
         root = self._root()
@@ -2275,17 +2519,17 @@ class MainWindow(QMainWindow):
             self._show_removal_count()
             self._update_badges([])
             return
-        rows = self.catalog.rows(root)
+        rows = self.catalog.rows(root, light=True)  # senza l'EXIF completo, qui inutile
         self._rows = {r["id"]: r for r in rows}
         self._last_id = max(self._rows, default=0)
         self._check_files()
         rank = self.search_rank or {}
         self._meta, self._events = {}, {}
         self._whatsapp, self._extra_duplicates = set(), set()
-        for row in rows:
-            self._remember(row)
+        self._remember(rows)
         self._fill_events()
         self._who = self.catalog.photo_people()
+        self._boxes_cache = (None, {})
         self._update_badges(rows)
         self._fill_filters()
         self._fill_people()
@@ -2304,21 +2548,29 @@ class MainWindow(QMainWindow):
         if self.table.columnWidth(0) > 320:
             self.table.setColumnWidth(0, 320)
         self.apply_filter()
+        if self.people_panel is not None:
+            self.people_panel.refresh()
         if rows:
             self.status.setText(_("{0} photos in the library.").format(len(rows)))
         else:
             self.status.setText(_("The library is empty: import some photos (step 2)."))
 
-    def _remember(self, row) -> None:
-        """I dati di una foto che filtri e conteggi leggono senza tornare al catalogo."""
-        row_id = row["id"]
-        self._meta[row_id] = (row["year"], row["month"], (row["date_taken"] or "")[:10],
-                              row["city"] or "", row["country_code"] or "")
-        self._events[row_id] = row["event"] or ""
-        if search.whatsapp(row):
-            self._whatsapp.add(row_id)
-        if row["dup_group"] is not None and not row["dup_keep"]:
-            self._extra_duplicates.add(row_id)
+    def _remember(self, rows) -> None:
+        """I dati delle foto che filtri e conteggi leggono senza tornare al catalogo.
+        Un solo giro con i nomi a portata di mano: lo si fa per decine di migliaia di foto
+        a ogni riempimento della tabella."""
+        meta, events = self._meta, self._events
+        whatsapp, extra = self._whatsapp, self._extra_duplicates
+        is_whatsapp = search.whatsapp
+        for row in rows:
+            row_id = row["id"]
+            meta[row_id] = (row["year"], row["month"], (row["date_taken"] or "")[:10],
+                            row["city"] or "", row["country_code"] or "")
+            events[row_id] = row["event"] or ""
+            if is_whatsapp(row):
+                whatsapp.add(row_id)
+            if row["dup_group"] is not None and not row["dup_keep"]:
+                extra.add(row_id)
 
     def _append_new_rows(self) -> None:
         """Durante un'importazione: le foto appena arrivate entrano in tabella (e nel
@@ -2327,7 +2579,7 @@ class MainWindow(QMainWindow):
         if not self.catalog or root is None or self._operation is not None:
             return
         try:
-            rows = self.catalog.rows(root, after=self._last_id)
+            rows = self.catalog.rows(root, after=self._last_id, light=True)
         except Exception:  # catalogo occupato: si riprova al prossimo giro
             return
         rows = [row for row in rows if row["id"] not in self._rows]
@@ -2336,7 +2588,7 @@ class MainWindow(QMainWindow):
         self._last_id = max(self._last_id, max(row["id"] for row in rows))
         for row in rows:
             self._rows[row["id"]] = row
-            self._remember(row)
+        self._remember(rows)
         self.photos.append(rows)
         self.sidebar.set_badge("copy", "✓", "done",
                                _("{0} photos in the library").format(len(self._rows)))
@@ -2346,15 +2598,6 @@ class MainWindow(QMainWindow):
         """Pallino e colore del punteggio secondo le soglie."""
         dark = self.palette().window().color().lightness() < 128
         self.photos.set_style(self.quality, dark)
-        self._show_legend()
-
-    def _show_legend(self) -> None:
-        dark = self.palette().window().color().lightness() < 128
-        bad, fair = self.quality["bad"], self.quality["fair"]
-        self.legend.setText("&nbsp; ".join(
-            f'<span style="color:{sidebar.quality_colour(level, dark).name()}">●</span> {text}'
-            for level, text in (("bad", f"&lt;{bad}"), ("fair", f"{bad}–{fair - 1}"),
-                                ("good", _("from {0}").format(fair)))))
 
     def _set_quality(self, key: str, value: int) -> None:
         """Una soglia cambiata nella barra: vale subito e resta nelle preferenze."""
@@ -2525,7 +2768,8 @@ class MainWindow(QMainWindow):
         self.view_switch.setVisible(not on)
         if on:
             self.content.setCurrentWidget(self.dup_view)
-            self.preview_box.setVisible(True)
+            # Le foto si vedono già nelle miniature dei gruppi: l'anteprima sarebbe un doppione.
+            self.preview_box.setVisible(False)
         else:
             self._show_view()
         if on:
@@ -2564,16 +2808,35 @@ class MainWindow(QMainWindow):
                 self._show_single()
 
     def _tile_info(self, r: int) -> dict:
-        """Voto, qualità, data e doppione della riga `r`, per la cella del mosaico."""
+        """Voto, qualità, data e doppione della riga `r`, per la cella del mosaico; con
+        una persona scelta anche i riquadri dei suoi volti, per vedere chi è."""
         model = self.photos
         score = model.key(r, QUALITY_COL)
-        return {
+        info = {
             "rating": model.record(r)["rating"],
             "quality": score,
             "level": quality_level(score, self.quality),
             "date": model.text(r, DATE_COL)[:10],
             "duplicate": bool(model.text(r, DUP_COL)),
         }
+        found = self._person_boxes().get(model.photo_id(r))
+        # I riquadri valgono per la foto girata come quando si sono cercati i volti: con
+        # una rotazione proposta e non confermata la miniatura è girata in un altro modo.
+        if found is not None and found[0] == (model.rotation(r)[0] or 0):
+            info["faces"] = found[1]
+        return info
+
+    def _person_boxes(self) -> dict[int, tuple[int, list[tuple]]]:
+        """I riquadri dei volti della persona scelta (filtro per persona, o persona
+        scartata del pannello Persone), per foto."""
+        person = self.person_box.currentData()
+        if person is None and self._discarded_person is not None:
+            person = self._discarded_person[0]
+        if person is None or not self.catalog:
+            return {}
+        if self._boxes_cache[0] != person:
+            self._boxes_cache = (person, self.catalog.person_boxes(person))
+        return self._boxes_cache[1]
 
     def _current_row(self) -> int | None:
         selected = self._selected_rows()
@@ -2615,6 +2878,7 @@ class MainWindow(QMainWindow):
         name = self.photos.text(row, 0)
         request = self._row_request(row, 1600, 1200)
         self._single_request = request
+        self._single_faces = self._row_faces(row)
         image = self.preview_loader.request(request, priority=2)
         if image is not None:
             self._put_single(image, name)
@@ -2626,6 +2890,7 @@ class MainWindow(QMainWindow):
         if image.isNull():
             self.single.show_photo(QPixmap(), name, _("Preview not available."))
         else:
+            image = mark_faces(image, self._single_faces, self._single_request)
             self.single.show_photo(QPixmap.fromImage(image), name)
 
     def _row_request(self, r: int, width: int, height: int) -> tuple:
@@ -2635,6 +2900,15 @@ class MainWindow(QMainWindow):
         edits = self.photos.record(r)["edits"]
         # Il ritaglio vale sulla rotazione confermata: con una proposta si mostra senza.
         return (path, degrees or 0, edits if edits and not pending else None, width, height)
+
+    def _row_faces(self, r: int) -> list[tuple]:
+        """I riquadri dei volti della persona scelta nella foto della riga `r`, se
+        valgono per la foto girata come si mostra (una rotazione proposta la gira
+        in un altro modo)."""
+        found = self._person_boxes().get(self.photos.photo_id(r))
+        if found is None or found[0] != (self.photos.rotation(r)[0] or 0):
+            return []
+        return found[1]
 
     def _prefetch(self, r: int, width: int, height: int) -> None:
         """Prepara in anticipo le foto accanto, così passare alla prossima è immediato."""
@@ -2655,6 +2929,7 @@ class MainWindow(QMainWindow):
             self.preview.setPixmap(QPixmap())
             self.preview.setText(_("Preview not available."))
             return
+        image = mark_faces(image, self._preview_faces, self._preview_request)
         pixmap = QPixmap.fromImage(image)
         pixmap.setDevicePixelRatio(self.preview.devicePixelRatioF())
         self.preview.setText("")
@@ -2676,7 +2951,7 @@ class MainWindow(QMainWindow):
         self.status.setText(_("Group {0}: the photo to keep has changed.").format(group))
 
     def _preview_id(self, row_id: int) -> None:
-        """Una miniatura cliccata: la sua foto nell'anteprima a sinistra."""
+        """Una miniatura cliccata: la sua foto diventa la selezione (per voto e menu)."""
         self.table.clearSelection()
         self._select_ids({row_id})
         r = self._row_of(row_id)
@@ -2801,11 +3076,19 @@ class MainWindow(QMainWindow):
         self._remove(found)
 
     def _remove(self, reasons: dict[int, str]) -> None:
-        trash = self.removal["trash"]
-        info = (_("The files move to the trash of the library. “Undo” brings them back.") if trash
-                else _("The files are DELETED from the library. “Undo” can only copy them again "
-                       "from the folder they came from: photos whose original is not available "
-                       "now are left where they are."))
+        mode = self._removal_mode()
+        info = {
+            repository.REMOVE_LIBRARY:
+                _("The files move to the trash of the library. “Undo” brings them back."),
+            repository.REMOVE_SYSTEM:
+                _("The files move to the system trash. “Undo” brings them back until the "
+                  "trash is emptied; after that it copies them again from the folder they "
+                  "came from."),
+            repository.REMOVE_DELETE:
+                _("The files are DELETED from the library. “Undo” can only copy them again "
+                  "from the folder they came from: photos whose original is not available "
+                  "now are left where they are."),
+        }[mode]
         emptied = core.emptied_groups(self.catalog, self._root(), list(reasons))
         if emptied:
             info += _(" Warning: {0} duplicate groups would be left with no photo.").format(emptied)
@@ -2816,7 +3099,7 @@ class MainWindow(QMainWindow):
         self._close_viewer()
         progress, tick = self._progress(_("Removing…"), len(reasons), _("Removing"))
         try:
-            result = repository.remove_photos(self.catalog, reasons, trash, tick)
+            result = repository.remove_photos(self.catalog, reasons, mode, tick)
         except Exception as exc:
             self._finish(progress)
             self.refresh_table()
@@ -2900,13 +3183,15 @@ class MainWindow(QMainWindow):
         self._close_viewer()
         progress, tick = self._progress(_("Restoring…"), 0, _("Restoring"))
         try:
-            result = repository.undo(self.catalog, batch, tick)
+            result = repository.undo(self.catalog, batch, tick, forget=thumbs.forget)
         except Exception as exc:
             self._finish(progress)
             self.refresh_table()
             QMessageBox.critical(self, _("Undo"), str(exc))
             return
         self._finish(progress)
+        for path in result["changed"]:  # originali tornati al posto delle foto modificate
+            self.mosaic.forget(path)
         self.refresh_table()
         message = _("Photos restored: {0}.").format(result["restored"])
         if result["failed"]:
@@ -3045,12 +3330,15 @@ class MainWindow(QMainWindow):
             "conversion": dict(self.conversion),
             "ai": tagging.load_settings(),
             "cache": prefs.get("cache"),
+            "editing": prefs.get("editing"),
+            "faces": dict(self.face_prefs),
         }
         # Dal menu arriva False (il segnale "triggered"), non il nome di una pagina.
         dialog = PreferencesDialog(self, current, page or "appearance")
         dialog.show_guide.connect(lambda: self._set_guide(True))
         dialog.delete_faces.connect(self.delete_faces)
         dialog.clear_tags.connect(self.clear_tags)
+        dialog.download_translator.connect(lambda: self.download_translator())
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.apply_preferences(current, dialog.values())
 
@@ -3075,6 +3363,15 @@ class MainWindow(QMainWindow):
         if after["cache"] != before["cache"]:
             prefs.update("cache", after["cache"])
             thumbs.configure(after["cache"]["thumbs_mb"])  # oltre il tetto: si cancella subito
+        if after["editing"] != before["editing"]:
+            prefs.update("editing", after["editing"])
+        if after["faces"] != before["faces"]:
+            # Le soglie salvate prendono il posto di quelle cambiate per poco nel pannello.
+            self.face_prefs = dict(after["faces"])
+            prefs.update("faces", self.face_prefs)
+            self.match_spin.setValue(self.face_prefs["match"])
+            self.detect_spin.setValue(self.face_prefs["detect"])
+            self.min_face_spin.setValue(self.face_prefs["min_size"])
         self.refresh_table()  # ridisegna la tabella con colori e tema nuovi
         message = _("Preferences saved.")
         if after["ai"] != before["ai"]:
@@ -3136,6 +3433,10 @@ class MainWindow(QMainWindow):
             menu.addAction(_("Remove rating"), lambda: self.rate_selected(None))
             menu.addAction(_("Set event…"), self.set_event)
             menu.addSeparator()
+            undo_keys = QKeySequence(QKeySequence.StandardKey.Undo).toString(
+                QKeySequence.SequenceFormat.NativeText)
+            menu.addAction(f"{_('Undo last edit')}\t{undo_keys}", self.undo_last_edit)
+            menu.addSeparator()
             openwith.add_to_menu(menu, self, self._selected_paths(), self.status.setText)
             menu.addSeparator()
         menu.addAction(self.technical_action)
@@ -3188,8 +3489,6 @@ class MainWindow(QMainWindow):
         """Chiude le finestre che lavorano sul catalogo e sulla sorgente attuali."""
         if self.viewer is not None and self.viewer.isVisible():
             self.viewer.close()
-        if self.people_window is not None:
-            self.people_window.close()
 
     def viewer_closed(self, changed: bool) -> None:
         if not changed or not self.catalog:
@@ -3267,10 +3566,12 @@ class MainWindow(QMainWindow):
         todo = missing if only_missing else total
 
         detect, match = self.detect_spin.value() / 100, self.match_spin.value() / 100
+        min_size = self.min_face_spin.value()
 
         def work(catalog, tick):
             from photolibre import faces
             faces.set_min_score(detect)
+            faces.set_min_percent(min_size)
             done, found, failed = core.find_faces(catalog, src, only_missing, tick)
             assigned, groups = core.group_faces(catalog, match)
             return done, found, failed, assigned, groups
@@ -3290,26 +3591,36 @@ class MainWindow(QMainWindow):
                                "only” resumes with the rest. {2}").format(done, todo, message))
             self.status.setText(message)
             if self.catalog.people() and not self._close_requested and not self._queue:
-                self.open_people()
+                self.sidebar.select("people")  # l'elenco delle persone trovate
 
         self._start_job(_("Loading models…"), _("Faces in"), work, finished)
 
-    def open_people(self, photo_ids: list[int] | None = None) -> None:
-        """La finestra Persone; con photo_ids solo i volti di quelle foto."""
-        if not self.catalog:
-            return
-        if self.people_window is None:
-            self.people_window = PeopleWindow(self)
-        self.people_window.set_photos(photo_ids)
-        self.people_window.show()
-        self.people_window.raise_()
-        self.people_window.refresh()
+    def show_discarded_person(self, person: int | None) -> None:
+        """Mostra nella vista solo le foto di una persona scartata (None: nessuna)."""
+        before = self._discarded_person
+        self._discarded_person = None
+        if person is not None and self.catalog:
+            faces = self.catalog.person_faces(person)
+            name = next((p["name"] for p in self.catalog.people(True) if p["id"] == person),
+                        None)
+            self._discarded_person = (person, name or _("Unnamed"),
+                                      {f["photo_id"] for f in faces})
+        if before is not None or self._discarded_person is not None:
+            self.apply_filter()
+
+    def select_photos(self, ids: set[int]) -> None:
+        """Seleziona nella vista proprio queste foto (la prima diventa corrente)."""
+        self.table.clearSelection()
+        first = next((self.photos.photo_id(r) for r in sorted(
+            r for r in map(self._row_of, ids) if r is not None)), None)
+        self._select_ids(ids, first)
 
     def people_changed(self) -> None:
         """Nomi o volti cambiati: aggiorna colonne, filtro e anteprima."""
         if not self.catalog:
             return
         self._who = self.catalog.photo_people()
+        self._boxes_cache = (None, {})  # volti spostati o tolti: i riquadri si rileggono
         rows = {r["id"]: r for r in self.catalog.rows(self._root())}
         self.photos.set_people(self._who)
         self.photos.update(rows)
@@ -3318,6 +3629,8 @@ class MainWindow(QMainWindow):
         self.apply_filter()
         if self.viewer is not None and self.viewer.isVisible():
             self.viewer.show_faces()
+        if self.people_panel is not None:
+            self.people_panel.refresh()
 
     def delete_faces(self) -> None:
         if not self.catalog:
@@ -3327,18 +3640,9 @@ class MainWindow(QMainWindow):
                          _("Photos are not touched. The names you gave are lost."),
                          [_("Delete")]):
             return
-        if self.people_window is not None:
-            self.people_window.close()
         self.catalog.delete_face_data()
         self.people_changed()
         self.status.setText(_("Face data deleted from the catalog."))
-
-    def show_photo_by_id(self, row_id: int) -> None:
-        """Apre nell'anteprima una foto scelta altrove (finestra Persone)."""
-        if self.photos.has(row_id):  # anche se i filtri la nascondono
-            self._open_viewer_id(row_id)
-            return
-        self.status.setText(_("That photo is not in the source shown."))
 
     # ---------- rotazione ----------
     def check_rotations(self) -> None:
@@ -3458,9 +3762,13 @@ class MainWindow(QMainWindow):
         person = self.person_box.currentData()
         if person is not None:
             place_names.append(self.person_box.currentText().split("  (")[0])
+        discarded_person = self._discarded_person
+        if discarded_person is not None:
+            place_names.append(_("{0} (discarded)").format(discarded_person[1]))
         model = self.photos
         filtering = (self.search_rank is not None or checks or rating is not None
                      or event is not None or person is not None or review or dups
+                     or discarded_person is not None
                      or whatsapp or hide_dups or hide_discarded or bad)
         passing: list[tuple[int, int]] = []  # (posizione nel modello, id)
         for p in (model.positions() if filtering else ()):
@@ -3475,6 +3783,8 @@ class MainWindow(QMainWindow):
                 keep = self._events.get(row_id, "") == event
             if keep and person is not None:
                 keep = any(who == person for who, _unused in self._who.get(row_id, []))
+            if keep and discarded_person is not None:
+                keep = row_id in discarded_person[2]
             if keep and review:
                 keep = rotation_state(row)[2]
             if keep and dups:
@@ -3510,6 +3820,9 @@ class MainWindow(QMainWindow):
             _("Showing {0} of {1}  ·  filter: {2}").format(len(shown), model.total(), ', '.join(active)))
         if self.content.currentWidget() is not self.dup_view:
             self._refresh_view()
+            # La stessa foto può restare scelta con un'altra persona: l'anteprima si
+            # ridisegna con i riquadri dei volti giusti.
+            self.show_preview()
 
     def _sort_by(self, column: int) -> None:
         # Passare dall'intestazione aggiorna insieme freccia e ordine del modello.
@@ -3821,6 +4134,8 @@ class MainWindow(QMainWindow):
         names = [p["name"] for p in self.catalog.people() if p["name"]]
         # L'analisi serve solo se si cerca per contenuto, non per anno, luogo e simili.
         if search.parse(text, cities, names=names).text:
+            if self._offer_translator():
+                return  # la ricerca riparte da sola a traduttore scaricato
             if self._offer_analysis(src, _("Search"), _("Search only the ready ones")) != "ok":
                 return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -3853,6 +4168,52 @@ class MainWindow(QMainWindow):
             message += _("  ·  {0} not analyzed, left out").format(skipped)
         self.status.setText(message)
 
+    def _offer_translator(self) -> bool:
+        """In italiano propone, una volta, il traduttore offline per la ricerca.
+        True se lo sta scaricando (la ricerca riparte quando ha finito)."""
+        from photolibre import translate
+
+        if (i18n.language() != "it" or translate.available() or self._job is not None
+                or getattr(self, "_translator_asked", False)
+                or prefs.get("search")["translator"] == "no"):
+            return False
+        self._translator_asked = True
+        download, never = _("Download"), _("Don't ask again")
+        picked = self._ask(
+            _("Search"), _("Understand searches in Italian better?"),
+            _("PhotoLibre can download a translator that runs only on this computer (about "
+              "{0} MB): the whole sentence you type is translated before comparing it with "
+              "the photos. Without it a small dictionary of common words is used.").format(
+                translate.MEGABYTES),
+            [download, _("Not now"), never])
+        if picked == never:
+            prefs.update("search", {"translator": "no"})
+        if picked != download:
+            return False
+        self.download_translator(then_search=True)
+        return True
+
+    def download_translator(self, then_search: bool = False) -> None:
+        from photolibre import translate
+
+        def finished(_result, stopped, error) -> None:
+            if error or not translate.available():
+                QMessageBox.warning(self, _("Search"), _("Translator not downloaded: {0}").format(
+                    error or _("stopped")))
+                return
+            self.status.setText(_("Translator ready: searches in Italian are translated in full."))
+            if then_search:
+                self.run_search()
+
+        if not self.catalog:
+            self.status.setText(_("Open a library first, then download the translator."))
+            return
+        start = lambda: self._start_job(  # noqa: E731
+            _("Downloading the translator…"), _("Downloading"),
+            lambda _catalog, _tick: translate.download(), finished)
+        if not self._enqueue(_("Download the translator"), start):
+            start()
+
     def _clear_search(self) -> None:
         if self.search_rank is None:
             return
@@ -3871,6 +4232,9 @@ class MainWindow(QMainWindow):
         for check in (self.review_check, self.dup_check, self.bad_check, self.whatsapp_check,
                       self.hide_dup_check, self.hide_discarded_check):
             check.setChecked(False)
+        self._discarded_person = None
+        if self.people_panel is not None:
+            self.people_panel.clear_choice()
         self._sort_by(DATE_COL)
         self.refresh_table()
 
@@ -3921,6 +4285,7 @@ class MainWindow(QMainWindow):
         height = round((PREVIEW_HEIGHT - 8) * ratio)
         request = self._row_request(r, width, height)
         self._preview_request = request
+        self._preview_faces = self._row_faces(r)
         image = self.preview_loader.request(request, priority=2)
         if image is not None:
             self._put_preview(image)
@@ -3948,12 +4313,15 @@ class MainWindow(QMainWindow):
         self._save_ui()
         self._live_timer.stop()
         self._count_timer.stop()  # il catalogo si chiude: niente conteggi in sospeso
+        self._file_checks += 1  # e nessun controllo dei file ancora da avviare
         for check in list(self._checks):  # i controlli dei file si fermano subito
             check.stopped = True
             check.wait()
         for loader in (self.preview_loader, self.mosaic.loader):
             loader.drop_pending()
             loader.wait()
+        if prefs.get("cache").get("clear_on_exit"):  # scelto in Preferenze → Spazio su disco
+            thumbs.disk.clear()
         if self.catalog:
             self.catalog.close()
         super().closeEvent(event)

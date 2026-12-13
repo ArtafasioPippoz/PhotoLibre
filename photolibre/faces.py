@@ -21,6 +21,9 @@ RECOGNIZER = tagging.MODELS / "face_recognition_sface_2021dec.onnx"
 SCALES = (1280, 480)
 MIN_SCORE = 0.7     # sicurezza minima del rilevatore
 MIN_SIDE = 24       # volti più piccoli (nella foto intera) non si confrontano bene
+# Lato minimo del volto in percentuale del lato corto della foto: scarta le facce di
+# pochi pixel sullo sfondo, qualunque sia la risoluzione della foto.
+MIN_PERCENT = 2.0
 OVERLAP = 0.4
 THUMB = 112
 
@@ -55,6 +58,12 @@ def set_min_score(score: float) -> None:
     MIN_SCORE = score
     if _models is not None:
         _models[0].setScoreThreshold(score)
+
+
+def set_min_percent(percent: float) -> None:
+    """Lato minimo di un volto, in percentuale del lato corto della foto."""
+    global MIN_PERCENT
+    MIN_PERCENT = percent
 
 
 def _overlap(a: np.ndarray, b: np.ndarray) -> float:
@@ -109,9 +118,10 @@ def find(image: Image.Image) -> list[Face]:
     bgr = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
     height, width = bgr.shape[:2]
     faces = []
+    smallest = max(MIN_SIDE, MIN_PERCENT / 100 * min(width, height))
     for row in _detect(bgr):
         side = float(min(row[2], row[3]))
-        if side < MIN_SIDE:
+        if side < smallest:
             continue
         vector = recognizer.feature(recognizer.alignCrop(bgr, row))[0].astype(np.float32)
         norm = float(np.linalg.norm(vector))

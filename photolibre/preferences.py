@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QTabWidget, QVBoxLayout, QWidget,
 )
 
-from photolibre import i18n, labels, prefs, sidebar, tagging, themes, thumbs
+from photolibre import i18n, labels, prefs, sidebar, tagging, themes, thumbs, translate
 from photolibre.i18n import _
 
 # chiave -> (titolo, icona, colore del riquadro, frase)
@@ -22,9 +22,12 @@ PAGES = {
     "appearance": (_("Appearance"), "appearance", "#3b82f6", _("Application style and theme.")),
     "quality": (_("Quality"), "quality", "#e8860c", _("Score colors and duplicate photos.")),
     "copy": (_("Export"), "copy", "#22a06b", _("How converted photos are written.")),
+    "editing": (_("Editing"), "wand", "#db2777",
+                _("What the tools that change a photo do with the result.")),
     "environment": (_("Environment"), "images", "#8b5cf6",
                     _("The model that recognizes indoor, sea and mountain.")),
-    "people": (_("People"), "people", "#c2410c", _("The model that counts people.")),
+    "people": (_("People"), "people", "#c2410c",
+               _("The model that counts people and the face recognition thresholds.")),
     "privacy": (_("Privacy"), "privacy", "#475569",
                 _("What PhotoLibre keeps about the people in your photos.")),
     "storage": (_("Storage"), "history", "#0e7490",
@@ -74,9 +77,11 @@ class PreferencesDialog(QDialog):
     show_guide = Signal()  # subito, senza aspettare «Salva»
     delete_faces = Signal()  # idem: cancella i dati dei volti dal catalogo
     clear_tags = Signal()    # idem: cancella scena, ambiente e persone dal catalogo
+    download_translator = Signal()  # idem: scarica il traduttore della ricerca
 
     def __init__(self, parent: QWidget | None, current: dict, page: str = "appearance") -> None:
-        """current: {"appearance", "technical", "guide", "quality", "conversion", "ai"}."""
+        """current: {"appearance", "technical", "guide", "quality", "conversion", "ai",
+        "cache", "editing", "faces"}."""
         super().__init__(parent)
         self.setWindowTitle(_("Preferences"))
         self.resize(760, 560)
@@ -103,6 +108,7 @@ class PreferencesDialog(QDialog):
         self.guide_btn.setEnabled(not current.get("guide", True))
         self._build_quality()
         self._build_copy()
+        self._build_editing()
         self._build_environment()
         self._build_people()
         self._build_privacy()
@@ -247,6 +253,19 @@ class PreferencesDialog(QDialog):
             _("Conversion keeps date, GPS and orientation. "
                 "Multi-image files (such as burst HEIC) give name_2.jpg, name_3.jpg…")))
 
+    def _build_editing(self) -> None:
+        form = self._page("editing")
+        self.result_box = _combo({"new": _("Create a new image"),
+                                  "replace": _("Modify the current photo")})
+        form.addRow(_("Result of the tools"), self.result_box)
+        form.addRow(_muted(_(
+            "Rotate and perspective, Straighten, Fix perspective, Auto enhance, Reduce noise, "
+            "background and AI upscaling. “Create a new image” saves the result next to the "
+            "photo and keeps both. “Modify the current photo” puts the result in place of the "
+            "photo, with its rating, event and people; the original goes to the trash chosen "
+            "in Undo → Removed files, and “Undo last edit” in Enhance brings it back. Extracting the "
+            "images of multi-image files always creates new images.")))
+
     def _build_environment(self) -> None:
         form = self._page("environment")
         self.scene_box = _combo(tagging.SCENE_MODELS)
@@ -254,7 +273,9 @@ class PreferencesDialog(QDialog):
         self.env_conf.setToolTip(_("Below this probability the environment is marked as uncertain"))
         form.addRow(_("Model"), self.scene_box)
         form.addRow(_("Minimum confidence"), self.env_conf)
-        form.addRow(_muted(_("Descriptions for CLIP, in English, one per line:")))
+        form.addRow(_muted(_("Descriptions for CLIP, one per line. The built-in ones are "
+                             "shown in your language, but CLIP reads them in English, the "
+                             "only language it understands well: write new ones in English.")))
         self.prompt_tabs = QTabWidget()
         self.prompt_edits: dict[str, QPlainTextEdit] = {}
         for group in tagging.PROMPT_GROUPS:
@@ -276,6 +297,27 @@ class PreferencesDialog(QDialog):
         form.addRow(_("Minimum detection confidence"), self.person_conf)
         form.addRow(_("Analysis resolution"), self.size_box)
         form.addRow(_muted(_("Models not present yet are downloaded on first use.")))
+        # Le soglie dei volti: qui i valori salvati; nel pannello Persone si cambiano per
+        # poco, fino alla chiusura.
+        self.match_spin = _spin(30, 80, " %")
+        self.match_spin.setToolTip(
+            _("How alike a face must be to a named person.\nLower: more faces recognized "
+              "in difficult photos, and more mistakes. Default 50 %."))
+        self.detect_spin = _spin(40, 95, " %")
+        self.detect_spin.setToolTip(
+            _("How sure the detector must be that it is a face.\nLower: also small, blurred "
+              "or side faces, and some false faces. Default 70 %. Applies when you search "
+              "faces again."))
+        form.addRow(_("Recognize faces from"), self.match_spin)
+        self.min_face_spin = _spin(0, 20, " %", step=1)
+        self.min_face_spin.setToolTip(
+            _("The smallest face kept, as a share of the photo's shorter side.\nHigher: "
+              "ignores small faces in the background. 0 keeps every face the detector "
+              "finds. Default 2 %. Applies when you search faces again."))
+        form.addRow(_("Find faces from"), self.detect_spin)
+        form.addRow(_("Minimum face size"), self.min_face_spin)
+        form.addRow(_muted(_("In the People panel the thresholds can be changed for a while, "
+                             "until PhotoLibre is closed.")))
 
     def _build_privacy(self) -> None:
         form = self._page("privacy")
@@ -300,29 +342,101 @@ class PreferencesDialog(QDialog):
                                         _("{0} GB").format(size // 1024))
                                  for size in CACHE_SIZES})
         form.addRow(_("Thumbnail cache"), self.cache_box)
+        self.cache_warning = _muted("")  # la scelta non sta nello spazio libero
+        self.cache_warning.setVisible(False)
+        form.addRow("", self.cache_warning)
         self.cache_usage = _muted("")
         form.addRow(_("In use"), self.cache_usage)
+        self.cache_free = _muted("")
+        form.addRow(_("Free on disk"), self.cache_free)
         self.clear_cache_btn = sidebar.button(
             _("Empty cache"), self._clear_cache,
             _("Deletes the saved thumbnails; they are made again when needed"))
         form.addRow("", self.clear_cache_btn)
+        self.clear_on_exit_check = QCheckBox(_("Empty the cache on exit"))
+        self.clear_on_exit_check.setToolTip(
+            _("Deletes the saved thumbnails every time PhotoLibre closes: no space used "
+              "between sessions, but the first previews are slower"))
+        form.addRow("", self.clear_on_exit_check)
         form.addRow(_muted(_(
             "Small copies of the photos, kept in the system cache folder of this computer: "
             "table preview and mosaic open at once, even while a scan reads the disk or the "
             "library is on an external drive. When the limit is reached the least used ones "
             "are deleted; the system may also empty it when space runs low. With a small "
-            "disk choose 128 MB or less, or Off.")))
+            "disk choose 128 MB or less, or Off. The cache always leaves at least 2 GB "
+            "(or 5% of the disk) free: sizes that do not fit are greyed out.")))
+        self.cache_box.currentIndexChanged.connect(lambda _index: self._check_cache_room())
         self._show_usage()
 
+        self.translator_state = _muted("")
+        form.addRow(_("Search translator"), self.translator_state)
+        buttons = QHBoxLayout()
+        self.translator_get_btn = sidebar.button(
+            _("Download"), self._get_translator,
+            _("Translates searches in Italian in full, on this computer"))
+        self.translator_remove_btn = sidebar.button(
+            _("Delete the translator"), self._remove_translator, _("Frees the space; it can be downloaded again"))
+        buttons.addWidget(self.translator_get_btn)
+        buttons.addWidget(self.translator_remove_btn)
+        buttons.addStretch(1)
+        form.addRow("", buttons)
+        form.addRow(_muted(_(
+            "CLIP, the model that compares searches with photos, understands English best. "
+            "With the translator (about {0} MB) a sentence typed in Italian is translated in "
+            "full; without it only common words are.").format(translate.MEGABYTES)))
+        self._show_translator()
+
+    def _show_translator(self) -> None:
+        ready = translate.available()
+        self.translator_state.setText(
+            _("Installed ({0:.0f} MB)").format(translate.size_bytes() / 1024 / 1024) if ready
+            else _("Not installed"))
+        self.translator_get_btn.setVisible(not ready)
+        self.translator_remove_btn.setVisible(ready)
+
+    def _get_translator(self) -> None:
+        self.download_translator.emit()  # lo scarica la finestra principale, in secondo piano
+        self.translator_get_btn.setEnabled(False)
+        self.translator_state.setText(_("Downloading in the background…"))
+
+    def _remove_translator(self) -> None:
+        translate.remove()
+        self._show_translator()
+
     def _show_usage(self) -> None:
+        folder = thumbs.cache_folder()
         used = thumbs.disk.usage()
-        self.cache_usage.setText(_("{0:.1f} MB in {1}").format(used / 1024 / 1024,
-                                                               thumbs.cache_folder()))
+        self.cache_usage.setText(_("{0:.1f} MB in {1}").format(used / 1024 / 1024, folder))
+        free, total = thumbs.free_space(folder)
+        if total:
+            self.cache_free.setText(_("{0:.1f} GB of {1:.0f} GB (kept free: {2:.1f} GB)").format(
+                free / 1024 ** 3, total / 1024 ** 3, thumbs.reserve(total) / 1024 ** 3))
+        else:
+            self.cache_free.setText(_("Unknown"))
+        # Le misure che non stanno nello spazio libero meno la riserva non si scelgono.
+        self._cache_room = thumbs.room_mb(folder, used) if total else None
+        items = self.cache_box.model()
+        for index in range(self.cache_box.count()):
+            size = self.cache_box.itemData(index)
+            fits = self._cache_room is None or size <= self._cache_room
+            items.item(index).setEnabled(fits)
+        self._check_cache_room()
+
+    def _check_cache_room(self) -> None:
+        """Avviso se la misura scelta (magari salvata quando c'era più spazio) non sta."""
+        size = self.cache_box.currentData() or 0
+        room = getattr(self, "_cache_room", None)
+        too_big = room is not None and size > room
+        self.cache_warning.setVisible(too_big)
+        if too_big:
+            self.cache_warning.setText(_(
+                "Not enough free space for {0} MB: the cache stops growing before the disk "
+                "drops below the space kept free. Choose a smaller size.").format(size))
 
     def _clear_cache(self) -> None:
         thumbs.disk.clear()
         thumbs.memory.clear()
-        self._show_usage()
+        self._show_usage()  # lo spazio liberato può riattivare misure più grandi
 
     def _toggle_prompts(self) -> None:
         self.prompt_tabs.setEnabled(self.scene_box.currentData() in tagging.CLIP_WEIGHTS)
@@ -351,29 +465,42 @@ class PreferencesDialog(QDialog):
             _select(self.scene_box, ai["scene_model"])
             self.env_conf.setValue(round(ai["env_min_conf"] * 100))
             for group, edit in self.prompt_edits.items():
-                edit.setPlainText("\n".join(ai["clip_prompts"][group]))
+                edit.setPlainText("\n".join(
+                    tagging.prompt_shown(line) for line in ai["clip_prompts"][group]))
             self._toggle_prompts()
         if only in (None, "people"):
             _select(self.person_box, ai["person_model"])
             _select(self.size_box, ai["person_imgsz"])
             self.person_conf.setValue(round(ai["person_conf"] * 100))
+            faces = values.get("faces", prefs.DEFAULTS["faces"])
+            self.match_spin.setValue(faces["match"])
+            self.detect_spin.setValue(faces["detect"])
+            self.min_face_spin.setValue(faces.get("min_size", prefs.DEFAULTS["faces"]["min_size"]))
+        if only in (None, "editing"):
+            _select(self.result_box,
+                    values.get("editing", prefs.DEFAULTS["editing"]).get("result", "new"))
         if only in (None, "storage"):
             size = values.get("cache", prefs.DEFAULTS["cache"])["thumbs_mb"]
             # Un valore scritto a mano nel file: si mostra il tetto più vicino.
             _select(self.cache_box, min(CACHE_SIZES, key=lambda option: abs(option - size)))
+            self.clear_on_exit_check.setChecked(
+                bool(values.get("cache", prefs.DEFAULTS["cache"]).get("clear_on_exit")))
 
     def restore_page(self) -> None:
         defaults = {
             "appearance": prefs.DEFAULTS["appearance"], "technical": False,
             "quality": prefs.DEFAULTS["quality"], "conversion": prefs.DEFAULTS["conversion"],
             "ai": tagging.default_settings(), "cache": prefs.DEFAULTS["cache"],
+            "editing": prefs.DEFAULTS["editing"], "faces": prefs.DEFAULTS["faces"],
         }
         self._show(defaults, only=list(PAGES)[self.stack.currentIndex()])
 
     def values(self) -> dict:
         prompts = {}
         for group, edit in self.prompt_edits.items():
-            lines = [x.strip() for x in edit.toPlainText().splitlines() if x.strip()]
+            # Le frasi predefinite si vedono tradotte, ma a CLIP vanno in inglese.
+            lines = [tagging.prompt_for_clip(x.strip())
+                     for x in edit.toPlainText().splitlines() if x.strip()]
             prompts[group] = lines or list(tagging.DEFAULT_PROMPTS[group])
         return {
             "appearance": {"language": self.language_box.currentData(),
@@ -384,7 +511,11 @@ class PreferencesDialog(QDialog):
                         "similar": self.similar_spin.value()},
             "conversion": {"jpeg_quality": self.jpeg_spin.value(),
                            "extract_frames": self.frames_check.isChecked()},
-            "cache": {"thumbs_mb": self.cache_box.currentData()},
+            "cache": {"thumbs_mb": self.cache_box.currentData(),
+                      "clear_on_exit": self.clear_on_exit_check.isChecked()},
+            "editing": {"result": self.result_box.currentData()},
+            "faces": {"match": self.match_spin.value(), "detect": self.detect_spin.value(),
+                      "min_size": self.min_face_spin.value()},
             "ai": {
                 "scene_model": self.scene_box.currentData(),
                 "person_model": self.person_box.currentData(),

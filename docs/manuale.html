@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhotoLibre — Manuale passo passo</title>
+<style>
+  :root {
+    --bg: #fbfbfd; --card: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --line: #e3e3e8;
+    --accent: #0a63d1; --good: #d99a00; --review: #0a63d1; --discard: #d70015; --tip: #eef5ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1e; --card: #2c2c2e; --text: #f2f2f7; --muted: #a1a1a6; --line: #3a3a3c;
+      --accent: #64b0ff; --good: #ffcc33; --review: #64b0ff; --discard: #ff6961; --tip: #1f2a3a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { margin-bottom: 28px; }
+  h1 { font-size: 2em; margin: 0 0 4px; }
+  .subtitle { color: var(--muted); margin: 0; }
+  .lang { float: right; font-size: .9em; }
+  h2 {
+    font-size: 1.25em; margin: 36px 0 10px; padding-top: 8px; border-top: 1px solid var(--line);
+  }
+  h2 .n {
+    display: inline-block; min-width: 1.7em; height: 1.7em; line-height: 1.7em; margin-right: 8px;
+    border-radius: 50%; background: var(--accent); color: #fff; text-align: center; font-size: .8em;
+  }
+  h3 { font-size: 1.05em; margin: 20px 0 6px; }
+  p, ul, ol { margin: 6px 0 10px; }
+  li { margin: 3px 0; }
+  a { color: var(--accent); }
+  nav {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 20px; columns: 2; column-gap: 32px;
+  }
+  nav a { display: block; text-decoration: none; padding: 2px 0; }
+  .btn {
+    display: inline-block; padding: 0 7px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--card); font-weight: 600; font-size: .92em; white-space: nowrap;
+  }
+  .page { font-weight: 600; color: var(--accent); }
+  kbd {
+    display: inline-block; min-width: 1.6em; padding: 0 6px; border: 1px solid var(--line);
+    border-bottom-width: 2px; border-radius: 5px; background: var(--card); text-align: center;
+    font: 600 .88em ui-monospace, Menlo, Consolas, monospace;
+  }
+  .tip {
+    background: var(--tip); border-left: 4px solid var(--accent); border-radius: 8px;
+    padding: 10px 14px; margin: 12px 0;
+  }
+  .good { color: var(--good); font-weight: 700; }
+  .review { color: var(--review); font-weight: 700; }
+  .discard { color: var(--discard); font-weight: 700; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; }
+  td, th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .9em; }
+  footer { margin-top: 48px; color: var(--muted); font-size: .9em; }
+  @media (max-width: 600px) { nav { columns: 1; } }
+  .see {
+    color: var(--muted); font-size: .95em; margin: 2px 0 6px;
+  }
+  .see::before { content: "→ "; }
+  ol.steps > li { margin: 8px 0; }
+  .warn {
+    background: #fff4e5; border-left: 4px solid #e4570b; border-radius: 8px;
+    padding: 10px 14px; margin: 12px 0;
+  }
+  @media (prefers-color-scheme: dark) { .warn { background: #3a2a1a; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <a class="lang" href="manual.html" lang="en">English</a>
+  <h1>PhotoLibre</h1>
+  <p class="subtitle">Manuale passo passo: installa, riordina, vota e fai pulizia tra le tue foto.</p>
+</header>
+
+<div class="tip"><b>Come leggere questo manuale.</b> Ogni operazione è un elenco numerato: fai i
+  passi nell’ordine, uno alla volta. Le righe grigie che cominciano con → dicono che cosa devi
+  vedere. Le parole in un <span class="btn">riquadro</span> sono pulsanti; quelle in
+  <span class="page">blu</span> sono le pagine della barra a sinistra della finestra.</div>
+
+<nav aria-label="Indice">
+  <a href="#install">0. Installa PhotoLibre</a>
+  <a href="#firsttime">La prima volta, in 10 passi</a>
+  <a href="#start">La finestra in breve</a>
+  <a href="#library">1. Crea o apri la libreria</a>
+  <a href="#import">2. Importa le foto</a>
+  <a href="#analyze">3. Analizza</a>
+  <a href="#duplicates">4. Doppioni</a>
+  <a href="#people">5. Persone</a>
+  <a href="#rate">6. Guarda e vota le foto</a>
+  <a href="#editor">7. Anteprima e regolazioni</a>
+  <a href="#events">8. Eventi e luoghi</a>
+  <a href="#filters">9. Filtri e ricerca</a>
+  <a href="#enhance">10. Migliora</a>
+  <a href="#cleanup">11. Pulizia e Annulla</a>
+  <a href="#export">12. Esporta</a>
+  <a href="#preferences">13. Preferenze</a>
+  <a href="#problems">Problemi e risposte</a>
+  <a href="#privacy">Privacy</a>
+  <a href="#keys">Tasti utili</a>
+</nav>
+
+<h2 id="install"><span class="n">0</span>Installa PhotoLibre</h2>
+<p>Scarica il file adatto al tuo computer dalla
+  <a href="https://github.com/ArtafasioPippoz/PhotoLibre/releases/latest">pagina dei download</a>.
+  Non serve installare altro: Python e tutte le librerie sono già dentro.</p>
+<table>
+  <tr><th>Il tuo computer</th><th>Installazione normale</th><th>Portable (chiavetta USB, senza installare)</th></tr>
+  <tr><td>Mac con chip Apple (M1, M2, M3…)</td><td><code>PhotoLibre-Mac.dmg</code></td><td><code>PhotoLibre-Mac-Portable.zip</code></td></tr>
+  <tr><td>Windows 10 o 11</td><td><code>PhotoLibre-Windows-Setup.exe</code></td><td><code>PhotoLibre-Windows-Portable.zip</code></td></tr>
+  <tr><td>Linux (PC)</td><td><code>PhotoLibre-Linux-Installer.run</code></td><td><code>PhotoLibre-Linux-Portable.tar.gz</code></td></tr>
+</table>
+<p>Non sai che Mac hai? Clicca il menu  › <b>Informazioni su questo Mac</b>: accanto a
+  <b>Chip</b> c’è scritto «Apple M…». Se c’è scritto «Intel», PhotoLibre non può funzionare.</p>
+
+<h3>Mac</h3>
+<ol class="steps">
+  <li>Fai doppio clic su <code>PhotoLibre-Mac.dmg</code> nella cartella Download.
+    <p class="see">Si apre una finestra con una cartella <b>PhotoLibre</b> e una cartella <b>Applicazioni</b>.</p></li>
+  <li>Trascina la cartella <b>PhotoLibre</b> sulla cartella <b>Applicazioni</b> e aspetta che la copia finisca.</li>
+  <li>Apri il Finder › <b>Applicazioni</b> › <b>PhotoLibre</b> e fai doppio clic su <b>PhotoLibre.app</b>.</li>
+  <li>Se macOS dice che non può verificare l’app: apri  › <b>Impostazioni di Sistema</b> ›
+    <b>Privacy e sicurezza</b>, scorri in basso e premi <span class="btn">Apri comunque</span>,
+    poi conferma. Serve solo la prima volta.</li>
+  <li>Per averla sempre a portata di mano, trascina <b>PhotoLibre.app</b> nel Dock. Non spostarla
+    fuori dalla sua cartella.</li>
+</ol>
+
+<h3>Windows</h3>
+<ol class="steps">
+  <li>Fai doppio clic su <code>PhotoLibre-Windows-Setup.exe</code>.</li>
+  <li>Se una finestra blu dice «PC protetto da Windows»: clicca <b>Ulteriori informazioni</b>,
+    poi <span class="btn">Esegui comunque</span>.</li>
+  <li>Premi <span class="btn">Avanti</span> in ogni pagina, poi <span class="btn">Installa</span>.
+    Non serve la password di amministratore.</li>
+  <li>Alla fine lascia la spunta su <b>Avvia PhotoLibre</b> e premi <span class="btn">Fine</span>.
+    <p class="see">Le volte successive apri PhotoLibre dal menu Start.</p></li>
+</ol>
+
+<h3>Linux</h3>
+<ol class="steps">
+  <li>Apri un terminale nella cartella del download (di solito <code>Scaricati</code> o <code>Downloads</code>).</li>
+  <li>Scrivi <code>sh PhotoLibre-Linux-Installer.run</code> e premi <kbd>Invio</kbd>.
+    <p class="see">PhotoLibre va in <code>~/.local/share/PhotoLibre</code> e compare nel menu delle applicazioni.</p></li>
+  <li>Aprilo dal menu delle applicazioni (è tra le applicazioni di Grafica).</li>
+</ol>
+
+<h3>Versione portable (tutti i sistemi)</h3>
+<ol class="steps">
+  <li>Estrai il file portable dove vuoi, per esempio su una chiavetta USB.</li>
+  <li>Apri la cartella <b>PhotoLibre</b> e avvia <b>PhotoLibre.app</b> (Mac),
+    <b>PhotoLibre.exe</b> (Windows) o <b>PhotoLibre.sh</b> (Linux).</li>
+</ol>
+<p>La versione portable tiene le sue impostazioni in una cartella <code>data</code> accanto al
+  programma, così funziona uguale su un altro computer.</p>
+<div class="tip">La prima volta che usi una funzione AI (analisi, etichette, volti, ricerca),
+  PhotoLibre ne scarica i modelli: qualche centinaio di MB, una volta sola. Quella volta tieni
+  attiva la connessione a internet.</div>
+
+<h2 id="firsttime">La prima volta, in 10 passi</h2>
+<p>Questo è tutto il percorso, da una cartella di foto a una libreria in ordine. Ogni passo ha il
+  suo capitolo più sotto, se vuoi i dettagli.</p>
+<ol class="steps">
+  <li>Apri PhotoLibre. Clicca <span class="page">Libreria</span> nella barra a sinistra.</li>
+  <li>Premi <span class="btn">Nuova</span>, scegli dove mettere la libreria (per esempio la
+    cartella Immagini), scrivi un nome come <b>Le mie foto</b> e conferma.
+    <p class="see">Il nome della libreria compare nel titolo della finestra.</p></li>
+  <li>Clicca <span class="page">Importa</span>. Premi <span class="btn">…</span> accanto a
+    <b>Importa da</b> e scegli la cartella, la scheda o il disco con le foto.</li>
+  <li>Premi <span class="btn">Importa</span> e aspetta.
+    <p class="see">In basso vedi i contatori: importate, scartate, doppie e «lette N di totali».</p></li>
+  <li>Clicca <span class="page">Analizza</span>. Metti la spunta su <b>Poi aggiungi le etichette AI</b>
+    e premi <span class="btn">Analizza immagini</span>. Può volerci un po’: intanto puoi continuare a lavorare.</li>
+  <li>Sempre in <span class="page">Analizza</span>, premi <span class="btn">Cerca volti</span>.</li>
+  <li>Clicca <span class="page">Doppioni</span>, premi <span class="btn">Trova doppioni</span>,
+    guarda i gruppi, poi premi <span class="btn">Elimina doppioni…</span> e conferma.</li>
+  <li>Clicca una foto e votala: <kbd>B</kbd> = <span class="good">Bella</span>,
+    <kbd>V</kbd> = <span class="review">Rivedi</span>, <kbd>S</kbd> = <span class="discard">Scarta</span>.</li>
+  <li>Quando le hai votate, vai in <span class="page">Analizza</span> e premi
+    <span class="btn">Rimuovi foto scartate…</span>.</li>
+  <li>Fatto. Hai tolto qualcosa per sbaglio? <span class="page">Annulla</span> ›
+    <span class="btn">Annulla l’ultima rimozione</span>.</li>
+</ol>
+
+<h2 id="start">La finestra in breve</h2>
+<ul>
+  <li><b>A sinistra</b> c’è la barra con le pagine: <span class="page">Libreria</span>,
+    <span class="page">Importa</span>, <span class="page">Analizza</span>,
+    <span class="page">Doppioni</span>, <span class="page">Persone</span>,
+    <span class="page">Eventi</span>, <span class="page">Filtri</span>,
+    <span class="page">Migliora</span>, <span class="page">Annulla</span> e, in fondo,
+    <span class="page">Preferenze</span>. Sotto la barra c’è l’anteprima della foto scelta.</li>
+  <li><b>In alto</b> c’è la <b>guida</b>: spiega la pagina in cui sei.
+    <span class="btn">Indietro</span> e <span class="btn">Avanti</span> passano da un passo
+    all’altro; la ✕ la nasconde.</li>
+  <li><b>Al centro</b> ci sono le foto, sotto il campo di ricerca.</li>
+  <li><b>In basso</b> ci sono i pulsanti del voto e, durante un lavoro lungo, la barra di
+    avanzamento con <span class="btn">Interrompi</span>.</li>
+</ul>
+<div class="tip">Non serve aspettare: mentre un lavoro va avanti puoi continuare a usare la
+  finestra. Se ne avvii un altro, si mette in coda (<span class="btn">Svuota la coda</span> lo
+  toglie). Se premi <span class="btn">Interrompi</span>, quello che è già fatto resta salvato.</div>
+
+<h2 id="library"><span class="n">1</span>Crea o apri la libreria</h2>
+<p>La libreria è una cartella in cui PhotoLibre tiene le tue foto, ordinate per data, insieme al
+  suo database. La crei una volta sola.</p>
+<h3>La prima volta</h3>
+<ol class="steps">
+  <li>Clicca <span class="page">Libreria</span> a sinistra.</li>
+  <li>Premi <span class="btn">Nuova</span>.</li>
+  <li>Scegli dove metterla (un disco con molto spazio libero) e scrivi un nome, per esempio
+    «Le mie foto». Conferma.
+    <p class="see">Il nome della libreria compare nel titolo della finestra.</p></li>
+</ol>
+<h3>Le volte successive</h3>
+<ol class="steps">
+  <li>PhotoLibre riapre da solo l’ultima libreria. Per aprirne un’altra:
+    <span class="page">Libreria</span> › <span class="btn">Apri</span> e scegli la sua cartella.</li>
+</ol>
+<div class="warn">Non mettere la libreria in una cartella sincronizzata con iCloud, OneDrive,
+  Dropbox o Google Drive: se lo fai, PhotoLibre te lo segnala. Un disco esterno va benissimo.</div>
+
+<h2 id="import"><span class="n">2</span>Importa le foto</h2>
+<ol class="steps">
+  <li>Clicca <span class="page">Importa</span> a sinistra.</li>
+  <li>Premi <span class="btn">…</span> accanto a <b>Importa da</b> e scegli la cartella, la
+    scheda di memoria o il disco con le foto.</li>
+  <li>Facoltativo: in <b>Nome e cartelle</b> scegli come chiamare i file (all’inizio
+    <code>{data}-{luogo}-{n}</code>), come dividerli in cartelle (<b>Anno</b> o
+    <b>Anno / Mese</b>) e che cosa fare delle <b>Foto senza EXIF</b>. Se hai dubbi, lascia tutto
+    com’è.</li>
+  <li>Premi <span class="btn">Importa</span>.
+    <p class="see">In basso: importate, scartate, doppie e «lette N di totali». Quando N arriva al totale, ha finito.</p></li>
+</ol>
+<p>Le foto vengono <b>copiate</b>: gli originali non vengono mai toccati. I file identici si
+  importano una volta sola (contano come doppie).</p>
+<h3>Se PhotoLibre chiede delle «Foto già scartate»</h3>
+<p>Questa finestra compare quando alcune foto sono tra quelle che avevi già tolto in passato.</p>
+<ol class="steps">
+  <li>Guarda l’elenco. Per vedere una foto, selezionala e premi <span class="btn">Vedi</span>.</li>
+  <li>Per riprenderne solo alcune: selezionale e premi <span class="btn">Importa questa foto</span>
+    (se ne selezioni più di una dice «Importa queste N foto»).</li>
+  <li>Per tutte le altre, scegli un pulsante in basso:
+    <ul>
+      <li><span class="btn">Non importare</span> (la scelta sicura): restano fuori.</li>
+      <li><span class="btn">Metti in quarantena</span>: le copia in una cartella a parte della libreria, fuori dal catalogo.</li>
+      <li><span class="btn">Importa e segnala</span>: le importa segnate <span class="review">Rivedi</span>.</li>
+      <li><span class="btn">Aggiungi alla libreria</span> (rosso): le importa come tutte le altre.</li>
+    </ul></li>
+</ol>
+
+<h2 id="analyze"><span class="n">3</span>Analizza</h2>
+<p>Qui PhotoLibre «guarda» le foto. Tutto avviene su questo computer.</p>
+<ol class="steps">
+  <li>Clicca <span class="page">Analizza</span> a sinistra.</li>
+  <li>Metti la spunta su <b>Poi aggiungi le etichette AI</b>.</li>
+  <li>Premi <span class="btn">Analizza immagini</span>.
+    <p class="see">Misura la qualità, prepara doppioni e ricerca, poi riconosce l’ambiente (interno, mare, montagna…) e conta le persone.</p></li>
+  <li>Quando ha finito, premi <span class="btn">Cerca volti</span>. Darai un nome alle persone
+    nella pagina <span class="page">Persone</span>.</li>
+</ol>
+<h3>Foto girate male</h3>
+<ol class="steps">
+  <li>In <b>Rotazione</b> premi <span class="btn">Controlla rotazioni</span>.</li>
+  <li>Metti la spunta su <b>Solo proposte da rivedere</b>.</li>
+  <li>Per ogni foto mostrata premi <span class="btn">Conferma proposta</span>,
+    <span class="btn">Ruota 90°</span> o <span class="btn">Lascia così</span>.</li>
+</ol>
+<h3>Pulizia veloce in questa pagina</h3>
+<ul>
+  <li><span class="btn">Rimuovi foto scartate…</span>: toglie le foto votate
+    <span class="discard">Scarta</span>.</li>
+  <li><span class="btn">Rimuovi bassa qualità…</span>: toglie le foto sotto il livello che
+    scegli; quelle votate <span class="good">Bella</span> restano sempre.</li>
+  <li><span class="btn">Sistema le foto assenti…</span>: per i file spariti o vuoti: ricopiati
+    dall’originale, oppure tolti.</li>
+</ul>
+<p>Ogni rimozione dice quante foto vanno via prima che tu confermi, e si può annullare.</p>
+
+<h2 id="duplicates"><span class="n">4</span>Doppioni</h2>
+<ol class="steps">
+  <li>Clicca <span class="page">Doppioni</span> a sinistra.</li>
+  <li>Premi <span class="btn">Trova doppioni</span>.
+    <p class="see">Compaiono i gruppi: foto identiche, copie ridimensionate e scatti quasi uguali.</p></li>
+  <li>In ogni gruppo la foto da tenere ha il bordo colorato. Per tenerne un’altra, premi
+    <b>Tieni</b> su quella.</li>
+  <li>In <b>Elimina</b> scegli <b>Solo identici al 100%</b> (la scelta più sicura) o
+    <b>Anche gli scatti simili</b>.</li>
+  <li>Premi <span class="btn">Elimina doppioni…</span>, leggi quante foto vanno via e conferma.</li>
+</ol>
+<p>La foto da tenere di ogni gruppo resta sempre, e restano anche le foto votate
+  <span class="good">Bella</span>.</p>
+
+<h2 id="people"><span class="n">5</span>Persone</h2>
+<ol class="steps">
+  <li>Prima premi <span class="btn">Cerca volti</span> nella pagina <span class="page">Analizza</span>.</li>
+  <li>Clicca <span class="page">Persone</span> e scegli un gruppo nell’elenco.
+    <p class="see">Al centro vedi solo le foto di quel gruppo.</p></li>
+  <li>Premi <span class="btn">Dai un nome…</span>, scrivi il nome e conferma.</li>
+  <li>Se due gruppi sono la stessa persona, scegline uno e premi <span class="btn">Unisci con…</span>.</li>
+</ol>
+<ul>
+  <li><span class="btn">Scarta persona</span>: per gli sconosciuti; non vengono più proposti.
+    <span class="btn">Sciogli</span> toglie nome e volti.</li>
+  <li><b>Volti nelle foto selezionate</b>: se un volto è sbagliato, usa
+    <span class="btn">Non è questa persona</span>, <span class="btn">Sposta in…</span> o
+    <span class="btn">Ignora</span> (non è un volto).</li>
+  <li><span class="btn">Ricontrolla i volti senza persona…</span>: dopo aver dato qualche nome,
+    riprova con i volti rimasti senza nome.</li>
+  <li><span class="btn">Mostra tutti</span> toglie il filtro sulla persona.</li>
+</ul>
+
+<h2 id="rate"><span class="n">6</span>Guarda e vota le foto</h2>
+<p>In alto a destra scegli come vedere le foto:</p>
+<ul>
+  <li><b>Tabella</b>: un elenco con data, luogo, qualità e altro. Clicca il titolo di una colonna
+    per ordinare.</li>
+  <li><b>Mosaico</b>: tante miniature. Fai doppio clic su una per vederla grande.</li>
+  <li><b>Foto singola</b>: una foto grande; le frecce <kbd>←</kbd> <kbd>→</kbd> vanno alla
+    precedente o alla successiva.</li>
+</ul>
+<h3>Vota le foto</h3>
+<ol class="steps">
+  <li>Clicca una foto. Per sceglierne diverse: tieni premuto <kbd>⌘</kbd> (Mac) o <kbd>Ctrl</kbd>
+    (Windows, Linux) e clicca ognuna; tieni premuto <kbd>Maiusc</kbd> per prenderne una fila intera.</li>
+  <li>Premi un tasto (o i pulsanti in basso):</li>
+</ol>
+<table>
+  <tr><th>Tasto</th><th>Voto</th><th>Quando usarlo</th></tr>
+  <tr><td><kbd>B</kbd></td><td class="good">Bella</td><td>da tenere: le pulizie automatiche non la toccano</td></tr>
+  <tr><td><kbd>V</kbd></td><td class="review">Rivedi</td><td>da guardare di nuovo più tardi</td></tr>
+  <tr><td><kbd>S</kbd></td><td class="discard">Scarta</td><td>da buttare: poi le togli tutte insieme con
+    <span class="btn">Rimuovi foto scartate…</span></td></tr>
+</table>
+<p>Premendo di nuovo lo stesso tasto il voto si toglie. Con il tasto destro su una foto trovi
+  <span class="btn">Togli il voto</span>, <span class="btn">Assegna evento…</span> e
+  <span class="btn">Apri con…</span>.</p>
+
+<h2 id="editor"><span class="n">7</span>Anteprima e regolazioni</h2>
+<ol class="steps">
+  <li>Fai doppio clic su una foto (o sull’anteprima a sinistra).
+    <p class="see">La foto si apre grande, con le regolazioni di lato.</p></li>
+  <li>Muovi i cursori in <b>Luce</b>, <b>Colore</b>, <b>Dettaglio</b>, <b>Geometria</b>
+    (<span class="btn">Ritaglia…</span>) ed <b>Effetto</b>.</li>
+  <li>Tieni premuto <span class="btn">Prima</span> per confrontare con l’originale;
+    <span class="btn">Azzera</span> toglie tutte le regolazioni.</li>
+  <li>Per dare le stesse regolazioni ad altre foto: selezionale prima nella tabella, poi premi
+    <span class="btn">Applica alle selezionate</span>.</li>
+  <li>Chiudi la finestra: le regolazioni si salvano da sole.</li>
+</ol>
+<p>Le regolazioni sono salvate nel catalogo: il file della foto non cambia. <b>Mostra i volti</b>
+  disegna i riquadri con i nomi; clicca un riquadro per correggerlo.</p>
+
+<h2 id="events"><span class="n">8</span>Eventi e luoghi</h2>
+<p>Un evento è un nome per un gruppo di foto («Sardegna 2023», «Compleanno di Anna»). Le foto
+  vanno in una cartella con il nome dell’evento.</p>
+<h3>Dai un evento ad alcune foto</h3>
+<ol class="steps">
+  <li>Seleziona le foto dell’evento.</li>
+  <li>Clicca <span class="page">Eventi</span> e premi <span class="btn">Assegna evento…</span>.
+    <p class="see">Si apre la finestra <b>Eventi</b> con l’elenco degli eventi della libreria.</p></li>
+  <li>Clicca un evento nell’elenco, <b>oppure</b> scrivi un nome nuovo in <b>Nuovo evento</b>.</li>
+  <li>Premi <span class="btn">Assegna</span>.
+    <p class="see">In basso: «Evento … assegnato a N foto.»</p></li>
+</ol>
+<h3>Le altre cose della finestra Eventi</h3>
+<ul>
+  <li><b>Creare un evento senza foto</b>: scrivi il nome e premi <span class="btn">Crea</span>.</li>
+  <li><b>Togliere l’evento ad alcune foto</b>: selezionale, apri la finestra e premi
+    <span class="btn">Rimuovi evento</span>.</li>
+  <li><b>Cancellare del tutto un evento</b>: apri la finestra (non serve selezionare foto),
+    clicca l’evento nell’elenco e premi <span class="btn">Cancella evento</span> (rosso), poi
+    conferma. Le foto perdono l’evento e tornano nella loro cartella normale; nessuna foto viene
+    cancellata.</li>
+</ul>
+<h3>Eventi dai nomi delle cartelle</h3>
+<ol class="steps">
+  <li>In <span class="page">Eventi</span> premi <span class="btn">Eventi dai nomi delle cartelle…</span>.
+    <p class="see">«2023-08 Sardegna» diventa l’evento «Sardegna».</p></li>
+  <li>Togli la spunta alle cartelle che non vuoi, fai doppio clic su un nome per cambiarlo, poi
+    conferma.</li>
+</ol>
+<h3>Luogo delle foto senza GPS</h3>
+<ol class="steps">
+  <li>Seleziona le foto.</li>
+  <li>In <span class="page">Eventi</span> premi <span class="btn">Imposta luogo…</span>.</li>
+  <li>Scrivi il paese o la città, scegli quello giusto nell’elenco e conferma.</li>
+</ol>
+
+<h2 id="filters"><span class="n">9</span>Filtri e ricerca</h2>
+<h3>Ricerca</h3>
+<ol class="steps">
+  <li>Clicca il campo di ricerca in alto.</li>
+  <li>Scrivi che cosa cerchi, per esempio «torta compleanno 2010» o «mare estate», e premi
+    <kbd>Invio</kbd>. Puoi cercare soggetto, anno, mese o stagione, luogo e persone.</li>
+  <li>Per tornare a tutte le foto, premi la ⓧ nel campo.</li>
+</ol>
+<h3>Filtri</h3>
+<ol class="steps">
+  <li>Clicca <span class="page">Filtri</span>.</li>
+  <li>Scegli che cosa mostrare: doppioni, bassa qualità, WhatsApp, un anno o un periodo, un paese
+    o una città, un evento, un voto, una persona; oppure nascondi doppioni e scartate.
+    <p class="see">Sopra le foto vedi sempre quali filtri sono attivi.</p></li>
+  <li><span class="btn">Togli tutti i filtri</span> li spegne tutti.</li>
+</ol>
+
+<h2 id="enhance"><span class="n">10</span>Migliora</h2>
+<ol class="steps">
+  <li>Seleziona le foto da migliorare.</li>
+  <li>Clicca <span class="page">Migliora</span> e premi uno strumento:
+    <ul>
+      <li><b>Correzioni</b>: <span class="btn">Raddrizza</span>,
+        <span class="btn">Correggi la prospettiva</span>,
+        <span class="btn">Rotazione e prospettiva…</span> (a mano),
+        <span class="btn">Miglioramento automatico</span>, <span class="btn">Riduci il rumore</span>.</li>
+      <li><b>Sfondo</b>: <span class="btn">Sfoca lo sfondo</span>,
+        <span class="btn">Togli lo sfondo</span>.</li>
+      <li><b>Ingrandimento con IA</b>: <span class="btn">Ingrandisci le selezionate…</span> (2× o
+        4×; lento senza scheda grafica).</li>
+      <li><b>Immagini multiple</b>: estrae gli altri scatti di una raffica.</li>
+    </ul></li>
+  <li>Il risultato si salva come <b>nuovo file accanto all’originale</b> (puoi cambiarlo in
+    <span class="page">Preferenze</span> › Modifiche).</li>
+</ol>
+<p>Hai sbagliato? <span class="btn">Annulla l’ultima modifica</span> in cima alla pagina, oppure
+  <kbd>⌘</kbd>+<kbd>Z</kbd> (<kbd>Ctrl</kbd>+<kbd>Z</kbd> su Windows e Linux).</p>
+
+<h2 id="cleanup"><span class="n">11</span>Pulizia e Annulla</h2>
+<p>Puoi togliere foto da più pagine: <span class="btn">Rimuovi selezionate…</span>
+  (<span class="page">Libreria</span>), scartate e bassa qualità (<span class="page">Analizza</span>),
+  doppioni (<span class="page">Doppioni</span>), foto di WhatsApp (<span class="page">Filtri</span>).
+  Prima di ogni rimozione vedi quante foto vanno via.</p>
+<h3>Scegli dove vanno le foto tolte (una volta sola)</h3>
+<ol class="steps">
+  <li>Clicca <span class="page">Annulla</span>.</li>
+  <li>In <b>File rimossi</b> scegli:
+    <ul>
+      <li><b>Cestino della libreria</b>: una cartella dentro la libreria (la più sicura; consigliata).</li>
+      <li><b>Cestino di sistema</b>: il cestino del computer, finché non lo svuoti.</li>
+      <li><b>Cancella definitivamente</b>: solo se l’originale è ancora nella cartella da cui è
+        stato importato; «Annulla» lo ricopia da lì.</li>
+    </ul></li>
+</ol>
+<h3>Recupera le foto tolte</h3>
+<ol class="steps">
+  <li>Clicca <span class="page">Annulla</span>.</li>
+  <li>Premi <span class="btn">Annulla l’ultima rimozione</span>, oppure
+    <span class="btn">Ripristina una rimozione…</span> per sceglierne una più vecchia.</li>
+</ol>
+
+<h2 id="export"><span class="n">12</span>Esporta</h2>
+<h3>Copia la libreria o alcune foto</h3>
+<ol class="steps">
+  <li>Per copiare solo alcune foto, selezionale prima.</li>
+  <li>Clicca <span class="page">Libreria</span> e premi <span class="btn">Esporta…</span>.</li>
+  <li>Scegli tutta la libreria (con il suo database) o le foto selezionate, scegli la cartella e
+    conferma.</li>
+</ol>
+<h3>Converti in JPEG (per esempio le foto HEIC dell’iPhone)</h3>
+<ol class="steps">
+  <li>Seleziona le foto e premi <span class="btn">Converti selezionate…</span>.</li>
+  <li>Metti la spunta su <b>Estrai le immagini multiple</b> se vuoi anche gli altri scatti delle
+    raffiche, poi conferma.</li>
+</ol>
+
+<h2 id="preferences"><span class="n">13</span>Preferenze</h2>
+<p>Aprile dall’ultima voce della barra a sinistra o dal menu <b>Opzioni › Preferenze…</b>
+  (<kbd>⌘</kbd>+<kbd>,</kbd> sul Mac).</p>
+<table>
+  <tr><th>Pagina</th><th>Che cosa trovi</th></tr>
+  <tr><td>Aspetto</td><td>lingua, stile, tema chiaro o scuro, colonne tecniche, <b>Mostra di nuovo la guida</b></td></tr>
+  <tr><td>Qualità</td><td>le soglie dei colori del punteggio e degli scatti simili</td></tr>
+  <tr><td>Esporta</td><td>qualità JPEG delle foto convertite</td></tr>
+  <tr><td>Modifiche</td><td>se gli strumenti di Migliora creano una nuova immagine o modificano la foto</td></tr>
+  <tr><td>Ambiente</td><td>il modello che riconosce interno, mare, montagna</td></tr>
+  <tr><td>Persone</td><td>il modello che conta le persone e le soglie dei volti</td></tr>
+  <tr><td>Privacy</td><td><b>Cancella dati dei volti…</b> e <b>Pulisci etichette</b></td></tr>
+  <tr><td>Spazio su disco</td><td>la cache delle miniature (vedi sotto)</td></tr>
+</table>
+<h3>Spazio su disco: la cache delle miniature</h3>
+<p>PhotoLibre tiene copie piccole delle foto, così anteprime e mosaico compaiono subito, anche da
+  un disco esterno. Scegli quanto spazio usare in <b>Cache delle miniature</b> (<b>Spenta</b> per
+  non usarne). Vedi lo spazio <b>Occupato</b> e quello <b>Libero sul disco</b>.</p>
+<ul>
+  <li>Con un disco piccolo scegli 128 MB o meno, oppure <b>Spenta</b>.</li>
+  <li><span class="btn">Svuota la cache</span> cancella le miniature; si rifanno quando servono.</li>
+  <li><b>Svuota la cache all’uscita</b>: nessuno spazio occupato tra una sessione e l’altra, ma le
+    prime anteprime sono più lente.</li>
+</ul>
+<p>La cache lascia sempre libero almeno 2 GB (o il 5% del disco).</p>
+
+<h2 id="problems">Problemi e risposte</h2>
+<table>
+  <tr><th>Che cosa succede</th><th>Che cosa fare</th></tr>
+  <tr><td>Mac: «Impossibile aprire PhotoLibre» o «impossibile verificare lo sviluppatore»</td><td> › Impostazioni di Sistema › Privacy e sicurezza › <span class="btn">Apri comunque</span>.</td></tr>
+  <tr><td>Mac: PhotoLibre non riesce a leggere una cartella o un disco</td><td>Impostazioni di Sistema › Privacy e sicurezza › <b>Accesso completo al disco</b>: attiva PhotoLibre, poi chiudilo e riaprilo.</td></tr>
+  <tr><td>Windows: «PC protetto da Windows»</td><td><b>Ulteriori informazioni</b> › <span class="btn">Esegui comunque</span>.</td></tr>
+  <tr><td>Un pulsante non fa niente e un messaggio dice di selezionare le foto</td><td>Clicca prima almeno una foto (diventa blu), poi premi di nuovo il pulsante.</td></tr>
+  <tr><td>«Download non riuscito» la prima volta che analizzi</td><td>Controlla la connessione a internet e premi di nuovo il pulsante: i modelli si scaricano una volta sola.</td></tr>
+  <tr><td>La finestra sembra ferma</td><td>Guarda la barra di avanzamento in basso: c’è un lavoro lungo in corso. Puoi premere <span class="btn">Interrompi</span>; quello che è fatto resta salvato.</td></tr>
+  <tr><td>Ho tolto delle foto per sbaglio</td><td><span class="page">Annulla</span> › <span class="btn">Annulla l’ultima rimozione</span>.</td></tr>
+  <tr><td>Altro</td><td>Scrivici su <a href="https://github.com/ArtafasioPippoz/PhotoLibre/issues">GitHub</a>: di’ che cosa hai fatto, che cosa ti aspettavi e che cosa è successo.</td></tr>
+</table>
+
+<h2 id="privacy">Privacy</h2>
+<p>PhotoLibre lavora <b>tutto su questo computer</b>: analisi, etichette, volti e ricerca non
+  mandano le tue foto a nessuno. Internet serve solo per scaricare i modelli AI la prima volta.
+  Per cancellare quello che PhotoLibre sa delle persone: <span class="page">Preferenze</span> ›
+  Privacy › <span class="btn">Cancella dati dei volti…</span>.</p>
+
+<h2 id="keys">Tasti utili</h2>
+<table>
+  <tr><th>Tasto</th><th>Che cosa fa</th></tr>
+  <tr><td><kbd>B</kbd> <kbd>V</kbd> <kbd>S</kbd></td><td>voto Bella, Rivedi, Scarta (di nuovo: lo toglie)</td></tr>
+  <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>foto precedente o successiva</td></tr>
+  <tr><td><kbd>Invio</kbd></td><td>cerca, nel campo di ricerca</td></tr>
+  <tr><td><kbd>⌘</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>annulla l’ultima modifica di Migliora</td></tr>
+  <tr><td><kbd>R</kbd></td><td>nelle regolazioni: ruota di 90°</td></tr>
+  <tr><td><kbd>0</kbd> / <kbd>1</kbd></td><td>nelle regolazioni: foto intera / dimensione reale</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>annulla il ritaglio</td></tr>
+  <tr><td>doppio clic</td><td>apre la foto grande con le regolazioni</td></tr>
+</table>
+
+<footer>PhotoLibre 1.0 · licenza MIT · questo manuale è anche nel menu <b>Aiuto</b> dell’app.</footer>
+</main>
+</body>
+</html>

@@ -93,9 +93,14 @@ PREPOSITIONS = {"in": "in", "nel": "in", "nella": "in", "su": "on", "sul": "on",
 def whatsapp(row) -> bool:
     """La foto arriva da WhatsApp? Si guarda il nome e la cartella originali, che il
     catalogo conserva anche dopo la rinomina."""
-    keys = row.keys()
     for key in ("origin_file", "origin_dir", "file_name"):
-        if key in keys and row[key] and WHATSAPP.search(row[key]):
+        # Niente row.keys(): con decine di migliaia di righe crearne la lista ogni volta
+        # costava più del controllo stesso. Una colonna che manca si salta.
+        try:
+            value = row[key]
+        except (IndexError, KeyError):
+            continue
+        if value and WHATSAPP.search(value):
             return True
     return False
 
@@ -108,6 +113,9 @@ class Query:
     min_persons: int | None = None
     max_persons: int | None = None
     names: list[str] = field(default_factory=list)  # persone riconosciute, tutte presenti
+    # Un pezzo del nome ("Mario" per "Mario Rossi"): (parola scritta, le persone che
+    # la portano nel nome); basta una di quelle persone.
+    partial: list[tuple[str, list[str]]] = field(default_factory=list)
     defects: set[str] = field(default_factory=set)
     bad_only: bool = False
     bad_quality: int = BAD_QUALITY  # soglia di "brutta", dalle preferenze
@@ -118,12 +126,14 @@ class Query:
     @property
     def has_filters(self) -> bool:
         return bool(self.years or self.months or self.city or self.defects or self.bad_only
-                    or self.names or self.whatsapp is not None
+                    or self.names or self.partial or self.whatsapp is not None
                     or self.min_persons is not None or self.max_persons is not None)
 
     def matches(self, row, present: set[str] = frozenset()) -> bool:
         """present: i nomi (casefold) delle persone riconosciute nella foto."""
         if any(name.casefold() not in present for name in self.names):
+            return False
+        if any(not any(n.casefold() in present for n in who) for _word, who in self.partial):
             return False
         if self.years and row["year"] not in self.years:
             return False
@@ -150,8 +160,9 @@ class Query:
     def describe(self) -> str:
         """I filtri capiti, nella lingua dell'interfaccia."""
         parts = []
-        if self.names:
-            parts.append(_("with {0}").format(f" {_('and')} ".join(self.names)))
+        who = self.names + [word for word, _who in self.partial]
+        if who:
+            parts.append(_("with {0}").format(f" {_('and')} ".join(who)))
         if self.years:
             parts.append(_("year {0}").format(", ".join(map(str, sorted(self.years)))))
         if self.months:
@@ -223,6 +234,20 @@ def parse(raw: str, cities: list[str], bad_quality: int = BAD_QUALITY,
     for name in sorted(names or [], key=len, reverse=True):
         if take(rf"(?<!\w){re.escape(name)}(?!\w)"):
             query.names.append(name)
+    # Poi un pezzo del nome, di almeno 3 lettere. Se è anche una parola che la ricerca
+    # conosce ("Mare", "Rosa") vale solo scritto con la maiuscola, come i luoghi.
+    pieces: dict[str, list[str]] = {}
+    for name in names or []:
+        if name not in query.names:
+            for word in re.findall(r"\w{3,}", name):
+                pieces.setdefault(word.casefold(), []).append(name)
+    for piece in sorted(pieces, key=len, reverse=True):
+        word = next(w for w in re.findall(r"\w{3,}", pieces[piece][0])
+                    if w.casefold() == piece)
+        common = piece in WORDS or piece in FILLER or piece in PREPOSITIONS
+        found = take(rf"(?<!\w){re.escape(word)}(?!\w)", 0 if common else re.IGNORECASE)
+        if found:
+            query.partial.append((word, pieces[piece]))
 
     # Il luogo vale se è preceduto da "a/ad/presso", scritto maiuscolo o è tutta la frase,
     # così un paese dal nome comune non cattura una parola qualsiasi.

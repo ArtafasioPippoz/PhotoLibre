@@ -115,6 +115,20 @@ _cache: dict = {}
 # Impostazioni
 # ----------------------------------------------------------------------
 
+def prompt_shown(text: str) -> str:
+    """Una frase per CLIP come si mostra nelle Preferenze: quelle predefinite nella lingua
+    del programma, le altre (scritte dall'utente) così come sono."""
+    defaults = {line for lines in DEFAULT_PROMPTS.values() for line in lines}
+    return _(text) if text in defaults else text
+
+
+def prompt_for_clip(shown: str) -> str:
+    """Il contrario di prompt_shown: una frase predefinita tradotta torna in inglese,
+    perché CLIP capisce bene solo quello. Le altre restano come sono."""
+    english = {_(line): line for lines in DEFAULT_PROMPTS.values() for line in lines}
+    return english.get(shown, shown)
+
+
 def default_settings() -> dict:
     return copy.deepcopy(DEFAULTS)
 
@@ -147,10 +161,15 @@ def save_settings(settings: dict) -> None:
     _cache.clear()
 
 
-def _open_rgb(path: Path) -> Image.Image:
+def _open_rgb(path: Path, side: int | None = None) -> Image.Image:
     # PIL apre anche HEIC (pillow-heif). exif_transpose applica la rotazione del
     # telefono: senza, le persone risultano di lato.
+    # Con `side` i JPEG si decodificano già ridotti (lato corto almeno `side`): i modelli
+    # lavorano a 224-1280 pixel, e leggere 12-48 megapixel per poi ridurli costa
+    # tempo e memoria.
     with Image.open(path) as im:
+        if side:
+            im.draft("RGB", (side, side))
         return ImageOps.exif_transpose(im).convert("RGB")
 
 
@@ -364,7 +383,7 @@ def count_people(img: Image.Image, settings: dict) -> int:
 def tag(path: Path, settings: dict | None = None, rotation: int = 0) -> dict:
     """rotation: gradi in senso orario confermati dall'utente, applicati prima dell'analisi."""
     settings = settings or load_settings()
-    img = _open_rgb(path)
+    img = _open_rgb(path, max(1280, int(settings.get("person_imgsz") or 0)))
     if rotation:
         img = img.rotate(-rotation, expand=True)
     label, group, _unused, top = scene(img, settings)

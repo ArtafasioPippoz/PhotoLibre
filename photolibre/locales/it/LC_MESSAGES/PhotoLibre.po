@@ -3108,8 +3108,620 @@ msgstr "Svuota la cache"
 msgid "Deletes the saved thumbnails; they are made again when needed"
 msgstr "Cancella le miniature salvate; si rifanno quando servono"
 
-msgid "Small copies of the photos, kept in the system cache folder of this computer: table preview and mosaic open at once, even while a scan reads the disk or the library is on an external drive. When the limit is reached the least used ones are deleted; the system may also empty it when space runs low. With a small disk choose 128 MB or less, or Off."
-msgstr "Piccole copie delle foto, nella cartella delle cache di sistema di questo computer: anteprima della tabella e mosaico si aprono subito, anche mentre una scansione legge il disco o la libreria sta su un disco esterno. Raggiunto il limite si cancellano le meno usate; il sistema può anche svuotarla quando manca spazio. Con un disco piccolo scegli 128 MB o meno, oppure Spenta."
+msgid "Small copies of the photos, kept in the system cache folder of this computer: table preview and mosaic open at once, even while a scan reads the disk or the library is on an external drive. When the limit is reached the least used ones are deleted; the system may also empty it when space runs low. With a small disk choose 128 MB or less, or Off. The cache always leaves at least 2 GB (or 5% of the disk) free: sizes that do not fit are greyed out."
+msgstr "Piccole copie delle foto, nella cartella delle cache di sistema di questo computer: anteprima della tabella e mosaico si aprono subito, anche mentre una scansione legge il disco o la libreria sta su un disco esterno. Raggiunto il limite si cancellano le meno usate; il sistema può anche svuotarla quando manca spazio. Con un disco piccolo scegli 128 MB o meno, oppure Spenta. La cache lascia sempre liberi almeno 2 GB (o il 5% del disco): le misure che non ci stanno sono in grigio."
 
 msgid "{0:.1f} MB in {1}"
 msgstr "{0:.1f} MB in {1}"
+
+# Frasi predefinite per CLIP: si mostrano tradotte, CLIP le legge in inglese.
+
+msgid "a room inside a house"
+msgstr "una stanza dentro una casa"
+
+msgid "people sitting around a table inside a house"
+msgstr "persone sedute attorno a un tavolo in casa"
+
+msgid "a birthday cake on a table indoors"
+msgstr "una torta di compleanno su un tavolo al chiuso"
+
+msgid "a baby playing on a carpet in a living room"
+msgstr "un bambino piccolo che gioca su un tappeto in salotto"
+
+msgid "a party inside a room"
+msgstr "una festa in una stanza"
+
+msgid "the interior of a church or a museum"
+msgstr "l'interno di una chiesa o di un museo"
+
+msgid "a show or a concert inside a theatre"
+msgstr "uno spettacolo o un concerto in un teatro"
+
+msgid "a school classroom or an indoor gym"
+msgstr "un'aula scolastica o una palestra"
+
+msgid "the inside of a restaurant"
+msgstr "l'interno di un ristorante"
+
+msgid "a sandy beach by the sea"
+msgstr "una spiaggia di sabbia sul mare"
+
+msgid "the open sea with waves"
+msgstr "il mare aperto con le onde"
+
+msgid "a rocky sea coast"
+msgstr "una costa rocciosa sul mare"
+
+msgid "a harbour with boats"
+msgstr "un porto con le barche"
+
+msgid "people swimming in the sea"
+msgstr "persone che nuotano in mare"
+
+msgid "people at the beach under beach umbrellas"
+msgstr "persone in spiaggia sotto gli ombrelloni"
+
+msgid "a person on the beach in a swimsuit"
+msgstr "una persona in costume sulla spiaggia"
+
+msgid "a mountain landscape with peaks"
+msgstr "un paesaggio di montagna con le vette"
+
+msgid "a hiking trail in the mountains"
+msgstr "un sentiero di montagna"
+
+msgid "people hiking on a mountain meadow"
+msgstr "persone che camminano su un prato di montagna"
+
+msgid "a snowfield or a ski slope in winter"
+msgstr "un campo di neve o una pista da sci d'inverno"
+
+msgid "people playing in the snow"
+msgstr "persone che giocano sulla neve"
+
+msgid "an alpine valley with pine forests"
+msgstr "una valle alpina con boschi di pini"
+
+msgid "an alpine village with mountains behind it"
+msgstr "un paese alpino con le montagne dietro"
+
+msgid "a city street with buildings"
+msgstr "una strada di città con edifici"
+
+msgid "a garden or a park"
+msgstr "un giardino o un parco"
+
+msgid "flat countryside with fields"
+msgstr "una campagna pianeggiante con i campi"
+
+msgid "children playing outdoors on a sports field"
+msgstr "bambini che giocano all'aperto su un campo sportivo"
+
+msgid "people standing outdoors in a courtyard"
+msgstr "persone in piedi all'aperto in un cortile"
+
+msgid "a scanned paper document with printed text"
+msgstr "un documento di carta scansionato con testo stampato"
+
+msgid "a receipt or an invoice"
+msgstr "uno scontrino o una fattura"
+
+msgid "an identity card, a passport or a driving licence"
+msgstr "una carta d'identità, un passaporto o una patente"
+
+msgid "a screenshot of a phone or computer screen"
+msgstr "una schermata del telefono o del computer"
+
+msgid "a handwritten letter or notes on paper"
+msgstr "una lettera o degli appunti scritti a mano"
+
+msgid "a page of a book or a printed form"
+msgstr "una pagina di un libro o un modulo stampato"
+
+msgid "Descriptions for CLIP, one per line. The built-in ones are shown in your language, but CLIP reads them in English, the only language it understands well: write new ones in English."
+msgstr "Descrizioni per CLIP, una per riga. Quelle predefinite si vedono in italiano, ma CLIP le legge in inglese, l'unica lingua che capisce bene: scrivi quelle nuove in inglese."
+
+msgid "Free on disk"
+msgstr "Libero sul disco"
+
+msgid "Unknown"
+msgstr "Sconosciuto"
+
+msgid "{0:.1f} GB of {1:.0f} GB (kept free: {2:.1f} GB)"
+msgstr "{0:.1f} GB su {1:.0f} GB (sempre liberi: {2:.1f} GB)"
+
+msgid "Not enough free space for {0} MB: the cache stops growing before the disk drops below the space kept free. Choose a smaller size."
+msgstr "Non c'è spazio libero per {0} MB: la cache smette di crescere prima che il disco scenda sotto lo spazio da lasciare libero. Scegli una misura più piccola."
+
+msgid "Library trash"
+msgstr "Cestino della libreria"
+
+msgid "System trash"
+msgstr "Cestino di sistema"
+
+msgid "Delete permanently"
+msgstr "Cancella definitivamente"
+
+msgid "The files move to a trash folder inside the library.\n“Undo” puts them back."
+msgstr "I file vanno in una cartella cestino dentro la libreria.\n«Annulla» li rimette a posto."
+
+msgid "The files move to the trash of this computer (Finder).\n“Undo” puts them back until the trash is emptied."
+msgstr "I file vanno nel Cestino di questo computer (Finder).\n«Annulla» li rimette a posto finché il Cestino non viene svuotato."
+
+msgid "The files are deleted, only if the original is still in the folder it came from.\n“Undo” copies them again from there."
+msgstr "I file vengono cancellati, solo se l'originale è ancora nella cartella da cui proviene.\n«Annulla» li ricopia da lì."
+
+msgid "The files move to the system trash. “Undo” brings them back until the trash is emptied; after that it copies them again from the folder they came from."
+msgstr "I file vanno nel Cestino di sistema. «Annulla» li riporta indietro finché il Cestino non viene svuotato; dopo li ricopia dalla cartella da cui provengono."
+
+msgid "cannot move {0} to the system trash"
+msgstr "impossibile spostare {0} nel Cestino di sistema"
+
+msgid "Editing"
+msgstr "Modifiche"
+
+msgid "What the tools that change a photo do with the result."
+msgstr "Che cosa fanno del risultato gli strumenti che cambiano una foto."
+
+msgid "Create a new image"
+msgstr "Crea una nuova immagine"
+
+msgid "Modify the current photo"
+msgstr "Modifica la foto corrente"
+
+msgid "Result of the tools"
+msgstr "Risultato degli strumenti"
+
+msgid "Rotate and perspective, Straighten, Fix perspective, Auto enhance, Reduce noise, background and AI upscaling. “Create a new image” saves the result next to the photo and keeps both. “Modify the current photo” puts the result in place of the photo, with its rating, event and people; the original goes to the trash chosen in Undo → Removed files, and “Undo last edit” in Enhance brings it back. Extracting the images of multi-image files always creates new images."
+msgstr "Rotazione e prospettiva, Raddrizza, Correggi la prospettiva, Miglioramento automatico, Riduci il rumore, sfondo e Ingrandimento con IA. «Crea una nuova immagine» salva il risultato accanto alla foto e le tiene entrambe. «Modifica la foto corrente» mette il risultato al posto della foto, con il suo voto, l'evento e le persone; l'originale va nel cestino scelto in Annulla → File rimossi, e «Annulla l’ultima modifica» in Migliora lo rimette. L'estrazione delle immagini dai file con più immagini crea sempre immagini nuove."
+
+msgid "{0}: photos modified {1}."
+msgstr "{0}: foto modificate {1}."
+
+msgid " The originals are in the trash: “Undo last edit” brings them back."
+msgstr " Gli originali sono nel cestino: «Annulla l’ultima modifica» li rimette."
+
+msgid "Check rotations"
+msgstr "Controlla rotazioni"
+
+msgid "Press “Analyze images”: quality, fingerprints and search data. You need not wait, jobs queue up.\nHere you also remove discarded or low-quality photos and straighten rotated ones (“Check rotations”)."
+msgstr "Premi «Analizza immagini»: qualità, impronte e dati per la ricerca. Non serve aspettare, i lavori si mettono in coda.\nQui togli anche le foto scartate o di bassa qualità e raddrizzi quelle ruotate («Controlla rotazioni»)."
+
+msgid "Check the photos before naming: naming confirms all the faces."
+msgstr "Controlla le foto prima di dare il nome: con il nome tutti i volti sono confermati."
+
+msgid "Checks this person again with the recognition threshold. Named: selects the photos whose faces are no longer recognized. Unnamed: moves the faces found to the right person and selects the photos of the others."
+msgstr "Ricontrolla questa persona con la soglia di riconoscimento. Con nome: seleziona le foto i cui volti non sono più riconosciuti. Senza nome: sposta i volti trovati alla persona giusta e seleziona le foto degli altri."
+
+msgid "Choose a person to see only their photos."
+msgstr "Scegli una persona per vedere solo le sue foto."
+
+msgid "Chosen person"
+msgstr "Persona scelta"
+
+msgid "Faces in the selected photos"
+msgstr "Volti nelle foto selezionate"
+
+msgid "Move to:"
+msgstr "Sposta in:"
+
+msgid "Moves the faces of the selected photos (all of them, in an unnamed group) to {0} · key {1}"
+msgstr "Sposta i volti delle foto selezionate (tutti, in un gruppo senza nome) in {0} · tasto {1}"
+
+msgid "No face grouped: use “Find faces” above. At least three similar faces are needed to form a group."
+msgstr "Nessun volto raggruppato: usa «Cerca volti» qui sopra. Per formare un gruppo servono almeno tre volti simili."
+
+msgid "Recognition thresholds"
+msgstr "Soglie di riconoscimento"
+
+msgid "Removes the faces; they will not be given back"
+msgstr "Toglie i volti; non le verranno ridati"
+
+msgid "Removes the person filter from the view"
+msgstr "Toglie il filtro per persona dalla vista"
+
+msgid "Show everyone"
+msgstr "Mostra tutti"
+
+msgid "Sort by name"
+msgstr "Ordina per nome"
+
+msgid "Sort by number of photos"
+msgstr "Ordina per numero di foto"
+
+msgid "The photos of {0} faces without a person are selected: remove the faces you do not want."
+msgstr "Sono selezionate le foto di {0} volti senza persona: togli i volti che non vuoi."
+
+msgid "They apply to the faces of the chosen person in the photos selected in the view."
+msgstr "Valgono per i volti della persona scelta nelle foto selezionate nella vista."
+
+msgid "Tries again the faces without a person, and if you want the ignored ones, with the recognition threshold above"
+msgstr "Riprova i volti senza persona e, se vuoi, quelli ignorati, con la soglia di riconoscimento qui sopra"
+
+msgid "{0} (discarded)"
+msgstr "{0} (scartata)"
+
+msgid "{0} faces are no longer recognized as {1}: their photos are selected."
+msgstr "{0} volti non sono più riconosciuti come {1}: le loro foto sono selezionate."
+
+msgid "Press “Find faces”, then choose a group in the list to see its photos and give it a name. Everything stays on this computer."
+msgstr "Premi «Cerca volti», poi scegli un gruppo nell'elenco per vederne le foto e dargli un nome. Tutto resta su questo computer."
+
+msgid "Press “Find faces” in Analyze, then choose a group in the list to see its photos and give it a name. Everything stays on this computer."
+msgstr "Premi «Cerca volti» in Analizza, poi scegli un gruppo nell'elenco per vederne le foto e dargli un nome. Tutto resta su questo computer."
+
+msgid "Changes made here last until PhotoLibre is closed. The saved values are in Preferences › People."
+msgstr "Le modifiche fatte qui valgono fino alla chiusura di PhotoLibre. I valori salvati sono in Preferenze › Persone."
+
+msgid "The model that counts people and the face recognition thresholds."
+msgstr "Il modello che conta le persone e le soglie di riconoscimento dei volti."
+
+msgid "Recognize faces from"
+msgstr "Riconosci i volti da"
+
+msgid "Find faces from"
+msgstr "Cerca i volti da"
+
+msgid "In the People panel the thresholds can be changed for a while, until PhotoLibre is closed."
+msgstr "Nel pannello Persone le soglie si possono cambiare per un po', fino alla chiusura di PhotoLibre."
+
+msgid "No face grouped: use “Find faces” in the Analyze page. At least three similar faces are needed to form a group."
+msgstr "Nessun volto raggruppato: usa «Cerca volti» nella pagina Analizza. Per formare un gruppo servono almeno tre volti simili."
+
+msgid "Empty the cache on exit"
+msgstr "Svuota la cache all'uscita"
+
+msgid "Deletes the saved thumbnails every time PhotoLibre closes: no space used between sessions, but the first previews are slower"
+msgstr "Cancella le miniature salvate ogni volta che chiudi PhotoLibre: niente spazio occupato tra una sessione e l'altra, ma le prime anteprime sono più lente"
+
+msgid "Undo last edit"
+msgstr "Annulla l’ultima modifica"
+
+msgid "The photos go back as they were"
+msgstr "Le foto tornano com’erano"
+
+msgid "Undoes “{0}”: the originals come back, the results are deleted"
+msgstr "Annulla «{0}»: tornano gli originali, i risultati si cancellano"
+
+msgid "Undoes the last tool of this page: the originals come back, the results are deleted"
+msgstr "Annulla l’ultimo strumento di questa pagina: tornano gli originali, i risultati si cancellano"
+
+msgid "There is no edit to undo."
+msgstr "Non c’è nessuna modifica da annullare."
+
+msgid "Edit undone: originals back {0}, new images deleted {1}."
+msgstr "Modifica annullata: originali rimessi {0}, immagini nuove cancellate {1}."
+
+msgid "Help"
+msgstr "Aiuto"
+
+msgid "PhotoLibre manual"
+msgstr "Manuale di PhotoLibre"
+
+msgid "About PhotoLibre"
+msgstr "Informazioni su PhotoLibre"
+
+msgid "The manual is missing: it should be in the docs folder."
+msgstr "Manca il manuale: dovrebbe essere nella cartella docs."
+
+msgid "Version {0}"
+msgstr "Versione {0}"
+
+msgid "Imports your photos into a library tidied by date and place, finds duplicates, blurry shots and faces, and helps you rate them and clean up. Everything runs on this computer: your photos are not sent anywhere."
+msgstr "Importa le tue foto in una libreria ordinata per data e luogo, trova doppioni, foto mosse e volti, e ti aiuta a votarle e a fare pulizia. Tutto avviene su questo computer: le tue foto non vengono mandate da nessuna parte."
+
+msgid "License: {0}"
+msgstr "Licenza: {0}"
+
+msgid "Open the manual"
+msgstr "Apri il manuale"
+
+msgid "The easy user manual, in your browser"
+msgstr "Il manuale facile, nel browser"
+
+msgid "Close"
+msgstr "Chiudi"
+
+msgid "Whole library, with its database"
+msgstr "Tutta la libreria, con il suo database"
+
+msgid "Selected photos only ({0})"
+msgstr "Solo le foto selezionate ({0})"
+
+msgid "Folder where the copy goes"
+msgstr "Cartella dove va la copia"
+
+msgid "Keep original name"
+msgstr "Tieni il nome originale"
+
+msgid "The copy is called “{0}”, like the library"
+msgstr "La copia si chiama «{0}», come la libreria"
+
+msgid "Rename as…"
+msgstr "Rinomina come…"
+
+msgid "Export to"
+msgstr "Esporta in"
+
+msgid "{0} copy"
+msgstr "{0} copia"
+
+msgid "The copy cannot go inside the library itself."
+msgstr "La copia non può stare dentro la libreria stessa."
+
+msgid "Keep"
+msgstr "Tieni"
+
+msgid "The copy that stays: the others are compared with it"
+msgstr "La copia che resta: le altre sono confrontate con lei"
+
+msgid "Expand all"
+msgstr "Espandi tutti"
+
+msgid "Collapse all"
+msgstr "Comprimi tutti"
+
+msgid "rated Good"
+msgstr "voto Bella"
+
+msgid "size unknown"
+msgstr "dimensione sconosciuta"
+
+msgid "After"
+msgstr "Dopo"
+
+msgid "Background model missing: {0}"
+msgstr "Manca il modello per lo sfondo: {0}"
+
+msgid "Background not changed {0}: {1}"
+msgstr "Sfondo non cambiato {0}: {1}"
+
+msgid "Crop the empty corners"
+msgstr "Ritaglia gli angoli vuoti"
+
+msgid "Dates are removed from the folder names. Change a name by double-clicking it, untick the folders you do not want."
+msgstr "Le date vengono tolte dai nomi delle cartelle. Per cambiare un nome fai doppio clic, togli la spunta alle cartelle che non vuoi."
+
+msgid "Delete this result"
+msgstr "Elimina questo risultato"
+
+msgid "Deletes the new file; the original stays"
+msgstr "Elimina il file nuovo; l’originale resta"
+
+msgid "Download stopped"
+msgstr "Download interrotto"
+
+msgid "Events from folder names"
+msgstr "Eventi dai nomi delle cartelle"
+
+msgid "Group {0} · {1} copies · {2}"
+msgstr "Gruppo {0} · {1} copie · {2}"
+
+msgid "Horizontal perspective: a wall photographed from the side"
+msgstr "Prospettiva orizzontale: un muro fotografato di lato"
+
+msgid "Keep and close"
+msgstr "Tieni e chiudi"
+
+msgid "Light model (5 MB)"
+msgstr "Modello leggero (5 MB)"
+
+msgid "Measured on the photo shown; for each photo on its own use Straighten or Fix perspective."
+msgstr "Misurata sulla foto mostrata; per correggere ogni foto da sola usa Raddrizza o Correggi la prospettiva."
+
+msgid "No clear horizon or vertical lines: adjust by hand."
+msgstr "Nessun orizzonte o linea verticale chiara: regola a mano."
+
+msgid "No duplicates: press “Find duplicates”."
+msgstr "Nessun doppione: premi «Trova doppioni»."
+
+msgid "No place with this name. Names are often in English (Rome, Florence); towns under 1000 people are missing."
+msgstr "Nessun luogo con questo nome. I nomi sono spesso in inglese (Rome, Florence); mancano i paesi sotto i 1000 abitanti."
+
+msgid "Not corrected {0}: {1}"
+msgstr "Non corretta {0}: {1}"
+
+msgid "Not enlarged {0}: {1}"
+msgstr "Non ingrandita {0}: {1}"
+
+msgid "Not exported {0}: {1}"
+msgstr "Non esportata {0}: {1}"
+
+msgid "Not extracted {0}: {1}"
+msgstr "Non estratta {0}: {1}"
+
+msgid "Photo {0} of {1}: the same values apply to all"
+msgstr "Foto {0} di {1}: gli stessi valori valgono per tutte"
+
+msgid "Pick the right one: places with the same name are in different regions."
+msgstr "Scegli quello giusto: luoghi con lo stesso nome sono in regioni diverse."
+
+msgid "Place of the {0} selected photos without one."
+msgstr "Luogo delle {0} foto selezionate che non ce l’hanno."
+
+msgid "Precise model (176 MB)"
+msgstr "Modello preciso (176 MB)"
+
+msgid "Preview not available"
+msgstr "Anteprima non disponibile"
+
+msgid "Proposes rotation and tilt from the horizon and the vertical lines"
+msgstr "Propone rotazione e inclinazione dall’orizzonte e dalle linee verticali"
+
+msgid "Rotate"
+msgstr "Ruota"
+
+msgid "Save as new photo"
+msgstr "Salva come nuova foto"
+
+msgid "Save {0} new photos"
+msgstr "Salva {0} nuove foto"
+
+msgid "Set event on {0} photos"
+msgstr "Assegna evento a {0} foto"
+
+msgid "Set place"
+msgstr "Imposta luogo"
+
+msgid "Settings"
+msgstr "Impostazioni"
+
+msgid "Show grid"
+msgstr "Mostra la griglia"
+
+msgid "Tilt"
+msgstr "Inclina"
+
+msgid "Town, e.g. Rome or San Gimignano"
+msgstr "Località, per esempio Roma o San Gimignano"
+
+msgid "Turn"
+msgstr "Gira"
+
+msgid "Turns the photo in its plane (the horizon)"
+msgstr "Ruota la foto nel suo piano (l’orizzonte)"
+
+msgid "Unknown place: {0} ({1})"
+msgstr "Luogo sconosciuto: {0} ({1})"
+
+msgid "Upscaling model missing: {0}"
+msgstr "Manca il modello per l’ingrandimento: {0}"
+
+msgid "Vertical perspective: buildings photographed from below or above"
+msgstr "Prospettiva verticale: edifici fotografati dal basso o dall’alto"
+
+msgid "already straight"
+msgstr "già dritta"
+
+msgid "already upright"
+msgstr "già in verticale"
+
+msgid "model"
+msgstr "modello"
+
+msgid "no clear horizon or vertical lines"
+msgstr "nessun orizzonte o linea verticale chiara"
+
+msgid "no clear subject"
+msgstr "nessun soggetto chiaro"
+
+msgid "no vertical lines found"
+msgstr "nessuna linea verticale trovata"
+
+msgid "nothing to change"
+msgstr "niente da cambiare"
+
+msgid "too large to enlarge {0} times"
+msgstr "troppo grande per ingrandirla {0} volte"
+
+msgid "too strong to correct"
+msgstr "troppo forte da correggere"
+
+msgid "{0:.1f} MB"
+msgstr "{0:.1f} MB"
+
+msgid "{0} already exists: choose another name."
+msgstr "{0} esiste già: scegli un altro nome."
+
+msgid "{0} already have a place and are not changed."
+msgstr "{0} hanno già un luogo e non vengono cambiate."
+
+msgid "{0} groups · {1} copies to delete · {2} recoverable"
+msgstr "{0} gruppi · {1} copie da eliminare · {2} recuperabili"
+
+msgid "{0}: before and after"
+msgstr "{0}: prima e dopo"
+
+msgid "“{0}” is not a valid folder name."
+msgstr "«{0}» non è un nome di cartella valido."
+
+msgid "Translation failed: {0}"
+msgstr "Traduzione non riuscita: {0}"
+
+
+msgid "Don't ask again"
+msgstr "Non chiedere più"
+
+msgid "Understand searches in Italian better?"
+msgstr "Capire meglio le ricerche in italiano?"
+
+msgid "PhotoLibre can download a translator that runs only on this computer (about {0} MB): the whole sentence you type is translated before comparing it with the photos. Without it a small dictionary of common words is used."
+msgstr "PhotoLibre può scaricare un traduttore che funziona solo su questo computer (circa {0} MB): la frase che scrivi viene tradotta per intero prima di confrontarla con le foto. Senza, si usa un piccolo dizionario di parole comuni."
+
+msgid "Not now"
+msgstr "Non ora"
+
+msgid "Translator not downloaded: {0}"
+msgstr "Traduttore non scaricato: {0}"
+
+msgid "stopped"
+msgstr "interrotto"
+
+msgid "Translator ready: searches in Italian are translated in full."
+msgstr "Traduttore pronto: le ricerche in italiano vengono tradotte per intero."
+
+msgid "Downloading the translator…"
+msgstr "Scarico il traduttore…"
+
+msgid "Open a library first, then download the translator."
+msgstr "Apri prima una libreria, poi scarica il traduttore."
+
+msgid "Download the translator"
+msgstr "Scarica il traduttore"
+
+msgid "Search translator"
+msgstr "Traduttore della ricerca"
+
+msgid "Translates searches in Italian in full, on this computer"
+msgstr "Traduce per intero le ricerche in italiano, su questo computer"
+
+msgid "Frees the space; it can be downloaded again"
+msgstr "Libera lo spazio; si può scaricare di nuovo"
+
+msgid "CLIP, the model that compares searches with photos, understands English best. With the translator (about {0} MB) a sentence typed in Italian is translated in full; without it only common words are."
+msgstr "CLIP, il modello che confronta le ricerche con le foto, capisce meglio l'inglese. Con il traduttore (circa {0} MB) una frase scritta in italiano viene tradotta per intero; senza, solo le parole comuni."
+
+msgid "Installed ({0:.0f} MB)"
+msgstr "Installato ({0:.0f} MB)"
+
+msgid "Not installed"
+msgstr "Non installato"
+
+msgid "Downloading in the background…"
+msgstr "Scaricamento in corso, in secondo piano…"
+
+msgid "Delete the translator"
+msgstr "Elimina il traduttore"
+
+msgid "faces larger than "
+msgstr "volti più grandi del "
+
+msgid "Minimum face size"
+msgstr "Dimensione minima del volto"
+
+msgid "The smallest face kept, as a share of the photo's shorter side.\nHigher: ignores small faces in the background. 0 keeps every face the detector finds. Default 2 %. Applies when you search faces again."
+msgstr "Il volto più piccolo che si tiene, in percentuale del lato corto della foto.\nPiù alto: ignora i volti piccoli sullo sfondo. Con 0 si tengono tutti i volti trovati. Predefinito 2 %. Vale quando cerchi di nuovo i volti."
+
+msgid "Type a name and press Return: it applies to every face of the person. A name already used merges the two people."
+msgstr "Scrivi un nome e premi Invio: vale per tutti i volti della persona. Un nome già usato unisce le due persone."
+
+msgid "Tries again the faces without a person, and if you want the ignored ones, with the recognition threshold of the People page"
+msgstr "Riprova i volti senza persona, e se vuoi quelli ignorati, con la soglia di riconoscimento della pagina Persone"
+
+msgid "Removes this person's faces from the photos selected in the view; they will not be given back to it"
+msgstr "Toglie i volti di questa persona dalle foto selezionate nella vista; non le verranno ridati"
+
+msgid "Unknown or not interesting: hidden, and similar faces found later go with it. It can be restored."
+msgstr "Sconosciuta o che non interessa: viene nascosta, e i volti simili trovati in seguito finiscono lì. Si può recuperare."
+
+msgid "to copy: {0}"
+msgstr "da copiare: {0}"
+
+msgid "removed before: {0}"
+msgstr "rimosse prima: {0}"
+
+msgid "errors: {0}"
+msgstr "errori: {0}"
+
+msgid "read {0} of {1}"
+msgstr "lette {0} di {1}"

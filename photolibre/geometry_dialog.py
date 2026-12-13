@@ -80,10 +80,12 @@ class GeometryDialog(QDialog):
             text, tip = names[key]
             label = QLabel(text)
             label.setToolTip(tip)
-            slider = QSlider(Qt.Orientation.Horizontal)
+            # Con il genitore subito: aggiunto alla griglia ancora senza finestra,
+            # PySide lo crederebbe suo e all'uscita lo distruggerebbe una seconda volta.
+            slider = QSlider(Qt.Orientation.Horizontal, self)
             slider.setRange(int(-limit * 10), int(limit * 10))
             slider.setToolTip(tip)
-            spin = QDoubleSpinBox()
+            spin = QDoubleSpinBox(self)
             spin.setRange(-limit, limit)
             spin.setDecimals(1)
             spin.setSingleStep(0.1)

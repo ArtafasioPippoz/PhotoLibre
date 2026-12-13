@@ -11,8 +11,16 @@ __pycache__/
 # Restano nel repository solo i file piccoli con licenza permissiva: le liste
 # Places365, YuNet e SFace (OpenCV Zoo) e la testa di rotazione addestrata qui.
 photolibre/models/clip/
+photolibre/models/translate-it-en/
 photolibre/models/*.pth.tar
 photolibre/models/yolov8*.pt
 photolibre/models/u2net*.onnx
 photolibre/models/RealESRGAN*
 photolibre/models/*.partial
+
+# Pacchetti (tools/build_bundle.py) e dati della versione portable
+dist/
+PORTABLE
+/data/
+.python/
+.claude/

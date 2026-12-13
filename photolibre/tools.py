@@ -14,7 +14,7 @@ from PIL import Image, ImageOps
 
 from photolibre.i18n import _
 
-MAX_TILT = 10.0     # oltre, non è una foto storta ma una scelta
+MAX_TILT = 30.0     # oltre, non è una foto storta ma una scelta
 MIN_TILT = 0.5      # sotto, è già dritta
 WORK_SIDE = 1200    # le linee si cercano su una copia ridotta
 

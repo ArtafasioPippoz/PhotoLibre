@@ -38,7 +38,6 @@ NAV_COLOURS: dict[str, str] = {
     "ai": "#3C7F55",        # Analizza: verde bosco
     "twins": "#675A9E",     # Doppioni: viola polvere
     "people": "#A05479",    # Persone: malva
-    "rotate": "#2E7A80",    # Rotazione: petrolio
     "calendar": "#4D5C7D",  # Eventi: ardesia
     "filter": "#77783C",    # Filtri: oliva
     "wand": "#B9822E",      # Migliora: ambra, come la bacchetta

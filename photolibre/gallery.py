@@ -5,7 +5,9 @@ della tabella: qui si mostrano soltanto.
 from __future__ import annotations
 
 from PySide6.QtCore import QItemSelectionModel, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPalette, QPixmap
+from PySide6.QtGui import (
+    QColor, QFont, QFontMetrics, QIcon, QImage, QPainter, QPalette, QPen, QPixmap,
+)
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem, QSizePolicy,
     QStyle, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget,
@@ -18,7 +20,8 @@ SIZE = 140  # lato delle miniature
 
 ID = Qt.ItemDataRole.UserRole
 SOURCE = Qt.ItemDataRole.UserRole + 1  # (percorso, rotazione)
-INFO = Qt.ItemDataRole.UserRole + 2  # dict: rating, quality, level, date, duplicate
+INFO = Qt.ItemDataRole.UserRole + 2  # dict: rating, quality, level, date, duplicate, faces
+FACE_COLOUR = QColor(48, 209, 88)  # il verde dei riquadri dei volti, come nell'anteprima
 
 TEXT_LINES = 2  # sotto la miniatura: il nome, poi voto · qualità · data
 LINE = 17
@@ -67,6 +70,20 @@ class Tile(QStyledItemDelegate):
                             square.top() + (SIZE - real.height()) // 2, real.width(), real.height())
         info = index.data(INFO) or {}
         dark = _dark()
+
+        # i volti della persona scelta nel pannello Persone, quando la miniatura c'è
+        mosaic = self.parent()
+        loaded = (isinstance(icon, QIcon) and not icon.isNull()
+                  and icon.cacheKey() != getattr(mosaic, "_blank", QIcon()).cacheKey())
+        if info.get("faces") and loaded:
+            pen = QPen(FACE_COLOUR, 2)
+            painter.setPen(pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            for x, y, w, h in info["faces"]:
+                box = QRectF(picture.left() + x * picture.width(),
+                             picture.top() + y * picture.height(),
+                             w * picture.width(), h * picture.height())
+                painter.drawRoundedRect(box.intersected(QRectF(picture)), 3, 3)
 
         if info.get("duplicate"):
             badge = QRect(picture.right() - 22, picture.top() + 4, 18, 18)

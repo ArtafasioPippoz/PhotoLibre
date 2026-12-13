@@ -29,7 +29,7 @@ SLIDERS = {
     "hue": (_("Hue"), -180, 180),
     "sharpness": (_("Sharpness"), 0, 100),
     "denoise": (_("Noise reduction"), 0, 100),
-    "straighten": (_("Straighten (tenths of a degree)"), -150, 150),
+    "straighten": (_("Straighten (tenths of a degree)"), -300, 300),  # ±30°
 }
 SWITCHES = {
     "auto_levels": _("Auto contrast"),

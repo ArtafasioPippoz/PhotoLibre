@@ -15,8 +15,10 @@ from __future__ import annotations
 import hashlib
 import io
 import os
+import shutil
 import sys
 import threading
+import time
 from collections import OrderedDict
 from pathlib import Path
 
@@ -30,10 +32,46 @@ BASE = 512          # lato lungo della miniatura salvata su disco
 QUALITY = 80        # qualità JPEG della miniatura: ~25-40 KB l'una
 DEFAULT_MB = 256    # tetto predefinito della cache su disco
 MEMORY_MB = 160     # tetto delle immagini tenute in memoria
+RESERVE_MB = 2048   # spazio che la cache lascia sempre libero sul disco...
+RESERVE_SHARE = 20  # ...o 1/20 (5%) del disco, se è di più
+SPACE_EVERY = 5.0   # secondi tra due controlli dello spazio libero mentre si scrive
+
+
+def free_space(folder: Path) -> tuple[int, int]:
+    """(byte liberi, byte totali) del disco su cui sta (o starà) `folder`: se la
+    cartella non c'è ancora si guarda il primo genitore che esiste. (0, 0) se non si
+    riesce a saperlo."""
+    folder = Path(folder)
+    for candidate in (folder, *folder.parents):
+        if candidate.exists():
+            try:
+                usage = shutil.disk_usage(candidate)
+            except OSError:
+                return 0, 0
+            return usage.free, usage.total
+    return 0, 0
+
+
+def reserve(total: int) -> int:
+    """I byte da lasciare sempre liberi su un disco di `total` byte."""
+    return max(RESERVE_MB * 1024 * 1024, total // RESERVE_SHARE)
+
+
+def room_mb(folder: Path, used: int = 0) -> int:
+    """Quanti MB può occupare al massimo la cache in `folder` senza intaccare la
+    riserva, contando anche i `used` byte che occupa già."""
+    free, total = free_space(folder)
+    if not total:
+        return 0
+    return max(0, (free + used - reserve(total)) // (1024 * 1024))
 
 
 def cache_folder() -> Path:
-    """La cartella delle cache del sistema: il Mac la può svuotare quando manca spazio."""
+    """La cartella delle cache del sistema: il Mac la può svuotare quando manca spazio.
+    Nella versione portable la cache sta con i suoi dati."""
+    from photolibre import prefs
+    if portable := prefs.portable_folder():
+        return portable / "cache" / "thumbs"
     if sys.platform == "darwin":
         base = Path.home() / "Library" / "Caches"
     elif sys.platform.startswith("win"):
@@ -52,6 +90,18 @@ class DiskCache:
         self._lock = threading.Lock()
         self._added = 0  # byte scritti dall'ultimo controllo del tetto
         self._touched: set[str] = set()
+        self._space_checked = 0.0  # quando si è guardato lo spazio libero l'ultima volta
+        self._space_ok = True
+
+    def has_room(self) -> bool:
+        """C'è spazio sul disco oltre la riserva? Lo si chiede al sistema al massimo
+        ogni SPACE_EVERY secondi, non a ogni miniatura."""
+        now = time.monotonic()
+        if now - self._space_checked >= SPACE_EVERY:
+            self._space_checked = now
+            free, total = free_space(self.folder)
+            self._space_ok = total == 0 or free > reserve(total)
+        return self._space_ok
 
     @property
     def enabled(self) -> bool:
@@ -96,6 +146,8 @@ class DiskCache:
     def put(self, key: str, data: bytes) -> None:
         if not self.enabled or len(data) > self.limit // 50:
             return
+        if not self.has_room():
+            return  # disco quasi pieno: la riserva resta libera, si fa senza cache
         target = self._file(key)
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -206,6 +258,18 @@ class MemoryCache:
 
 disk = DiskCache(cache_folder())
 memory = MemoryCache()
+
+
+def forget(path: str) -> None:
+    """Il file sta per cambiare (o è appena cambiato): via le sue immagini dalla memoria
+    e dal disco. Si può chiamare da qualunque thread."""
+    memory.forget(str(path))
+    key = DiskCache.key(str(path))
+    if key is not None:
+        try:
+            disk._file(key).unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def configure(limit_mb: int) -> None:

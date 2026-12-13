@@ -72,7 +72,7 @@ def detect(path: Path) -> tuple[int, float]:
     import torch
 
     head = load_head()
-    img = tagging._open_rgb(path)  # applica già l'orientamento EXIF
+    img = tagging._open_rgb(path, SIZE)  # già dritta (EXIF) e ridotta
     with torch.no_grad():
         logp = torch.log_softmax(head(embed_rotations([img])[0]), dim=-1)
         probs = vote(logp)

@@ -1,4 +1,4 @@
-"""Le 10 pagine della barra e i comandi al loro posto.
+"""Le 9 pagine della barra e i comandi al loro posto.
 
     .venv/bin/python -m unittest tests.test_pages
 """
@@ -7,18 +7,18 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox, QPushButton  # noqa: E402
 
 from photolibre import prefs  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
-PAGES = ["folder", "copy", "ai", "twins", "people", "rotate", "calendar", "filter", "wand",
-         "undo"]
+PAGES = ["folder", "copy", "ai", "twins", "people", "calendar", "filter", "wand", "undo"]
 
 
 class Window:
@@ -50,7 +50,7 @@ def page_buttons(window, key: str) -> list[str]:
 
 
 class PagesTest(unittest.TestCase):
-    def test_ten_pages_in_order_and_all_on_screen(self) -> None:
+    def test_nine_pages_in_order_and_all_on_screen(self) -> None:
         with Window() as window:
             self.assertEqual(list(window.sidebar.buttons), PAGES)
             from photolibre.app import STEPS
@@ -66,10 +66,12 @@ class PagesTest(unittest.TestCase):
             expect = {
                 "folder": ["Export…", "Convert selected…", "Remove selected…"],
                 "ai": ["Analyze images", "Remove discarded photos…", "Remove low quality…",
-                       "Fix missing photos…", "Tag with AI"],
+                       "Fix missing photos…", "Tag with AI", "Find faces",
+                       "Re-check unassigned faces…",
+                       # la rotazione, in fondo ad Analizza
+                       "Check rotations", "Confirm suggestion", "Rotate 90°", "Leave as is"],
                 "twins": ["Find duplicates", "Delete duplicates…"],
-                "people": ["Find faces", "People…"],
-                "rotate": ["Check", "Confirm suggestion", "Rotate 90°", "Leave as is"],
+                "people": ["Discard person", "Review person", "Not this person"],
                 "calendar": ["Set event…"],
                 "undo": ["Undo last removal", "Restore a removal…"],
             }
@@ -78,9 +80,23 @@ class PagesTest(unittest.TestCase):
                 for text in texts:
                     self.assertIn(text, found, key)
             every = [t for key in PAGES for t in page_buttons(window, key)]
+            self.assertNotIn("People…", every)  # niente più finestra Persone
+            self.assertNotIn("Find faces", page_buttons(window, "people"))  # è in Analizza
+            ai = page_buttons(window, "ai")
+            self.assertEqual(ai.index("Find faces"), ai.index("Tag with AI") + 1)
+            self.assertEqual(ai.index("Re-check unassigned faces…"), ai.index("Find faces") + 1)
+            # Pannello Persone semplificato: un campo per nome e unione, niente doppioni.
+            people = page_buttons(window, "people")
+            for gone in ("Name…", "Merge with…", "Dissolve", "Move to…", "Ignore",
+                         "Re-check unassigned faces…"):
+                self.assertNotIn(gone, people)
+            self.assertTrue(window.sidebar.pages["people"].isAncestorOf(
+                window.people_panel.name_box))
             self.assertNotIn("Remove proposed photos…", every)
             self.assertIn("Remove WhatsApp photos…", page_buttons(window, "filter"))
             self.assertEqual(every.count("Remove WhatsApp photos…"), 1)
+            self.assertNotIn("rotate", window.sidebar.pages)  # niente pagina Rotazione
+            self.assertIn(window.review_check, window.sidebar.pages["ai"].findChildren(QCheckBox))
 
     def test_data_deleting_commands_are_in_privacy(self) -> None:
         from photolibre import tagging
@@ -192,6 +208,7 @@ class DuplicatesPageTest(unittest.TestCase):
             APP.processEvents()
             view = window.dup_view
             self.assertIs(window.content.currentWidget(), view)
+            self.assertFalse(window.preview_box.isVisible())  # le miniature bastano
             self.assertEqual(len(view.groups), 1)
             group = view.groups[0]
             self.assertTrue(group.body.isVisibleTo(view))  # i primi gruppi sono aperti
@@ -226,6 +243,7 @@ class DuplicatesPageTest(unittest.TestCase):
 
             window.sidebar.select("filter")
             self.assertIs(window.content.currentWidget(), window.table)
+            self.assertTrue(window.preview_box.isVisible())  # con la tabella torna
 
 
 class PeopleTest(unittest.TestCase):
@@ -233,8 +251,30 @@ class PeopleTest(unittest.TestCase):
         import numpy as np
         from photolibre import core
         with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            # Nel pannello la soglia cambia solo per ora: quella salvata è nelle Preferenze.
             window.match_spin.setValue(40)
-            self.assertEqual(prefs.get("faces")["match"], 40)
+            self.assertEqual(prefs.get("faces")["match"], 50)
+            from photolibre import tagging
+            from photolibre.preferences import PreferencesDialog
+            before = {"appearance": prefs.get("appearance"), "technical": False,
+                      "guide": True, "quality": prefs.get("quality"),
+                      "conversion": prefs.get("conversion"), "ai": tagging.load_settings(),
+                      "cache": prefs.get("cache"), "editing": prefs.get("editing"),
+                      "faces": dict(window.face_prefs)}
+            dialog = PreferencesDialog(window, before, "people")
+            self.assertEqual(dialog.match_spin.value(), 50)
+            dialog.match_spin.setValue(45)
+            dialog.detect_spin.setValue(60)
+            self.assertEqual(dialog.min_face_spin.value(), 2)
+            dialog.min_face_spin.setValue(5)
+            after = dialog.values()
+            self.assertEqual(after["faces"], {"match": 45, "detect": 60, "min_size": 5})
+            window.apply_preferences(before, after)
+            self.assertEqual(prefs.get("faces"), {"match": 45, "detect": 60, "min_size": 5})
+            self.assertEqual((window.match_spin.value(), window.detect_spin.value(),
+                              window.min_face_spin.value()), (45, 60, 5))
+            window.match_spin.setValue(40)  # di nuovo solo per ora
+            self.assertEqual(prefs.get("faces")["match"], 45)
             catalog = core.Catalog(Path(tmp) / "c.sqlite")
             rng = np.random.default_rng(1)
             base = rng.normal(size=128).astype(np.float32)
@@ -323,10 +363,10 @@ class ReviewPersonTest(unittest.TestCase):
             catalog.close()
 
 
-class PeopleWindowTest(unittest.TestCase):
-    def test_quick_bar_sort_and_review_selected(self) -> None:
+class PeoplePanelTest(unittest.TestCase):
+    def test_list_filters_view_and_corrections(self) -> None:
         import numpy as np
-        from photolibre.people_window import PeopleWindow, ROLE
+        from photolibre.people_panel import ROLE
         with Window() as window, tempfile.TemporaryDirectory() as tmp:
             from PIL import Image
             from photolibre import repository
@@ -355,47 +395,302 @@ class PeopleWindowTest(unittest.TestCase):
             catalog.conn.commit()
             covers = catalog.person_covers()
             for person in catalog.people():  # una query: stessi numeri e stesso primo volto
-                faces = catalog.person_faces(person["id"])
-                self.assertEqual(covers[person["id"]], (faces[0]["thumb"], person["photos"]))
+                found = catalog.person_faces(person["id"])
+                self.assertEqual(covers[person["id"]], (found[0]["thumb"], person["photos"]))
             self.assertEqual(set(catalog.person_covers([photo[1], photo[6]])), {anna, unknown})
-            people = PeopleWindow(window)
+            window.refresh_table()
+            window.sidebar.select("people")
+            APP.processEvents()
+            people = window.people_panel
+            self.assertIs(people.people.window(), window)  # nel pannello, non in una finestra
+            # Solo l'elenco: la vista mostra tutte le foto finché non si sceglie qualcuno.
+            self.assertIsNone(people.current_person())
+            self.assertEqual(len(window.visible_ids()), 7)
             people.sort_box.setCurrentIndex(people.sort_box.findData("name"))
             self.assertEqual(prefs.get("window")["people_sort"], "name")
-            names = [people.people.item(i).data(ROLE) for i in range(people.people.count())]
-            self.assertEqual(names, [anna, bruno, unknown])
+            ids = [people.people.item(i).data(ROLE) for i in range(people.people.count())]
+            self.assertEqual(ids, [anna, bruno, unknown])
             people.sort_box.setCurrentIndex(people.sort_box.findData("photos"))
-            names = [people.people.item(i).data(ROLE) for i in range(people.people.count())]
-            self.assertEqual(names, [bruno, anna, unknown])
-            self.assertEqual([b.text() for b in people.quick], ["Bruno", "Anna"])
+            ids = [people.people.item(i).data(ROLE) for i in range(people.people.count())]
+            self.assertEqual(ids, [bruno, anna, unknown])
+            self.assertIn("3", people.people.item(0).text())  # il conteggio delle foto
             self.assertNotIn("[", people.people.item(0).text())  # niente numeri a vista
+            self.assertEqual([b.text() for b in people.quick], ["Bruno", "Anna"])
             self.assertIn("1", people.quick[0].toolTip())  # il tasto resta nel suggerimento
-            people.people.setCurrentRow(2)  # il gruppo senza nome: si sposta tutto
+
+            # Il focus sull'elenco non sceglie nessuno: Qt rende corrente la prima riga
+            # senza evidenziarla, e la vista non deve filtrarsi su di lei.
+            people.people.setFocus()
+            APP.processEvents()
+            self.assertIsNone(people.current_person())
+            self.assertEqual(len(window.visible_ids()), 7)
+            # Un clic su una persona: tabella, mosaico e foto singola mostrano solo lei,
+            # anche passando da una vista all'altra e da una persona all'altra.
+            from PySide6.QtCore import Qt
+            from PySide6.QtTest import QTest
+            from photolibre.gallery import ID
+
+            def click(row: int) -> None:
+                rect = people.people.visualItemRect(people.people.item(row))
+                QTest.mouseClick(people.people.viewport(), Qt.MouseButton.LeftButton,
+                                 pos=rect.center())
+                APP.processEvents()
+
+            def shown_in(mode: str) -> set[int]:
+                if mode == "mosaic":
+                    return {window.mosaic.item(i).data(ID)
+                            for i in range(window.mosaic.count())}
+                if mode == "single":  # la foto mostrata e quelle a cui si passa
+                    first = window.photos.photo_id(window._current_row())
+                    return {first, *window.visible_ids()}
+                return set(window.visible_ids())
+
+            of_bruno, of_anna = {photo[3], photo[4], photo[5]}, {photo[1], photo[2]}
+            for mode in ("table", "mosaic", "single"):
+                window.set_view(mode)
+                click(0)
+                self.assertEqual(people.current_person(), bruno)
+                self.assertIs(window.content.currentWidget(),
+                              {"table": window.table, "mosaic": window.mosaic,
+                               "single": window.single}[mode])
+                self.assertEqual(shown_in(mode), of_bruno, mode)
+                if mode == "single":
+                    self.assertIn(window.single.name.text(), {"003.jpg", "004.jpg", "005.jpg"})
+                click(1)
+                self.assertEqual(shown_in(mode), of_anna, mode)
+                window.sidebar.select("folder")  # cambiando pagina la persona resta
+                APP.processEvents()
+                self.assertEqual(shown_in(mode), of_anna, mode)
+                window.sidebar.select("people")
+                APP.processEvents()
+                self.assertEqual(people.current_person(), anna)
+                people.all_btn.click()
+                self.assertIsNone(window.person_box.currentData())
+                self.assertEqual(len(window.visible_ids()), 7)
+            click(0)
+            for mode in ("mosaic", "single", "table"):  # la persona resta cambiando vista
+                window.set_view(mode)
+                self.assertEqual(shown_in(mode), of_bruno, mode)
+            people.all_btn.click()
+            window.set_view("table")
+            # Il filtro scelto nella pagina Filtri si vede anche nell'elenco.
+            window.person_box.setCurrentIndex(window.person_box.findData(anna))
+            self.assertEqual(people.current_person(), anna)
+            window.reset_filters()
+            self.assertIsNone(people.current_person())
+
+            # Il gruppo senza nome, nessuna foto scelta: si sposta tutto con la barra.
+            people.people.setCurrentRow(2)
+            self.assertEqual(people.current_person(), unknown)
+            window.table.clearSelection()
+            people._buttons()
             self.assertTrue(people.quick[1].isEnabled())
             people.quick[1].click()
             self.assertEqual(len(catalog.person_faces(anna)), 4)
             self.assertNotIn(unknown, [p["id"] for p in catalog.people()])
-            # ora Anna ha più foto: prima nella lista e nella barra
+            self.assertIsNone(people.current_person())  # il gruppo non c'è più
             self.assertEqual([b.text() for b in people.quick], ["Anna", "Bruno"])
-            people.refresh(bruno)  # Bruno, con nome: solo i volti scelti
+
+            # Bruno, con nome: si correggono i volti delle foto scelte nella vista.
+            window.person_box.setCurrentIndex(window.person_box.findData(bruno))
+            window.table.clearSelection()
+            people._buttons()
             self.assertFalse(people.quick[0].isEnabled())
-            people.faces.item(0).setSelected(True)
+            self.assertFalse(people.reject_btn.isEnabled())
+            window.select_photos({photo[3]})
+            self.assertEqual(window.selected_ids(), [photo[3]])
             self.assertTrue(people.quick[0].isEnabled())
             self.assertFalse(people.quick[1].isEnabled())  # è lui
+            window.table.setFocus()
             people._quick_key(0)
             self.assertEqual(len(catalog.person_faces(bruno)), 2)
             self.assertEqual(len(catalog.person_faces(anna)), 5)
-            people.set_photos([photo[1], photo[6]])  # solo volti di Anna
-            people.refresh()
+            self.assertEqual(people.current_person(), bruno)  # resta sulla persona
+            self.assertEqual(set(window.visible_ids()), {photo[4], photo[5]})
+            window.select_photos({photo[4]})
+            people.reject_btn.click()  # Non è questa persona
+            self.assertEqual([f["photo_id"] for f in catalog.person_faces(bruno)], [photo[5]])
+            self.assertEqual(window.visible_ids(), [photo[5]])
+
+            # Scartare e recuperare: le scartate si vedono a parte, e filtrano la vista.
+            with mock.patch("photolibre.people_panel.QMessageBox.question",
+                            return_value=QMessageBox.StandardButton.Yes):
+                people.discard_btn.click()
+            self.assertNotIn(bruno, [p["id"] for p in catalog.people()])
+            people.show_discarded.setChecked(True)
             self.assertEqual(people.people.count(), 1)
-            self.assertEqual(people.people.currentItem().data(ROLE), anna)
-            self.assertEqual({people.faces.item(i).data(ROLE + 1)
-                              for i in range(people.faces.count())}, {photo[1], photo[6]})
-            self.assertFalse(people.show_all.isHidden())
-            people.show_all.click()
-            self.assertIsNone(people.photo_ids)
-            people.resize(1000, 640)
-            self.assertLessEqual(people.minimumSizeHint().width(), 1280)
-            people.close()
+            self.assertEqual(people.discard_btn.text(), "Restore person")
+            people.people.setCurrentRow(0)
+            self.assertEqual(window.visible_ids(), [photo[5]])
+            self.assertFalse(people.name_box.isEnabled())
+            people.discard_btn.click()
+            self.assertIn(bruno, [p["id"] for p in catalog.people()])
+            self.assertEqual(len(window.visible_ids()), 7)
+            people.show_discarded.setChecked(False)
+
+            # Dare un nome: si scrive nel campo e si preme Invio, la persona resta scelta.
+            people.people.setCurrentRow(
+                next(i for i in range(people.people.count())
+                     if people.people.item(i).data(ROLE) == bruno))
+            self.assertEqual(people.name_box.currentText(), "Bruno")
+            self.assertEqual([people.name_box.itemText(i)
+                              for i in range(people.name_box.count())], ["Anna", "Bruno"])
+            people.name_box.setEditText("Bruno Rossi")
+            people.name_box.lineEdit().returnPressed.emit()
+            self.assertEqual(people.current_person(), bruno)
+            self.assertTrue(people.people.currentItem().text().startswith("Bruno Rossi"))
+            self.assertEqual(people.name_box.currentText(), "Bruno Rossi")
+            # Un nome già usato unisce: Bruno Rossi finisce in Anna.
+            people.name_box.setEditText("anna")
+            people.name_box.completer().setCompletionPrefix("ann")
+            self.assertEqual(people.name_box.completer().currentCompletion(), "Anna")
+            people.name_box.setEditText("Anna")
+            people.name_box.lineEdit().returnPressed.emit()
+            self.assertEqual(people.current_person(), anna)
+            self.assertNotIn(bruno, [p["id"] for p in catalog.people()])
+            self.assertEqual(len(window.visible_ids()), len(
+                {f["photo_id"] for f in catalog.person_faces(anna)}))
+            # Un nome lungo non allarga il pannello (campo e pulsanti «Sposta a»).
+            people.name_box.setEditText("Anna Maria Giovanna Bellandini Castelfranchi")
+            people.name_box.lineEdit().returnPressed.emit()
+            APP.processEvents()
+            from PySide6.QtWidgets import QScrollArea
+            scroll = window.sidebar.pages["people"].findChild(QScrollArea)
+            self.assertEqual(scroll.horizontalScrollBar().maximum(), 0)
+            self.assertTrue(people.quick[0].text().endswith("…"))
+            # Le soglie stanno nel pannello.
+            page = window.sidebar.pages["people"]
+            self.assertTrue(page.isAncestorOf(window.match_spin))
+            self.assertTrue(page.isAncestorOf(window.detect_spin))
+
+
+    def test_mosaic_marks_the_faces_of_the_chosen_person(self) -> None:
+        import numpy as np
+        from PIL import Image
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QColor, QPixmap
+        from PySide6.QtTest import QTest
+        from photolibre import repository
+        from photolibre.gallery import FACE_COLOUR, ID, INFO
+        from photolibre.people_panel import ROLE
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "camera"
+            source.mkdir()
+            for n in range(1, 4):  # foto grigie: il verde si vede solo dove c'è il riquadro
+                Image.new("RGB", (200, 100), (120 + 10 * n,) * 3).save(source / f"P{n}.jpg")
+            self.assertTrue(window.open_repository(str(Path(tmp) / "Library"), create=True))
+            catalog = window.catalog
+            repository.import_photos(catalog, source, "anno", "{n}", "anno")
+            photo = {int(Path(r["origin_file"]).stem[1:]): r["id"] for r in catalog.conn.execute(
+                "SELECT id, origin_file FROM photos")}
+            vector = np.ones(128, np.float32).tobytes()
+            anna, bruno = catalog.add_person("Anna"), catalog.add_person("Bruno")
+            for n, person, box in ((1, anna, (0.1, 0.2, 0.3, 0.6)),
+                                   (1, bruno, (0.6, 0.2, 0.3, 0.6)),
+                                   (2, anna, (0.5, 0.1, 0.2, 0.4)),
+                                   (3, bruno, (0.1, 0.1, 0.2, 0.4))):
+                catalog.conn.execute(
+                    "INSERT INTO faces (photo_id, x, y, w, h, score, side, vector, person_id) "
+                    "VALUES (?, ?, ?, ?, ?, 0.9, 80, ?, ?)", (photo[n], *box, vector, person))
+            catalog.conn.execute("UPDATE photos SET faces_state = size_bytes || ':0'")
+            catalog.conn.commit()
+            window.refresh_table()
+            window.sidebar.select("people")
+            window.set_view("mosaic")
+            people = window.people_panel
+            row = next(i for i in range(people.people.count())
+                       if people.people.item(i).data(ROLE) == anna)
+            people.people.setCurrentRow(row)
+            APP.processEvents()
+            cells = {window.mosaic.item(i).data(ID): window.mosaic.item(i).data(INFO)
+                     for i in range(window.mosaic.count())}
+            # Solo le foto di Anna, e in ognuna solo il riquadro del suo volto.
+            self.assertEqual(set(cells), {photo[1], photo[2]})
+            self.assertEqual(cells[photo[1]]["faces"], [(0.1, 0.2, 0.3, 0.6)])
+            self.assertEqual(cells[photo[2]]["faces"], [(0.5, 0.1, 0.2, 0.4)])
+            # Disegnato: verde sul bordo sinistro del riquadro di Anna, non su quello di Bruno.
+            item = next(window.mosaic.item(i) for i in range(window.mosaic.count())
+                        if window.mosaic.item(i).data(ID) == photo[1])
+            for _ in range(100):  # la miniatura arriva in secondo piano
+                APP.processEvents()
+                if item.icon().cacheKey() != window.mosaic._blank.cacheKey():
+                    break
+                QTest.qWait(20)
+            image = window.mosaic.viewport().grab().toImage()
+            cell = window.mosaic.visualItemRect(item)
+            ratio = image.devicePixelRatio()
+
+            def greens(x_from: float) -> int:
+                """Pixel verdi nella colonna verticale a x_from (frazione della foto)."""
+                # la miniatura (2:1) è centrata nel quadrato in alto nella cella
+                left = cell.left() + 2 + (cell.width() - 4 - 140) // 2
+                top = cell.top() + 2 + 6 - 2 + (140 - 70) // 2
+                x = left + round(x_from * 140)
+                count = 0
+                for y in range(top, top + 70):
+                    colour = QColor(image.pixel(round(x * ratio), round(y * ratio)))
+                    if colour.green() > 150 and colour.red() < 120:
+                        count += 1
+                return count
+
+            self.assertGreater(greens(0.1), 10)   # il volto di Anna
+            self.assertEqual(greens(0.6), 0)      # quello di Bruno no
+            self.assertEqual(FACE_COLOUR.green(), 209)
+            # Anche nell'anteprima della tabella e nella foto singola.
+            def column_greens(image, x_from: float) -> int:
+                x = min(round(x_from * image.width()), image.width() - 1)
+                return sum(1 for y in range(image.height())
+                           if (c := QColor(image.pixel(x, y))).green() > 150 and c.red() < 120)
+
+            def arrived(get) -> object:
+                for _ in range(100):
+                    APP.processEvents()
+                    pixmap = get()
+                    if pixmap is not None and not pixmap.isNull():
+                        return pixmap.toImage()
+                    QTest.qWait(20)
+                self.fail("la foto non è arrivata")
+
+            for mode, get in (("table", lambda: window.preview.pixmap()),
+                              ("single", lambda: window.single._pixmap)):
+                window.set_view(mode)
+                window.select_photos({photo[1]})
+                window.preview.setPixmap(QPixmap())
+                window.single._pixmap = QPixmap()
+                window.show_preview()
+                image = arrived(get)
+                self.assertGreater(column_greens(image, 0.1), 5, mode)  # Anna
+                self.assertEqual(column_greens(image, 0.6), 0, mode)    # Bruno no
+            # Il ritaglio sposta il riquadro con la foto: tenuta la metà destra, il volto
+            # di Bruno (0.6-0.9) va a 0.2-0.8.
+            catalog.conn.execute("UPDATE photos SET edits=? WHERE id=?",
+                                 ('{"crop": [0.5, 0, 1, 1]}', photo[1]))
+            catalog.conn.commit()
+            window.refresh_table()
+            window.person_box.setCurrentIndex(window.person_box.findData(bruno))
+            window.set_view("single")
+            window.select_photos({photo[1]})
+            window.single._pixmap = QPixmap()
+            window.show_preview()
+            image = arrived(lambda: window.single._pixmap)
+            self.assertGreater(column_greens(image, 0.2), 5)  # il lato sinistro di Bruno
+            self.assertEqual(column_greens(image, 0.9), 0)    # oltre il suo lato destro (0.8)
+            window.person_box.setCurrentIndex(window.person_box.findData(anna))
+            window.set_view("mosaic")
+            # Con una rotazione proposta la miniatura è girata: niente riquadri sbagliati.
+            catalog.conn.execute("UPDATE photos SET rot_suggested=90, rot_confidence=0.9 "
+                                 "WHERE id=?", (photo[2],))
+            catalog.conn.commit()
+            window.refresh_table()
+            APP.processEvents()
+            cells = {window.mosaic.item(i).data(ID): window.mosaic.item(i).data(INFO)
+                     for i in range(window.mosaic.count())}
+            self.assertNotIn("faces", cells[photo[2]])
+            self.assertIn("faces", cells[photo[1]])
+            # Senza persona scelta, nessun riquadro.
+            people.all_btn.click()
+            self.assertFalse(any("faces" in window.mosaic.item(i).data(INFO)
+                                 for i in range(window.mosaic.count())))
 
 
 class EventsTest(unittest.TestCase):
@@ -506,6 +801,11 @@ class EnhanceTest(unittest.TestCase):
         self.assertAlmostEqual(tools.tilt(tools.straighten(tilted)) or 0, 0, delta=0.5)
         with self.assertRaises(tools.NothingToDo):
             tools.straighten(image)
+        # Anche molto storta: fino a 30 gradi, e il cursore arriva a ±30°.
+        steep = image.rotate(-25, resample=Image.Resampling.BICUBIC, fillcolor="white")
+        self.assertAlmostEqual(tools.tilt(steep), -25, delta=0.5)
+        from photolibre import adjust
+        self.assertEqual(adjust.SLIDERS["straighten"][1:], (-300, 300))
 
     def test_perspective_makes_verticals_parallel(self) -> None:
         import cv2

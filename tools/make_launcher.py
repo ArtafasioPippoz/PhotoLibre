@@ -2,8 +2,8 @@
 
     .venv/bin/python tools/make_launcher.py
 
-PhotoLibre.app (macOS, Apple Silicon), PhotoLibre.exe e PhotoLibre.bat (Windows)
-trovano la cartella in cui si trovano. Se c'è già l'ambiente (.venv) avviano subito il
+PhotoLibre.app (macOS, Apple Silicon), PhotoLibre.exe e PhotoLibre.bat (Windows),
+PhotoLibre.sh (Linux) trovano la cartella in cui si trovano. Se c'è già l'ambiente (.venv) avviano subito il
 programma; altrimenti, con il consenso dell'utente, scaricano un Python autonomo in
 .python, ne controllano lo SHA-256 e vi installano requirements.txt.
 
@@ -37,7 +37,20 @@ ARCHIVES = {
               "f5d1d82e2f5660d4decae5d2b7470631850bcd7bd39595d9c3cca3c5ee54eae7"),
     "windows": (f"cpython-{PYTHON}+{RELEASE}-x86_64-pc-windows-msvc-install_only.tar.gz",
                 "0d9950ba8c6399203e60ed6a2452fc4e8def35c83fb6da00ec815784b7887483"),
+    "linux_x86_64": (f"cpython-{PYTHON}+{RELEASE}-x86_64-unknown-linux-gnu-install_only.tar.gz",
+                     "e02a368dd5dc76ffe0599e5109ad6c1ee84e597910758b0e006bab25372a8921"),
+    "linux_aarch64": (f"cpython-{PYTHON}+{RELEASE}-aarch64-unknown-linux-gnu-install_only.tar.gz",
+                      "26a54e8fbde81bcc39ba35ad855a6a573295c023793c20fff1670a560649bcd7"),
 }
+#: Le icone che non stanno dentro un launcher: il menu di Linux e l'installer di Windows.
+LINUX_ICON = SOURCES / "photolibre.png"
+WINDOWS_ICON = SOURCES / "photolibre.ico"
+
+
+def archive(key: str) -> tuple[str, str]:
+    """(URL, SHA-256) del Python per «macos», «windows», «linux_x86_64», «linux_aarch64»."""
+    name, digest = ARCHIVES[key]
+    return f"{BASE_URL}/{name}", digest
 
 
 def _fill(template: str) -> str:
@@ -152,6 +165,50 @@ echo The installation failed: the messages above say why.
 echo Check the connection and open PhotoLibre again.
 pause
 exit /b 1
+""")
+
+
+LINUX_SCRIPT = _fill(r"""#!/bin/sh
+# Launcher di PhotoLibre per Linux (tools/make_launcher.py). Funziona da dove sta la
+# cartella di PhotoLibre. Il primo avvio scarica Python e le librerie in .python (un
+# pacchetto già pronto le ha già); install.py aggiunge PhotoLibre al menu delle app.
+cd "$(dirname "$0")" || exit 1
+
+get_python() {  # scarica Python @PYTHON_VERSION@ in .python, una volta sola
+  [ -x .python/bin/python3 ] && return 0
+  case "$(uname -m)" in
+    x86_64|amd64)  url="@LINUX_X86_64_URL@"; sum="@LINUX_X86_64_SHA@" ;;
+    aarch64|arm64) url="@LINUX_AARCH64_URL@"; sum="@LINUX_AARCH64_SHA@" ;;
+    *) echo "PhotoLibre has no Python for this processor ($(uname -m))."; return 1 ;;
+  esac
+  archive=.python-download.tar.gz
+  echo "Downloading Python @PYTHON_VERSION@ ..."
+  if command -v curl >/dev/null 2>&1; then
+    curl -fL --retry 3 -o "$archive" "$url" || return 1
+  else
+    wget -O "$archive" "$url" || return 1
+  fi
+  echo "$sum  $archive" | sha256sum -c - || { rm -f "$archive"; echo "The download is damaged."; return 1; }
+  rm -rf .python && mkdir -p .python || return 1
+  tar -xzf "$archive" -C .python --strip-components 1 || { rm -rf .python; return 1; }
+  rm -f "$archive"
+}
+
+if [ -f .python/PHOTOLIBRE_READY ]; then
+  # Un pacchetto già pronto: la prima volta che parte da qui aggiunge la voce del menu.
+  [ -f "$HOME/.local/share/applications/photolibre.desktop" ] || .python/bin/python3 install.py --menu-only
+  exec .python/bin/python3 main.py "$@"
+fi
+if [ -x .venv/bin/python3 ]; then
+  exec .venv/bin/python3 main.py "$@"
+fi
+
+echo "First start: PhotoLibre downloads Python and its libraries into this folder"
+echo "(about 2 GB on disk). AI models are downloaded on first use."
+echo "An internet connection is needed and it takes a few minutes."
+get_python || exit 1
+.python/bin/python3 install.py --runtime || exit 1
+exec .python/bin/python3 main.py "$@"
 """)
 
 
@@ -277,8 +334,22 @@ def make_windows_exe() -> Path | None:
     return target
 
 
+def make_linux_script() -> Path:
+    target = PROJECT / f"{NAME}.sh"
+    target.write_text(LINUX_SCRIPT, encoding="utf-8", newline="\n")
+    target.chmod(0o755)
+    return target
+
+
+def make_icons() -> tuple[Path, Path]:
+    LINUX_ICON.write_bytes(icon_png(256))
+    write_ico(WINDOWS_ICON)
+    return LINUX_ICON, WINDOWS_ICON
+
+
 def main() -> None:
-    for made in (make_macos_app(), make_windows_bat(), make_windows_exe()):
+    for made in (make_macos_app(), make_windows_bat(), make_windows_exe(),
+                 make_linux_script(), *make_icons()):
         if made:
             print(made)
 
