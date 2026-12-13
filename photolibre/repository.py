@@ -952,6 +952,36 @@ def upscale_into_library(catalog: core.Catalog, ids: list[int], factor: int,
     return count
 
 
+def restore_faces_into_library(catalog: core.Catalog, ids: list[int], settings: dict,
+                               progress: Progress = None) -> dict:
+    """Restaura i volti delle foto indicate (face_restore): un file nuovo accanto a ciascuna,
+    nella libreria. `settings` ha strength, softness e size. Ritorna: done, failed, pairs."""
+    from photolibre import face_restore
+
+    count = {"done": 0, "failed": 0, "pairs": []}
+    stopped = False
+
+    def stop() -> bool:
+        return stopped
+
+    for i, row_id in enumerate(ids, 1):
+        row = catalog.row(row_id)
+        if row is None:
+            continue
+        if progress and progress(i, len(ids), row["file_name"]) is False:
+            stopped = True
+            break
+        try:
+            target = face_restore.restore_file(Path(row["src_path"]), row["rotation"] or 0,
+                                               **settings)
+            count["pairs"].append((row_id, add_derived(catalog, row, target)))
+            count["done"] += 1
+        except Exception as exc:
+            count["failed"] += 1
+            print(_("Faces not restored in {0}: {1}").format(row["src_path"], exc))
+    return count
+
+
 def correct_into_library(catalog: core.Catalog, ids: list[int], kind: str,
                          progress: Progress = None) -> dict:
     """Raddrizza, migliora o pulisce (tools.OPERATIONS) le foto indicate: un file nuovo

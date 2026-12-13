@@ -22,7 +22,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
     QProgressBar,
     QProgressDialog,
-    QSizePolicy, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QSizePolicy, QSlider, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QWidget,
 )
 
 from photolibre import (adjust, core, labels, openwith, prefs, search, sidebar,
@@ -39,7 +40,7 @@ from photolibre.export_dialog import ExportDialog
 from photolibre.people_window import PeopleWindow
 from photolibre.preferences import PreferencesDialog
 from photolibre.viewer import PhotoViewer
-from photolibre import background, cloud, i18n, repository, upscale
+from photolibre import background, cloud, face_restore, i18n, repository, upscale
 from photolibre import tools
 from photolibre.i18n import _
 
@@ -957,6 +958,27 @@ class MainWindow(QMainWindow):
             "upscale", "#178A58", _("Upscale selected…"),
             _("Best on small photos: WhatsApp, old cameras, crops"), self.upscale_selected,
             _("Enlarges the selected photos with Real-ESRGAN")), self.factor_box, note)
+        face_note = _label(_("GFPGAN, on this computer: restores faces in blurred or damaged "
+                             "photos. The first time downloads the model ({0} MB). A new file "
+                             "is saved next to the original, which is not changed.")
+                           .format(face_restore.MODEL_MB), muted="true")
+        face_note.setWordWrap(True)
+        panel.section(
+            _("Face restoration"),
+            sidebar.tool("people", "#7A4FB0", _("Restore faces…"),
+                         _("Sharper faces in blurry or damaged photos"),
+                         self.restore_faces_selected,
+                         _("Restores the faces of the selected photos with GFPGAN")),
+            self._slider(_("Mix with the original"), "face_strength", "strength", "%",
+                         _("How much of the restored face goes into the result: 0 keeps the "
+                           "original, 100 uses the whole restoration.")),
+            self._slider(_("Edge softness"), "face_softness", "softness", " px",
+                         _("How soft the edge of the restored area is: more px, softer "
+                           "transition.")),
+            self._slider(_("Face outline"), "face_size", "size", "%",
+                         _("Size of the area restored around each face: larger includes more "
+                           "hair and background.")),
+            face_note)
         note = _label(_("From files with several images (burst HEIC, MPO) saves the others "
                         "as name_2.jpg, name_3.jpg… next to it, in the library."), muted="true")
         note.setWordWrap(True)
@@ -1184,6 +1206,64 @@ class MainWindow(QMainWindow):
         self._start_job(_("Loading model…"), _("Enlarging"),
                         lambda catalog, tick: repository.upscale_into_library(
                             catalog, ids, factor, tick),
+                        finished)
+
+    def _slider(self, text: str, key: str, setting: str, unit: str, tip: str) -> QWidget:
+        """Un cursore intero per un parametro del restauro dei volti: il valore si salva
+        in `conversion` (preferenze) e si legge da `restore_faces_selected`."""
+        low, high = face_restore.LIMITS[setting]
+        box = QWidget()
+        box.setToolTip(tip)
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        name = QLabel(text)
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setRange(int(low), int(high))
+        slider.setValue(int(self.conversion.get(key, face_restore.DEFAULTS[setting])))
+        value = QLabel()
+        value.setMinimumWidth(48)
+
+        def show(number: int) -> None:
+            value.setText(f"{number}{unit}")
+            self._set_conversion(key, number)
+
+        slider.valueChanged.connect(show)
+        show(slider.value())
+        row.addWidget(name)
+        row.addWidget(slider, 1)
+        row.addWidget(value)
+        return box
+
+    def restore_faces_selected(self) -> None:
+        if self._job_running() or not self._src():
+            return
+        ids = self.selected_ids()
+        if not ids:
+            self.status.setText(_("Select the photos whose faces to restore first."))
+            return
+        if not self._model_ready(_("Face restoration"), face_restore.MODEL_MB,
+                                 face_restore.available(), face_restore.download):
+            return
+        settings = {"strength": self.conversion.get("face_strength", 75),
+                    "softness": self.conversion.get("face_softness", 20),
+                    "size": self.conversion.get("face_size", 100)}
+
+        def finished(result, stopped, error) -> None:
+            self.refresh_table()
+            if error:
+                QMessageBox.critical(self, _("Face restoration"), str(error))
+                return
+            message = _("Faces restored in {0} photos.").format(result["done"])
+            if result["failed"]:
+                message += _(" Errors: {0}.").format(result["failed"])
+            if stopped:
+                message = _("Stopped. {0}").format(message)
+            self.status.setText(message)
+            self._after_derived(_("Face restoration"), result["pairs"])
+
+        self._start_job(_("Loading model…"), _("Restoring faces"),
+                        lambda catalog, tick: repository.restore_faces_into_library(
+                            catalog, ids, settings, tick),
                         finished)
 
     def _undo_panel(self) -> sidebar.Panel:
