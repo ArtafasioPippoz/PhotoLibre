@@ -9,6 +9,7 @@ quando lo premi, una ricerca nel browser con il tipo di evento, la città e la d
 from __future__ import annotations
 
 import datetime as dt
+import re
 import urllib.parse
 from collections import Counter
 from pathlib import Path
@@ -190,24 +191,46 @@ def _birthday_person(group, people, birthdays, slack: int):
     return pid, names[pid]
 
 
+def full_name(name: str, city: str | None, start: dt.datetime) -> str:
+    """Il nome con il luogo e l'anno, se non li dice già: «Caparezza» -> «Caparezza a
+    Brescia 2022», «Gita a Pisa» -> «Gita a Pisa 2023»."""
+    if city and city.casefold() not in name.casefold():
+        name = _("{0} in {1}").format(name, city)
+    if not re.search(r"\b(19|20)\d\d\b", name):
+        name = f"{name} {start:%Y}"
+    return name
+
+
+#: Da cosa si deducono gli eventi intelligenti (le caselle della pagina Eventi).
+SOURCES = ("folders", "kind", "place", "people", "birthdays")
+
+
 def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
             folder_name, taken_names: set[str] = frozenset(),
             home: set[str] | None = None,
-            birthdays: dict[int, str] | None = None) -> list[dict]:
+            birthdays: dict[int, str] | None = None,
+            use: set[str] | frozenset = frozenset(SOURCES)) -> list[dict]:
     """Le proposte: [{name, ids, start, end, kind, share, city, country, folder,
     person}]. `folder_name(cartella)` dà l'evento dal nome della cartella (o "");
     `taken_names`: i nomi già usati, per non unire per sbaglio due eventi diversi;
-    `home`: le città di casa (senza, si ricavano da `rows`)."""
+    `home`: le città di casa (senza, si ricavano da `rows`); `use`: da cosa dedurli
+    (SOURCES: nomi delle cartelle, cosa mostrano le foto, luogo, persone, compleanni)."""
+    if "kind" not in use:
+        vectors = {}
+    if "people" not in use:
+        people, birthdays = {}, None
+    if "birthdays" not in use:
+        birthdays = None
     labels = {key: name for key, name, _unused in KINDS}
     home = home_cities(rows) if home is None else home
     proposals = []
     for group in groups(rows, home):
         total = len(group)
         kind, share = guess_kind([vectors[r["id"]] for r in group if r["id"] in vectors])
-        city = _city(group)
+        city = _city(group) if "place" in use else None
         country = _most_common((r["country_code"] for r in group), 0.5, total)
         folder = _most_common((r["origin_dir"] for r in group), FOLDER_SHARE, total)
-        from_folder = folder_name(Path(folder).name) if folder else ""
+        from_folder = folder_name(Path(folder).name) if folder and "folders" in use else ""
         person = None
         by_date = False  # riconosciuto dalla data del compleanno
         if birthdays:
@@ -239,6 +262,7 @@ def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
         else:
             continue  # una giornata qualsiasi: non è un evento
         start, end = _taken(group[0]), _taken(group[-1])
+        name = full_name(name, city, start)
         proposals.append({
             "name": name, "ids": [r["id"] for r in group], "start": start, "end": end,
             "kind": kind, "share": share, "city": city, "country": country,
@@ -256,9 +280,11 @@ def _unique_names(proposals: list[dict], taken: set[str]) -> None:
     for p in proposals:
         name = p["name"]
         if counts[name.casefold()] > 1 or name.casefold() in used:
-            name = f"{p['name']} {p['start']:%Y}"
-            if name.casefold() in used:
-                name = f"{p['name']} {p['start']:%Y-%m-%d}"
+            year = f"{p['start']:%Y}"
+            base = name[:-5] if name.endswith(" " + year) else name
+            name = f"{base} {year}" if base == name else name
+            if counts[name.casefold()] > 1 or name.casefold() in used:
+                name = f"{base} {p['start']:%Y-%m-%d}"
         used.add(name.casefold())
         p["name"] = name
 

@@ -705,6 +705,18 @@ def delete_event(catalog: core.Catalog, name: str, progress: Progress = None) ->
     return count
 
 
+def drop_empty_events(catalog: core.Catalog) -> list[str]:
+    """Cancella dall'elenco gli eventi rimasti senza foto (dopo un ricalcolo, uno
+    spostamento): occupano il nome e costringono il nuovo evento ad aggiungere la data."""
+    _event_table(catalog)
+    empty = [r[0] for r in catalog.conn.execute(
+        "SELECT name FROM events e WHERE NOT EXISTS "
+        "(SELECT 1 FROM photos p WHERE p.event = e.name)")]
+    for name in empty:
+        delete_event(catalog, name)
+    return empty
+
+
 # Date nei nomi delle cartelle: 2023-08-12, 2023_08, 20230812, 12.08.2023, 2023…
 _FOLDER_DATE = re.compile(
     r"(?<!\d)(?:(?:19|20)\d{2}[-_. ]?[01]\d(?:[-_. ]?[0-3]\d)?"

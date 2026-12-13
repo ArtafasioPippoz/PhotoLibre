@@ -133,7 +133,7 @@ Data: 30 Luglio 2027 Ore: 21:00"""
                                 "city": "Brescia", "start": dt.datetime(2026, 8, 13, 20, 30),
                                 "poster": poster, "file": "/x/t.pdf"}], rows,
                               {"i ladri di mele"})
-        self.assertEqual(p["name"], "I Ladri di Mele 2026")  # il nome c'è già
+        self.assertEqual(p["name"], "I Ladri di Mele in Brescia 2026")  # luogo e anno
         self.assertEqual(p["ids"], [2, 3, 4])
         self.assertIs(p["poster"], poster)
         self.assertEqual(smart_events.why(p), "ticket: Arena Verde, Brescia · 20:30")
@@ -152,13 +152,42 @@ class FakePage:
         self.placed = placed  # (nome, immagine, x, y, larghezza, altezza)
         self.images = [self.Picture(f"{n}.png", im) for n, im, *_rest in placed]
 
-    def extract_text(self, visitor_operand_before):
+    texts: list = []  # (testo, x, y) per la pagina «I miei eventi»
+
+    def extract_text(self, visitor_operand_before, visitor_text=None):
         for name, _image, x, y, w, h in self.placed:
             visitor_operand_before(b"Do", [f"/{name}"], [w, 0, 0, h, x, y], None)
+        for text, x, y in self.texts if visitor_text else ():
+            visitor_text(text, [1, 0, 0, 1, 0, 0], [1, 0, 0, 1, x, y], None, 10)
         return ""
 
 
 class PosterTest(unittest.TestCase):
+    def test_cut_titles_of_the_my_events_page(self) -> None:
+        cases = {"The Pineapple Thief + Special gu…": "The Pineapple Thief",
+                 "Stewart Copeland - The Police D…": "Stewart Copeland",
+                 "The Musical Box 'A Genesis Extr…": "The Musical Box",
+                 "Andrea Pucci in 30 anni...e non s…": "Andrea Pucci in 30 anni",
+                 "Kraftwerk 3-D - The Mix (1991)": "Kraftwerk 3-D - The Mix (1991)"}
+        self.assertEqual({t: tickets._uncut(t) for t in cases}, cases)
+
+    def test_pictures_of_the_my_events_cards(self) -> None:
+        """Nella pagina «I miei eventi» ogni scheda ha la foto sopra la data; una scheda
+        senza foto (non caricata) resta senza, e la foto della vicina non le va."""
+        def picture(colour):
+            image = Image.new("RGB", (222, 222), colour)
+            image.paste((255, 255, 255), (0, 0, 60, 60))
+            return image
+        page = FakePage([("frame", Image.new("RGB", (334, 296), (60, 60, 60)), 328, 5954, 334, 296),
+                         ("a", picture("red"), 404, 6056, 180, 180),
+                         ("b", picture("blue"), 1120, 6056, 180, 180)])
+        page.texts = [("giovedì, 13/07/2017, 21", 352, 5978),
+                      ("martedì, 07/11/2017, 19", 709, 5978),  # senza foto
+                      ("venerdì, 04/05/2018, 21", 1067, 5978)]
+        found = tickets.card_pictures(page)
+        self.assertEqual([(key, im.getpixel((100, 100))) for key, im in found],
+                         [((2017, 7, 13, 21), (255, 0, 0)), ((2018, 5, 4, 21), (0, 0, 255))])
+
     def test_poster_rebuilt_from_tiles(self) -> None:
         """Una locandina divisa in quattro riquadri si rimette insieme; lo sfondo chiaro,
         la striscia del codice a barre e un'immagine lontana restano fuori."""

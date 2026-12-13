@@ -99,8 +99,18 @@ class SmartEventsTest(unittest.TestCase):
         p.add("2022-10-15 10:00", n=9, city="Bormio", vector=EVERYDAY)  # fuori casa
         p.add("2022-11-15 10:00", n=3, city="Lecco", vector=EVERYDAY)  # fuori, ma poche
         names = [x["name"] for x in p.propose(home={"Agrate"})]
-        self.assertEqual(names, ["Gita a Pisa", "Bormio", "Concert in Brescia",
-                                 "Birthday of Alessandro in Agrate"])
+        # sempre con il luogo e l'anno
+        self.assertEqual(names, ["Gita a Pisa 2022", "Bormio 2022", "Concert in Brescia 2023",
+                                 "Birthday of Alessandro in Agrate 2024"])
+
+    def test_sources_can_be_switched_off(self) -> None:
+        p = Photos()
+        p.add("2023-07-06 21:00", n=9, city="Brescia", vector=kind("concert"))
+        p.add("2022-05-15 10:00", city="Pisa", vector=kind("trip"), folder="2022-05 Gita a Pisa")
+        names = [x["name"] for x in p.propose(home=set(), use={"kind"})]
+        self.assertEqual(names, ["Trip 2022", "Concert 2023"])  # né luogo né cartella
+        names = [x["name"] for x in p.propose(home=set(), use={"folders", "place"})]
+        self.assertEqual(names, ["Gita a Pisa 2022", "Brescia 2023"])
 
     def test_same_name_gets_the_year_and_existing_names_are_kept_apart(self) -> None:
         p = Photos()
@@ -110,7 +120,10 @@ class SmartEventsTest(unittest.TestCase):
         p.add("2024-07-01 10:00", vector=kind("sea"))  # mare senza luogo: il tipo
         names = [x["name"] for x in p.propose(taken_names={"christmas"}, home=set())]
         # al mare il nome è il luogo
-        self.assertEqual(names, ["Rimini 2022", "Rimini 2023", "Sea", "Christmas 2024"])
+        self.assertEqual(names, ["Rimini 2022", "Rimini 2023", "Sea 2024", "Christmas 2024"])
+        # un nome già usato con l'anno: si aggiunge la data
+        names = [x["name"] for x in p.propose(taken_names={"Rimini 2022"}, home=set())]
+        self.assertEqual(names[:2], ["Rimini 2022-08-01", "Rimini 2023"])
 
     def test_web_search_only_for_public_events_with_a_town(self) -> None:
         p = Photos()
@@ -158,7 +171,8 @@ class SmartEventsTest(unittest.TestCase):
         p.add("2023-07-08 10:00", city="Rimini", vector=kind("sea"))
         p.add("2023-07-09 10:00", n=6, city="Riccione", vector=kind("sea"))
         found = p.propose(home=set())
-        self.assertEqual([f["name"] for f in found], ["Concert in Brescia", "Rimini", "Riccione"])
+        self.assertEqual([f["name"] for f in found], ["Concert in Brescia 2023", "Rimini 2023",
+                                                     "Riccione 2023"])
         sea = found[1]["ids"] + found[2]["ids"]
         dialog = SmartEventsDialog(found, {r["id"]: ("", 0) for r in p.rows})
         dialog.table.item(1, 0).setText("Vacanza al mare")  # nome scritto prima di unire
@@ -174,7 +188,7 @@ class SmartEventsTest(unittest.TestCase):
         merged = dialog.proposals[1]
         self.assertEqual(merged["city"], "Riccione")  # il gruppo più grande
         self.assertEqual(dialog.table.item(1, 3).text(),
-                         "merged: Vacanza al mare + Riccione")
+                         "merged: Vacanza al mare + Riccione 2023")
         self.assertEqual(dialog.chosen(), [("Vacanza al mare", sea)])
         # la spunta tolta prima dell'unione resta tolta; poi si rimette dalla barra
         dialog.table.selectRow(0)

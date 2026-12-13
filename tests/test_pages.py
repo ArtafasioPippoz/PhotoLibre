@@ -64,8 +64,8 @@ class PagesTest(unittest.TestCase):
     def test_commands_on_their_page(self) -> None:
         with Window() as window:
             expect = {
-                "folder": ["Export…", "Convert selected…", "Remove selected…"],
-                "ai": ["Analyze images", "Remove discarded photos…",
+                "folder": ["Export…", "Convert selected…"],
+                "ai": ["Analyze images",
                        "Fix missing photos…", "Tag with AI", "Find faces",
                        "Re-check unassigned faces…",
                        # la rotazione, in fondo ad Analizza
@@ -118,9 +118,8 @@ class PagesTest(unittest.TestCase):
 
     def test_removing_commands_are_red(self) -> None:
         # «Clear tags» e «Delete face data…» stanno in Preferenze > Privacy.
-        red = {"Remove discarded photos…",
-               "Delete duplicates…",
-               "Remove selected…"}
+        # «Rimuovi selezionate» e «Rimuovi foto scartate» restano nella barra sopra le foto.
+        red = {"Delete duplicates…"}
         with Window() as window:
             found = {b.text() for key in PAGES
                      for b in window.sidebar.pages[key].findChildren(QPushButton)

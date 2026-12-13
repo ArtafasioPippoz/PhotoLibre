@@ -4103,3 +4103,45 @@ msgstr "Legge un file della rubrica e dà i compleanni alle persone con lo stess
 
 msgid "Contacts ({0})"
 msgstr "Rubrica ({0})"
+
+msgid "Birthdays"
+msgstr "Compleanni"
+
+msgid "By date: concert, birthday, sea… with place and year"
+msgstr "Per data: concerto, compleanno, mare… con luogo e anno"
+
+msgid "Concert, birthday, sea, mountains… recognized by the AI on this computer (needs “Analyze images”)"
+msgstr "Concerto, compleanno, mare, montagna… riconosciuti dall’IA su questo computer (serve «Analizza immagini»)"
+
+msgid "Groups the photos taken together and names each group from what is ticked below, with the place and the year. With photos selected only those, otherwise every photo without an event. You see the names before they are set; works on this computer"
+msgstr "Raggruppa le foto scattate insieme e dà un nome a ogni gruppo da ciò che è spuntato sotto, con il luogo e l’anno. Con foto selezionate solo quelle, altrimenti tutte le foto senza evento. Vedi i nomi prima che siano assegnati; funziona su questo computer"
+
+msgid "Reads PDF tickets (TicketOne, also the “My events” page saved as PDF) and finds the photos taken that evening. The PDF stays on this computer; the poster goes to the “Event covers” folder and becomes the cover"
+msgstr "Legge i biglietti PDF (TicketOne, anche la pagina «I miei eventi» salvata in PDF) e trova le foto scattate quella sera. Il PDF resta su questo computer; la locandina va nella cartella «Copertine eventi» e diventa la copertina"
+
+msgid "The birthday of a person in the photos makes the day “Birthday of …”, even without a cake (People page: birthday field or contacts)"
+msgstr "Il compleanno di una persona nelle foto fa della giornata «Compleanno di …», anche senza torta (pagina Persone: campo compleanno o rubrica)"
+
+msgid "The town of the photos (GPS), in the name of the event"
+msgstr "La città delle foto (GPS), nel nome dell’evento"
+
+msgid "Town of the selected photos without a place. For photos without GPS: only selected photos with no place change, and only to a place that exists"
+msgstr "Città delle foto selezionate senza luogo. Per le foto senza GPS: solo le foto selezionate senza luogo cambiano, e solo verso un luogo che esiste"
+
+msgid "Who is in the photos: “Birthday of Anna”"
+msgstr "Chi c’è nelle foto: «Compleanno di Anna»"
+
+msgid "“2023-08 Holiday in Sardinia” becomes the event “Holiday in Sardinia”. Dates are removed from folder names; camera and phone folders are skipped"
+msgstr "«2023-08 Vacanza in Sardegna» diventa l’evento «Vacanza in Sardegna». Le date si tolgono dai nomi delle cartelle; le cartelle di fotocamera e telefono si saltano"
+
+msgid "“2023-08 Holiday in Sardinia” gives the event “Holiday in Sardinia”; dates are removed, camera and phone folders are skipped"
+msgstr "«2023-08 Vacanza in Sardegna» dà l’evento «Vacanza in Sardegna»; le date si tolgono, le cartelle di fotocamera e telefono si saltano"
+
+msgid "Content"
+msgstr "Contenuto"
+
+msgid "How to download the PDFs"
+msgstr "Come scaricare i PDF"
+
+msgid "Opens the manual: how to download the PDFs from the TicketOne site"
+msgstr "Apre il manuale: come scaricare i PDF dal sito TicketOne"

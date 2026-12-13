@@ -213,6 +213,55 @@ def poster(page) -> Image.Image | None:
     return _trim(canvas)
 
 
+_CARD_DATE = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4}),?\s+(\d{1,2})")
+
+
+def card_pictures(page) -> list[tuple[tuple, Image.Image]]:
+    """Le immagini della pagina «I miei eventi»: ogni evento è una scheda con la foto
+    dell'artista sopra la data. [((anno, mese, giorno, ora), immagine)] nell'ordine del
+    testo; le schede senza foto (non caricata quando la pagina è stata salvata) mancano."""
+    placed, dates = [], []
+
+    def visit(op, args, cm, _tm):
+        if op == b"Do" and args:
+            placed.append((str(args[0]).lstrip("/"), [float(v) for v in cm]))
+
+    def text(content, cm, tm, _font, _size):
+        match = _CARD_DATE.search(content or "")
+        if match:
+            x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
+            y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
+            day, month, year, hour = (int(v) for v in match.groups())
+            dates.append(((year, month, day, hour), x, y))
+
+    try:
+        page.extract_text(visitor_operand_before=visit, visitor_text=text)
+        images = {Path(im.name).stem: im for im in page.images}
+    except Exception:
+        return []
+    found = []
+    for key, x, y in dates:
+        best = None
+        for name, (a, b, c, d, e, f) in placed:
+            # sopra la data (fino a 250 punti), che comincia poco a sinistra della foto
+            if b or c or not 60 <= a <= 400 or not 0.6 < a / d < 1.7 \
+                    or not 0 <= f - y <= 250 or not x - 20 <= e <= x + 150:
+                continue
+            if best is None or f - y < best[0]:
+                best = (f - y, name)
+        if best is None or best[1] not in images:
+            continue
+        try:
+            picture = images[best[1]].image.convert("RGB")
+        except Exception:
+            continue
+        if min(picture.size) < 120 or ImageStat.Stat(picture.convert("L")).stddev[0] < 8 \
+                or is_ad(picture):
+            continue
+        found.append((key, picture))
+    return found
+
+
 def _trim(picture: Image.Image) -> Image.Image:
     """Toglie i bordi bianchi (o del colore dell'angolo) intorno alla locandina."""
     from PIL import ImageChops
@@ -270,7 +319,15 @@ def read(path: Path) -> list[dict]:
         if not events:
             continue
         picture = poster(page) if len(events) == 1 else None
+        cards: dict[tuple, list] = {}
+        if len(events) > 1:  # la pagina «I miei eventi»: una foto per scheda
+            for key, image in card_pictures(page):
+                cards.setdefault(key, []).append(image)
         for event in events:
+            if len(events) > 1:
+                s = event["start"]
+                pictures = cards.get((s.year, s.month, s.day, s.hour))
+                picture = pictures.pop(0) if pictures else None
             # più biglietti per la stessa sera sono lo stesso evento
             key = (event["start"], event["venue"].casefold()) if "candidates" in event \
                 else (event["artist"].casefold(), event["start"])
@@ -326,6 +383,32 @@ def poster_bytes(picture: Image.Image | None) -> bytes | None:
     return data.getvalue()
 
 
+_SMALL_WORDS = {"e", "ed", "and", "di", "de", "del", "of", "the", "in", "a", "con", "with",
+                "+", "&", "-", "–"}
+
+
+def _uncut(title: str) -> str:
+    """La pagina «I miei eventi» taglia i titoli lunghi con «…»: «Stewart Copeland - The
+    Police D…» diventa «Stewart Copeland», «The Pineapple Thief + Special gu…» diventa
+    «The Pineapple Thief»."""
+    title = title.strip()
+    if not title.endswith(("…", "...")):
+        return title
+    cut = title.rstrip("…. ")
+    for dash in (" - ", " – ", " + ", "..."):
+        if dash in cut:
+            return cut.split(dash)[0].strip()
+    words = cut.split()[:-1]  # l'ultima parola è tagliata
+    while words and (words[-1].casefold() in _SMALL_WORDS or words[-1].startswith("'")):
+        words.pop()
+    if words and words[-1].startswith("'"):
+        words.pop()
+    text = " ".join(words)
+    if text.count("'") % 2:  # una virgoletta aperta: il titolo tra virgolette è tagliato
+        text = text[:text.rindex("'")].strip()
+    return re.sub(r"[\s+&,.\-–]+$", "", text) or title
+
+
 def propose(events: list[dict], rows, taken_names=frozenset()) -> list[dict]:
     """Le proposte per la finestra degli eventi (come smart_events.propose): una per
     biglietto con foto quella sera, col nome dell'artista e la locandina."""
@@ -347,8 +430,9 @@ def propose(events: list[dict], rows, taken_names=frozenset()) -> list[dict]:
             continue
         times = sorted(dt.datetime.fromisoformat(by_id[i]["date_taken"]) for i in ids)
         place = ", ".join(x for x in (event["venue"], event["city"]) if x)
+        artist = _uncut(event["artist"])
         proposals.append({
-            "name": event["artist"], "ids": ids, "start": times[0], "end": times[-1],
+            "name": smart_events.full_name(artist, event["city"], event["start"]), "ids": ids, "start": times[0], "end": times[-1],
             "kind": "concert", "share": 1.0, "city": event["city"], "country": None,
             "folder": None, "person": None, "from_folder": False,
             "ticket": place, "artist": event["artist"],

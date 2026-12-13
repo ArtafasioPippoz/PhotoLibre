@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QProgressDialog, QButtonGroup, QRadioButton,
     QSizePolicy, QSpinBox, QDoubleSpinBox, QStackedWidget, QStyle, QTableView, QVBoxLayout, QWidget,
+    QGridLayout,
 )
 
 from photolibre import (adjust, core, labels, openwith, prefs, search, sidebar,
@@ -1162,9 +1163,6 @@ class MainWindow(QMainWindow):
             "convert", colour, _("Convert selected…"), _("Saves them as JPEG"),
             self.convert_selected,
             _("Saves the selected rows as JPEG in a folder of your choice")), self.frames_check)
-        panel.section(_("Remove"), sidebar.tool(
-            "trash", colour, _("Remove selected…"), _("The rows selected in the table"),
-            self.remove_selected, _("Removes the rows selected in the table"), danger=True))
         return panel
 
     def _import_panel(self) -> sidebar.Panel:
@@ -1233,11 +1231,6 @@ class MainWindow(QMainWindow):
                       self.recheck_note,
                       sidebar.button(_("Model and settings…"), self.open_model_dialog,
                                      quiet=True))
-        panel.section(
-            _("Remove"),
-            sidebar.tool("trash", colour, _("Remove discarded photos…"),
-                         _("All the photos rated “Discard”"), self.remove_discarded,
-                         _("Removes all the photos rated “Discard”"), danger=True))
         self.absent_note = _label("", muted="true")
         self.absent_note.setWordWrap(True)
         panel.section(
@@ -1404,60 +1397,81 @@ class MainWindow(QMainWindow):
             _("Gives the selected photos an event name and moves them to its folder"),
             primary=True))
         # L'album: una copertina per evento; il clic filtra la vista (event_covers.py).
+        # Le spiegazioni stanno nei fumetti (tooltip), per non rubare spazio.
         self.event_covers = EventCovers(self)
-        note = _label(_("Click a cover to see only that event, click again to see all. "
-                        "Right click: choose the cover. The posters of the tickets are in "
-                        "the “Event covers” folder of the library."), muted="true")
-        note.setWordWrap(True)
+        self.event_covers.setToolTip(_(
+            "Click a cover to see only that event, click again to see all. Right click: "
+            "choose the cover. The posters of the tickets are in the “Event covers” folder "
+            "of the library."))
         self.dissolve_button = sidebar.button(
             _("Dissolve events"), self.dissolve_event,
             _("Takes the events chosen in the album (one, or more with ⌘ or Shift) away "
               "from all their photos: they go back to their normal folder, no photo is "
               "deleted"), quiet=True)
-        panel.section(_("Album"), self.event_covers, note, self.dissolve_button)
-        note = _label(_("With photos selected only those, otherwise every photo without an "
-                        "event. You see the names before they are set."), muted="true")
-        note.setWordWrap(True)
+        panel.section(_("Album"), self.event_covers, self.dissolve_button)
+        # Da cosa dedurre gli eventi intelligenti: caselle che restano nelle preferenze.
+        chosen = prefs.load().get("window", {}).get("event_sources", list(smart_events.SOURCES))
+        sources = [
+            ("folders", _("Folders"),
+             _("“2023-08 Holiday in Sardinia” gives the event “Holiday in Sardinia”; dates are "
+               "removed, camera and phone folders are skipped")),
+            ("kind", _("Content"),
+             _("Concert, birthday, sea, mountains… recognized by the AI on this computer "
+               "(needs “Analyze images”)")),
+            ("place", _("Place"), _("The town of the photos (GPS), in the name of the event")),
+            ("people", _("People"), _("Who is in the photos: “Birthday of Anna”")),
+            ("birthdays", _("Birthdays"),
+             _("The birthday of a person in the photos makes the day “Birthday of …”, even "
+               "without a cake (People page: birthday field or contacts)")),
+        ]
+        self.event_source_checks = {}
+        grid = QWidget()
+        boxes = QGridLayout(grid)
+        boxes.setContentsMargins(0, 0, 0, 0)
+        boxes.setHorizontalSpacing(10)
+        boxes.setVerticalSpacing(2)
+        for n, (key, text, tip) in enumerate(sources):
+            box = QCheckBox(text)
+            box.setToolTip(tip)
+            box.setChecked(key in chosen)
+            box.toggled.connect(self._save_event_sources)
+            self.event_source_checks[key] = box
+            boxes.addWidget(box, n // 2, n % 2)
         panel.section(_("Smart events"), sidebar.tool(
             "wand", colour, _("Smart events…"),
-            _("By date: concert, birthday, sea… with place and folder"),
+            _("By date: concert, birthday, sea… with place and year"),
             lambda: self.smart_events(),
-            _("Groups the photos taken together and names each group from what they show "
-              "(concert, birthday, sea…), the place, the original folder and who is there. "
-              "Needs “Analyze images”; works on this computer")), note,
+            _("Groups the photos taken together and names each group from what is ticked "
+              "below, with the place and the year. With photos selected only those, "
+              "otherwise every photo without an event. You see the names before they are "
+              "set; works on this computer")), grid,
             sidebar.button(_("Recompute smart events"), self.recompute_smart_events,
                            _("Again on every photo: the smart events made before are made "
                              "again; the ones you set yourself or from tickets stay"),
                            quiet=True))
-        note = _label(_("The PDF stays on this computer: the photos of that evening get the "
-                        "name of the artist and the poster becomes the cover."), muted="true")
-        note.setWordWrap(True)
         panel.section(_("Tickets"), sidebar.tool(
             "download", colour, _("Events from tickets…"),
             _("TicketOne PDF: artist, place and poster"), lambda: self.events_from_tickets(),
             _("Reads PDF tickets (TicketOne, also the “My events” page saved as PDF) and "
-              "finds the photos taken that evening")), note,
+              "finds the photos taken that evening. The PDF stays on this computer; the "
+              "poster goes to the “Event covers” folder and becomes the cover")),
             sidebar.button(_("Recompute from tickets"), self.recompute_tickets,
                            _("Reads again every ticket chosen so far and makes their events "
                              "again; the other events stay"), quiet=True),
-            sidebar.button(_("How to download the PDFs from TicketOne"),
+            sidebar.button(_("How to download the PDFs"),
                            lambda: about.open_manual("ticketone"),
-                           _("Opens the manual: the steps on the TicketOne site"), quiet=True))
-        note = _label(_("Dates are removed from folder names; camera and phone folders are "
-                        "skipped."), muted="true")
-        note.setWordWrap(True)
+                           _("Opens the manual: how to download the PDFs from the TicketOne "
+                             "site"), quiet=True))
         panel.section(_("From folder names"), sidebar.tool(
             "folder", colour, _("Events from folder names…"),
             _("“2023-08 Sardinia” becomes “Sardinia”"), self.events_from_folders,
-            _("“2023-08 Holiday in Sardinia” becomes the event “Holiday in Sardinia”")),
-            note)
-        note = _label(_("For photos without GPS: only selected photos with no place change, "
-                        "and only to a place that exists."), muted="true")
-        note.setWordWrap(True)
+            _("“2023-08 Holiday in Sardinia” becomes the event “Holiday in Sardinia”. Dates "
+              "are removed from folder names; camera and phone folders are skipped")))
         panel.section(_("Place"), sidebar.tool(
             "pin", colour, _("Set place…"), _("Town of the selected photos without a place"),
-            self.set_place, _("Town of the selected photos without a place")),
-            note)
+            self.set_place,
+            _("Town of the selected photos without a place. For photos without GPS: only "
+              "selected photos with no place change, and only to a place that exists")))
         return panel
 
     def _enhance_panel(self) -> sidebar.Panel:
@@ -2819,6 +2833,7 @@ class MainWindow(QMainWindow):
         wanted = set() if recompute else set(self.selected_ids())
         root = self._root()
         old = repository.events_from_source(self.catalog, repository.SMART) if recompute else {}
+        use = self.event_sources()
 
         def work(catalog, tick):
             every = catalog.rows(root, light=True)
@@ -2827,13 +2842,13 @@ class MainWindow(QMainWindow):
             tick(1, 3, _("loading the model"))
             vectors = {i: visual.to_vector(b)
                        for i, b in catalog.embeddings([r["id"] for r in rows]).items()}
-            if vectors:  # senza foto analizzate il modello non serve
+            if vectors and "kind" in use:  # senza foto analizzate il modello non serve
                 smart_events.kind_vectors()
             tick(2, 3, _("recognizing the events"))
             proposals = smart_events.propose(
                 rows, vectors, catalog.photo_people(), repository.event_from_folder,
-                set(repository.events(catalog)) - set(old), smart_events.home_cities(every),
-                catalog.birthdays())
+                {n for n, count in repository.events(catalog).items() if count} - set(old),
+                smart_events.home_cities(every), catalog.birthdays(), use)
             return {"proposals": proposals, "analyzed": len(vectors), "rows": len(rows),
                     "photos": {r["id"]: (r["src_path"], r["rotation"] or 0) for r in rows}}
 
@@ -2857,6 +2872,14 @@ class MainWindow(QMainWindow):
                 self._apply_events(dialog.chosen(), repository.SMART, old)
 
         self._start_job(_("Smart events…"), _("Smart events:"), work, finished)
+
+    def _save_event_sources(self) -> None:
+        window = prefs.load().get("window", {})
+        prefs.update("window", {**window, "event_sources": [
+            key for key, box in self.event_source_checks.items() if box.isChecked()]})
+
+    def event_sources(self) -> set[str]:
+        return {key for key, box in self.event_source_checks.items() if box.isChecked()}
 
     def use_as_cover(self) -> None:
         """La foto selezionata diventa la copertina del suo evento."""
@@ -2961,7 +2984,8 @@ class MainWindow(QMainWindow):
                         catalog, event["start"], event["artist"], event["poster"])
                     saved += 1
             rows = catalog.rows(root, light=True)
-            proposals = tickets.propose(found, rows, set(repository.events(catalog)) - set(old))
+            taken = {n for n, count in repository.events(catalog).items() if count}
+            proposals = tickets.propose(found, rows, taken - set(old))
             return {"proposals": proposals, "found": len(found), "unreadable": unreadable,
                     "posters": saved,
                     "photos": {r["id"]: (r["src_path"], r["rotation"] or 0) for r in rows}}
@@ -3027,6 +3051,7 @@ class MainWindow(QMainWindow):
                     repository.set_event_source(self.catalog, name, source)
             for name in set(replace) - {name for name, _group in chosen}:
                 repository.delete_event(self.catalog, name)  # ormai senza foto: via dall'elenco
+            repository.drop_empty_events(self.catalog)
         except Exception as exc:
             QMessageBox.critical(self, _("Set event"), str(exc))
         finally:
