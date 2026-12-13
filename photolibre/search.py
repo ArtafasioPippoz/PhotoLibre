@@ -39,9 +39,15 @@ NUMBERS = {"una": 1, "due": 2, "tre": 3, "quattro": 4, "cinque": 5,
 FILLER = {"foto", "fotografia", "fotografie", "immagine", "immagini", "di", "del", "della",
           "dello", "dei", "delle", "degli", "in", "nel", "nella", "a", "ad", "al", "alla",
           "con", "e", "il", "lo", "la", "i", "gli", "le", "un", "uno", "una", "su", "sul",
-          "sulla", "da", "mostra", "cerca", "tutte",
+          "sulla", "da", "mostra", "mostrami", "cerca", "cercami", "trova", "trovami",
+          "trovare", "dammi", "fammi", "vorrei", "voglio", "tutte",
           "photo", "photos", "picture", "pictures", "image", "images", "of", "the", "an",
-          "show", "find", "all", "with", "and", "from"}
+          "show", "find", "search", "look", "for", "get", "give", "me", "please", "all",
+          "with", "and", "from"}
+
+# Il gruppo che la classificazione CLIP dà alle foto di documenti (tagging.DOCUMENT).
+DOCUMENT_GROUP = "documento"
+DOCUMENT_WORDS = {"documento", "documenti", "document", "documents"}
 
 # CLIP è addestrato soprattutto in inglese: per le parole più comuni si traduce.
 PHRASES = {
@@ -112,13 +118,14 @@ class Query:
     bad_only: bool = False
     bad_quality: int = BAD_QUALITY  # soglia di "brutta", dalle preferenze
     whatsapp: bool | None = None  # True: solo da WhatsApp; False: nessuna da WhatsApp
+    group: str | None = None  # gruppo della classificazione: "documento" per i documenti
     text: str = ""          # descrizione visiva scritta dall'utente
     english: str = ""       # la stessa in inglese, se conosciamo tutte le parole
 
     @property
     def has_filters(self) -> bool:
         return bool(self.years or self.months or self.city or self.defects or self.bad_only
-                    or self.names or self.whatsapp is not None
+                    or self.names or self.group or self.whatsapp is not None
                     or self.min_persons is not None or self.max_persons is not None)
 
     def matches(self, row, present: set[str] = frozenset()) -> bool:
@@ -145,6 +152,8 @@ class Query:
             return False
         if self.whatsapp is not None and whatsapp(row) != self.whatsapp:
             return False
+        if self.group and row["scene_group"] != self.group:
+            return False
         return True
 
     def describe(self) -> str:
@@ -165,6 +174,8 @@ class Query:
                          _("{0} people").format(low) if low == high else
                          _("at least {0} person").format(low))
         parts += [labels.show("quality_note", d) for d in sorted(self.defects)]
+        if self.group == DOCUMENT_GROUP:
+            parts.append(_("documents"))
         if self.whatsapp is not None:
             parts.append(_("from WhatsApp") if self.whatsapp else _("not from WhatsApp"))
         if self.bad_only:
@@ -270,6 +281,10 @@ def parse(raw: str, cities: list[str], bad_quality: int = BAD_QUALITY,
     while words and words[-1].lower().strip(",.;") in FILLER:
         words.pop()
     query.text = " ".join(words).strip(" ,.;")
+    if query.text.lower() in DOCUMENT_WORDS:
+        # "trova documenti": il gruppo già calcolato per ogni foto è più preciso di CLIP.
+        query.group = DOCUMENT_GROUP
+        query.text = ""
     if query.text:
         english = _translate(query.text.lower())
         if english and english != query.text.lower():
