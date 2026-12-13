@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
     QProgressBar,
     QProgressDialog, QButtonGroup, QRadioButton,
-    QSizePolicy, QSpinBox, QStackedWidget, QStyle, QTableView, QVBoxLayout, QWidget,
+    QSizePolicy, QSpinBox, QDoubleSpinBox, QStackedWidget, QStyle, QTableView, QVBoxLayout, QWidget,
 )
 
 from photolibre import (adjust, core, labels, openwith, prefs, search, sidebar,
@@ -42,6 +42,8 @@ from photolibre import discarded_dialog, gallery
 from photolibre.discarded_dialog import DiscardedDialog
 from photolibre.place_dialog import PlaceDialog
 from photolibre.export_dialog import ExportDialog
+from photolibre.info_dialog import InfoDialog
+from photolibre import toolbar
 from photolibre.people_panel import PeoplePanel
 from photolibre.preferences import PreferencesDialog
 from photolibre.viewer import PhotoViewer
@@ -117,6 +119,10 @@ DUP_COL = KEYS.index("duplicate")
 EDITS_COL = KEYS.index("edits")
 RATING_COL = KEYS.index("rating")
 DATE_COL = KEYS.index("date_taken")
+
+#: Le colonne di «Ordina per» nella barra sotto le foto.
+SORT_KEYS = ("date_taken", "file_name", "rating", "quality", "city", "event", "persons",
+             "size_bytes")
 
 PREVIEW_HEIGHT = 190
 
@@ -827,6 +833,12 @@ class MainWindow(QMainWindow):
             QShortcut(QKeySequence(QKeySequence.StandardKey.Undo), view, self.undo_last_edit,
                       context=Qt.ShortcutContext.WidgetShortcut)
         self.table.horizontalHeader().sortIndicatorChanged.connect(lambda *_unused: self.apply_filter())
+        self.table.horizontalHeader().sortIndicatorChanged.connect(self.sort_box.follow)
+        header = self.table.horizontalHeader()
+        self.sort_box.follow(header.sortIndicatorSection(), header.sortIndicatorOrder())
+        for view in (self.table, self.mosaic, self.single):
+            QShortcut(QKeySequence("Ctrl+I"), view, self.show_info,
+                      context=Qt.ShortcutContext.WidgetShortcut)
 
         options_menu = self.menuBar().addMenu(_("Options"))
         preferences_action = options_menu.addAction(_("Preferences…"), self.open_preferences)
@@ -1030,15 +1042,40 @@ class MainWindow(QMainWindow):
         self.content.addWidget(self.single)
         column.addWidget(self.content, 1)
 
-        # Il voto, sotto la tabella, il mosaico o la foto: vale per le foto selezionate.
+        # La barra sotto le foto, come quella dei grafici di ChartLibre: ordine, voto
+        # delle foto selezionate, rimozione e informazioni.
+        self.sort_bar = toolbar.PillBar()
+        self.sort_box = toolbar.SortBox(
+            [(KEYS.index(key), name) for key, name in COLUMNS if key in SORT_KEYS],
+            self.sort_bar)
+        self.sort_box.changed.connect(
+            lambda column, order: self.table.horizontalHeader().setSortIndicator(column, order))
+        self.sort_bar.add(self.sort_box)
+        self.photo_bar = toolbar.PillBar()
         self.rating_bar = sidebar.RatingBar()
         self.rating_bar.chosen.connect(self.rate_selected)
-        self.rating_bar.setFixedWidth(330)
-        rating_row = QHBoxLayout()
-        rating_row.addStretch(1)
-        rating_row.addWidget(self.rating_bar)
-        rating_row.addStretch(1)
-        column.addLayout(rating_row)
+        self.photo_bar.add(self.rating_bar)
+
+        def squeeze_rating(compact: bool) -> None:
+            # Stretta: solo le icone (il nome resta nel suggerimento).
+            style = (Qt.ToolButtonStyle.ToolButtonIconOnly if compact
+                     else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            for btn in self.rating_bar.buttons.values():
+                btn.setToolButtonStyle(style)
+            self.rating_bar.setFixedWidth(120 if compact else 300)
+        self.photo_bar.separator()
+        self.remove_selected_btn = self.photo_bar.button(
+            "remove_selected", _("Remove selected…"), self.remove_selected)
+        self.photo_bar.button("sweep_discarded", _("Remove discarded photos…"),
+                              self.remove_discarded)
+        self.photo_bar.separator()
+        info_keys = QKeySequence("Ctrl+I")
+        self.info_btn = self.photo_bar.button(
+            "info", _("Information: EXIF and catalog fields ({0})").format(
+                info_keys.toString(QKeySequence.SequenceFormat.NativeText)), self.show_info)
+        self.bar_row = toolbar.BarRow([self.sort_bar, self.photo_bar])
+        self.bar_row.on_compact(squeeze_rating)
+        column.addWidget(self.bar_row)
 
         self.status = _label("", muted="true")
         # Un messaggio lungo va a capo invece di allargare la finestra.
@@ -1250,18 +1287,16 @@ class MainWindow(QMainWindow):
             _("Identical photos, resized copies and near-identical shots"), self.find_duplicates,
             _("Identical photos, resized copies and near-identical shots"), primary=True),
             self.similar_spin)
-        self.rm_exact_check = self._option(
-            _("Only 100% identical"), "exact",
-            _("Only files with exactly the same bytes: resized or edited copies stay"))
         self.rm_similar_check = self._option(
             _("Also similar shots"), "similar",
             _("Near-identical shots, which may be different photos."))
         self.dup_note = _label("", muted="true")
         self.dup_note.setWordWrap(True)
-        note = _label(_("The photo to keep of each group stays, and so does a photo rated "
-                        "“Good”."), muted="true")
+        note = _label(_("The best photo of each group stays (most pixels, then quality); "
+                        "every other copy is ticked “Delete”: untick the ones to keep. A "
+                        "photo rated “Good” is never ticked."), muted="true")
         note.setWordWrap(True)
-        panel.section(_("Delete"), self.rm_exact_check, self.rm_similar_check, sidebar.tool(
+        panel.section(_("Delete"), self.rm_similar_check, sidebar.tool(
             "trash", colour, _("Delete duplicates…"), _("The extra copies of each group"),
             self.remove_duplicates, _("Removes the extra copies of each group"), danger=True),
             self.dup_note, note)
@@ -1843,6 +1878,11 @@ class MainWindow(QMainWindow):
         panel.section(_("Removed files"), *self.removal_buttons.values(), note)
         return panel
 
+    def _small_changed(self, value: float) -> None:
+        prefs.update("window", {"small_mp": value})
+        if self.small_check.isChecked():
+            self.apply_filter()
+
     def _removal_mode(self) -> str:
         return repository.removal_mode(self.removal.get("mode") or self.removal.get("trash"))
 
@@ -1867,13 +1907,22 @@ class MainWindow(QMainWindow):
         self.whatsapp_check.setToolTip(
             _("Photos saved from WhatsApp, recognized by their original name or folder"))
         self.whatsapp_check.toggled.connect(self.apply_filter)
+        self.small_check = QCheckBox(_("Only smaller than"))
+        self.small_check.setToolTip(
+            _("Small, low-resolution photos: thumbnails, screenshots, images from chats"))
+        self.small_check.toggled.connect(self.apply_filter)
+        self.small_spin = QDoubleSpinBox()
+        self.small_spin.setRange(0.1, 50)
+        self.small_spin.setSingleStep(0.5)
+        self.small_spin.setDecimals(1)
+        self.small_spin.setSuffix(" MP")
+        self.small_spin.setValue(float(prefs.get("window").get("small_mp", 2.0)))
+        self.small_spin.setFixedWidth(80)
+        self.small_spin.setToolTip(
+            _("Megapixels: width × height in millions of pixels (1920 × 1080 ≈ 2 MP)"))
+        self.small_spin.valueChanged.connect(self._small_changed)
         panel.section(_("Show"), self.dup_check, (self.bad_check, self.bad_spin),
-                      self.whatsapp_check)
-        panel.section(_("WhatsApp"), sidebar.tool(
-            "chat", sidebar.NAV_COLOURS["filter"], _("Remove WhatsApp photos…"),
-            _("Except those rated “Good”"), self.remove_whatsapp,
-            _("Removes the photos saved from WhatsApp, except those rated “Good”"),
-            danger=True))
+                      (self.small_check, self.small_spin), self.whatsapp_check)
         self.year_box = QComboBox()
         self.month_box = QComboBox()
         self.range_check = QCheckBox(_("Only between two dates"))
@@ -2498,10 +2547,12 @@ class MainWindow(QMainWindow):
                       _("{0} photos in the library").format(len(rows)) if rows else "")
         missing = core.count_missing_visual(self.catalog, rows) if rows else 0
         pending = sum(1 for r in rows if rotation_state(r)[2])
+        rescore = len(core.outdated_quality(rows)) if rows else 0
         todo = ([_("{0} photos to analyze").format(missing)] if missing else []) + \
+            ([_("{0} quality scores to recalculate").format(rescore)] if rescore else []) + \
             ([_("{0} rotations to review").format(pending)] if pending else [])
-        if todo:  # prima le foto da analizzare, poi le rotazioni da rivedere
-            bar.set_badge("ai", str(missing or pending), "todo", "\n".join(todo))
+        if todo:  # prima le foto da analizzare, poi i punteggi, poi le rotazioni
+            bar.set_badge("ai", str(missing or rescore or pending), "todo", "\n".join(todo))
         else:
             bar.set_badge("ai", "✓" if rows else "", "done",
                           _("Every photo is analyzed") if rows else "")
@@ -2759,7 +2810,7 @@ class MainWindow(QMainWindow):
         self.removal[key] = on
         prefs.update("removal", self.removal)
         self._show_removal_count()
-        if self.catalog and key in ("exact", "similar"):
+        if self.catalog and key == "similar":
             self.dup_view.set_proposed(set(self._proposed()))
 
     # ---------- pagina Doppioni: gruppi di miniature ----------
@@ -2772,6 +2823,8 @@ class MainWindow(QMainWindow):
             self.preview_box.setVisible(False)
         else:
             self._show_view()
+            if self.view_mode == "table":
+                self.show_preview()  # i riquadri dei volti solo nella pagina Persone
         if on:
             root = self._root()
             self._fill_duplicates(self.catalog.rows(root) if root else [])
@@ -2828,7 +2881,10 @@ class MainWindow(QMainWindow):
 
     def _person_boxes(self) -> dict[int, tuple[int, list[tuple]]]:
         """I riquadri dei volti della persona scelta (filtro per persona, o persona
-        scartata del pannello Persone), per foto."""
+        scartata del pannello Persone), per foto. Solo con la pagina Persone aperta:
+        nelle altre pagine la foto si vede pulita."""
+        if self.sidebar.current != "people":
+            return {}
         person = self.person_box.currentData()
         if person is None and self._discarded_person is not None:
             person = self._discarded_person[0]
@@ -2959,11 +3015,13 @@ class MainWindow(QMainWindow):
             self.table.setCurrentIndex(self.photos.index(r, 0))
 
     def _proposed(self, rows=None) -> dict[int, str]:
-        """I doppioni che «Elimina doppioni» toglierebbe: id -> motivo. Senza `rows`
-        rilegge il catalogo (per togliere davvero si guarda sempre quello)."""
+        """I doppioni che «Elimina doppioni» toglierebbe: id -> motivo. Tutte le copie
+        tranne la migliore (le copie ridotte o ritoccate comprese: le caselle delle
+        miniature decidono); gli scatti simili solo con «Anche scatti simili». Senza
+        `rows` rilegge il catalogo (per togliere davvero si guarda sempre quello)."""
         return repository.candidates(
             self.catalog, False, True, self.removal.get("similar", False), False, 0,
-            self.removal.get("exact", False), rows=rows)
+            rows=rows)
 
     def _low(self, rows=None) -> dict[int, str]:
         """Le foto sotto la soglia di qualità, tranne quelle «belle»."""
@@ -3003,6 +3061,10 @@ class MainWindow(QMainWindow):
             kinds = {row["id"]: row["dup_kind"] for row in self.catalog.rows(self._root())}
             found = {row_id: "simile" if kinds.get(row_id) == "simile" else "doppione"
                      for row_id in self.dup_view.checked_ids()}
+            if not found:
+                self.status.setText(_("No copy is ticked “Delete”: tick the copies to "
+                                      "remove under their thumbnails."))
+                return
         else:
             found = self._proposed()
         if not found:
@@ -3031,11 +3093,7 @@ class MainWindow(QMainWindow):
                      "“Find duplicates”.").format(missing)
         everything = repository.candidates(self.catalog, False, True, True, False, 0,
                                            rows=rows)
-        edited = sum(1 for reason in everything.values() if reason == "doppione")
         similar = sum(1 for reason in everything.values() if reason == "simile")
-        if self.removal.get("exact") and edited:
-            return _("No 100% identical duplicates left. There are {0} resized or edited "
-                     "copies: untick “Only 100% identical” to remove them too.").format(edited)
         if similar and not self.removal.get("similar"):
             return _("No duplicates left. There are {0} similar shots: tick “Also similar "
                      "shots” to remove them too.").format(similar)
@@ -3059,19 +3117,6 @@ class MainWindow(QMainWindow):
                  if row["rating"] == core.RATE_DISCARD}
         if not found:
             self.status.setText(_("No photo is rated “Discard”."))
-            return
-        self._remove(found)
-
-    def remove_whatsapp(self) -> None:
-        if self._job_running() or not self._src():
-            return
-        self._flush_viewer()  # il voto appena dato nel visore conta
-        rows = [row for row in self.catalog.rows(self._src()) if search.whatsapp(row)]
-        found = {row["id"]: "whatsapp" for row in rows if row["rating"] != core.RATE_GOOD}
-        if not found:
-            self.status.setText(_("No photo from WhatsApp to remove.") if not rows else
-                                _("The photos from WhatsApp left ({0}) are rated “Good”: "
-                                  "they stay.").format(len(rows)))
             return
         self._remove(found)
 
@@ -3386,6 +3431,8 @@ class MainWindow(QMainWindow):
         themes.apply(QApplication.instance(), look["style"], look["theme"])
         self.sidebar.refresh_icons()
         self.rating_bar.refresh_icons()
+        self.photo_bar.refresh_icons()
+        self.sort_bar.refresh_icons()
         sidebar.refresh_glyphs(self)
         self.search_edit.refresh_icons()
         sidebar.refresh_tools(self)
@@ -3413,6 +3460,17 @@ class MainWindow(QMainWindow):
     def _selected_paths(self) -> list[str]:
         return [self.photos.path(r) for r in self._selected_rows()]
 
+    def show_info(self) -> None:
+        """I campi del catalogo e i dati EXIF della foto corrente."""
+        row = self._current_row()
+        if row is None or not self.catalog:
+            self.status.setText(_("Select a photo first."))
+            return
+        full = self.catalog.row(self.photos.photo_id(row))  # con l'EXIF salvato
+        if full is None:
+            return
+        InfoDialog(full, self.photos.path(row), self).exec()
+
     def row_menu(self) -> QMenu:
         """Il menu del clic destro sulle righe selezionate."""
         menu = QMenu(self)
@@ -3432,6 +3490,7 @@ class MainWindow(QMainWindow):
                 action.setChecked(current_rating == rating)
             menu.addAction(_("Remove rating"), lambda: self.rate_selected(None))
             menu.addAction(_("Set event…"), self.set_event)
+            menu.addAction(_("Information…"), self.show_info)
             menu.addSeparator()
             undo_keys = QKeySequence(QKeySequence.StandardKey.Undo).toString(
                 QKeySequence.SequenceFormat.NativeText)
@@ -3749,6 +3808,8 @@ class MainWindow(QMainWindow):
         dups = self.dup_check.isChecked()
         whatsapp = self.whatsapp_check.isChecked()
         bad = self.bad_check.isChecked()
+        small = self.small_check.isChecked()
+        pixels = self.small_spin.value() * 1_000_000
         hide_dups = self.hide_dup_check.isChecked()
         hide_discarded = self.hide_discarded_check.isChecked()
         limit = self.bad_spin.value()
@@ -3769,7 +3830,7 @@ class MainWindow(QMainWindow):
         filtering = (self.search_rank is not None or checks or rating is not None
                      or event is not None or person is not None or review or dups
                      or discarded_person is not None
-                     or whatsapp or hide_dups or hide_discarded or bad)
+                     or whatsapp or hide_dups or hide_discarded or bad or small)
         passing: list[tuple[int, int]] = []  # (posizione nel modello, id)
         for p in (model.positions() if filtering else ()):
             row = model.record_at(p)
@@ -3795,6 +3856,10 @@ class MainWindow(QMainWindow):
                 keep = row_id not in self._extra_duplicates
             if keep and hide_discarded:
                 keep = row["rating"] != core.RATE_DISCARD
+            if keep and small:
+                # Senza misure (file non letto) non si sa: la foto non passa.
+                area = (row["width"] or 0) * (row["height"] or 0)
+                keep = 0 < area < pixels
             if keep and bad:
                 score = model.cell(p, QUALITY_COL)[1]
                 keep = score is not None and score < limit
@@ -3812,6 +3877,7 @@ class MainWindow(QMainWindow):
             (_("rotation suggestions"), review), (_("duplicates"), dups),
             (_("WhatsApp"), whatsapp),
             (_("quality below {0}").format(limit), bad),
+            (_("smaller than {0} MP").format(f"{self.small_spin.value():g}"), small),
             (_("duplicates hidden"), hide_dups), (_("discarded hidden"), hide_discarded),
         ) if on]
         self.filter_label.setVisible(bool(active))
@@ -3971,6 +4037,10 @@ class MainWindow(QMainWindow):
         if total == 0:
             self.status.setText(_("Import some photos first (step 2)."))
             return
+        # Punteggi di qualità di una versione precedente: si rifanno da soli, ed è veloce
+        # (niente impronte né CLIP). Prima le foto mai analizzate, poi questi.
+        if core.count_outdated_quality(self.catalog, src):
+            self._enqueue_rescore(src, first=not missing)
         only_missing = True
         if self._queued and not missing:
             if self.ai_tags_check.isChecked():
@@ -3998,6 +4068,29 @@ class MainWindow(QMainWindow):
         self._launch_analysis(src, only_missing, missing if only_missing else total)
         if self.ai_tags_check.isChecked():
             self._enqueue(_("Tag with AI"), self.tag)
+
+    def _enqueue_rescore(self, src: Path, first: bool = False) -> None:
+        def finished(result, stopped, error) -> None:
+            self.refresh_table()
+            if error:
+                QMessageBox.critical(self, _("Analyze images"),
+                                     _("Error during the analysis:\n{0}").format(error))
+                return
+            done, failed = result
+            self.status.setText(
+                (_("Stopped: quality recalculated for {0} photos; the rest is done next time.")
+                 if stopped else _("Quality recalculated: {0} photos. Errors: {1}."))
+                .format(done, failed))
+
+        start = lambda: self._start_job(  # noqa: E731
+            _("Recalculating quality…"), _("Quality"),
+            lambda catalog, tick: core.rescore_quality(catalog, src, tick), finished)
+        name = _("Recalculate quality")
+        if self._job is None and first:
+            start()
+        elif name not in [queued for queued, _start in self._queue]:
+            self._queue.append((name, start))
+            self._show_queue()
 
     def _launch_analysis(self, src: Path, only_missing: bool, todo: int) -> None:
         def finished(result, stopped, error) -> None:
@@ -4153,7 +4246,8 @@ class MainWindow(QMainWindow):
         self.search_rank = {row_id: n for n, row_id in enumerate(ids, 1)}
         self.search_limited = bool(search.parse(text, cities, names=names).text)
         # Una ricerca nuova parte da tutta la sorgente: via i filtri rimasti accesi.
-        for check in (self.review_check, self.dup_check, self.bad_check, self.whatsapp_check):
+        for check in (self.review_check, self.dup_check, self.bad_check, self.whatsapp_check,
+                      self.small_check):
             check.setChecked(False)
         self.table.setColumnHidden(RANK_COL, False)
         self.refresh_table()
@@ -4230,6 +4324,7 @@ class MainWindow(QMainWindow):
                     self.event_box, self.person_box, self.rating_box):
             box.setCurrentIndex(0)
         for check in (self.review_check, self.dup_check, self.bad_check, self.whatsapp_check,
+                      self.small_check,
                       self.hide_dup_check, self.hide_discarded_check):
             check.setChecked(False)
         self._discarded_person = None
@@ -4259,6 +4354,8 @@ class MainWindow(QMainWindow):
         selected = self._selected_rows() if self.table.selectionModel() else []
         self._caption("")
         self.rating_bar.setEnabled(bool(selected))
+        self.remove_selected_btn.setEnabled(bool(selected))
+        self.info_btn.setEnabled(bool(selected))
         if selected:
             current = self.table.currentRow()
             shown = current if current in selected else selected[0]

@@ -982,8 +982,8 @@ REPLACED = "sostituita"   # motivo in `removed` dell'originale tolto da una modi
 # Voto, evento, data, luogo e persone restano quelli della foto.
 FILE_COLUMNS = ("src_path", "src_dir", "file_name", "size_bytes", "width", "height",
                 "exif_json", "sha256", "rotation", "rot_suggested", "rot_confidence",
-                "edits", "quality", "quality_note", "sharpness", "brightness", "contrast",
-                "faces_state", "dup_group", "dup_kind", "dup_keep")
+                "edits", "quality", "quality_note", "quality_v", "sharpness", "brightness",
+                "contrast", "faces_state", "dup_group", "dup_kind", "dup_keep")
 
 
 def new_batch() -> str:
@@ -1040,6 +1040,7 @@ def replace_photo(catalog: core.Catalog, row, new: Path, mode: str | bool, batch
             "exif_json": json.dumps(photo.exif, ensure_ascii=False),
             "sha256": file_hash(final), "rotation": 0, "rot_suggested": None,
             "rot_confidence": None, "edits": None, "quality": None, "quality_note": None,
+            "quality_v": None,
             "sharpness": None, "brightness": None, "contrast": None,
             # i riquadri dei volti sono frazioni della foto dritta: restano validi
             "faces_state": (f"{final.stat().st_size}:0" if row["faces_state"] == state

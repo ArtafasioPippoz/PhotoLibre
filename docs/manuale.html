@@ -204,8 +204,15 @@
     <span class="btn">Indietro</span> e <span class="btn">Avanti</span> passano da un passo
     all’altro; la ✕ la nasconde.</li>
   <li><b>Al centro</b> ci sono le foto, sotto il campo di ricerca.</li>
-  <li><b>In basso</b> ci sono i pulsanti del voto e, durante un lavoro lungo, la barra di
-    avanzamento con <span class="btn">Interrompi</span>.</li>
+  <li><b>In basso</b> c'è la barra arrotondata delle foto, da sinistra:
+    <span class="btn">Ordina per</span> (data, nome, voto, qualità, luogo, evento, persone,
+    dimensione) con la freccia per il verso crescente o decrescente; i pulsanti del voto;
+    la foto con il segno meno <span class="btn">Rimuovi selezionate…</span>; la scopa rossa
+    <span class="btn">Rimuovi foto scartate…</span>; la <b>i</b> delle
+    <span class="btn">Informazioni</span>, con tutti i dati EXIF del file e i campi del catalogo
+    (si può filtrare e copiare). Con la finestra stretta la barra va su due righe: «Ordina per» sopra,
+    voto e pulsanti sotto; se è ancora stretta, il voto mostra solo le icone. Durante un lavoro lungo, sotto compare la barra di avanzamento
+    con <span class="btn">Interrompi</span>.</li>
 </ul>
 <div class="tip">Non serve aspettare: mentre un lavoro va avanti puoi continuare a usare la
   finestra. Se ne avvii un altro, si mette in coda (<span class="btn">Svuota la coda</span> lo
@@ -297,14 +304,16 @@
   <li>Clicca <span class="page">Doppioni</span> a sinistra.</li>
   <li>Premi <span class="btn">Trova doppioni</span>.
     <p class="see">Compaiono i gruppi: foto identiche, copie ridimensionate e scatti quasi uguali.</p></li>
-  <li>In ogni gruppo la foto da tenere ha il bordo colorato. Per tenerne un’altra, premi
-    <b>Tieni</b> su quella.</li>
-  <li>In <b>Elimina</b> scegli <b>Solo identici al 100%</b> (la scelta più sicura) o
-    <b>Anche gli scatti simili</b>.</li>
+  <li>In ogni gruppo la foto migliore (più pixel, poi qualità più alta) ha il bordo colorato e
+    resta. Per tenerne un’altra, premi <b>Tieni</b> su quella.</li>
+  <li>Tutte le altre copie hanno già la spunta <b>Cancella</b> sotto la miniatura. Togli la
+    spunta a quelle che vuoi conservare.
+    <p class="see">Gli scatti solo simili (foto forse diverse) si spuntano solo se in
+    <b>Elimina</b> scegli <b>Anche gli scatti simili</b>.</p></li>
   <li>Premi <span class="btn">Elimina doppioni…</span>, leggi quante foto vanno via e conferma.</li>
 </ol>
-<p>La foto da tenere di ogni gruppo resta sempre, e restano anche le foto votate
-  <span class="good">Bella</span>.</p>
+<p>Vanno via solo le copie spuntate. La foto da tenere di ogni gruppo resta sempre, e una foto
+  votata <span class="good">Bella</span> non si spunta mai da sola.</p>
 
 <h2 id="people"><span class="n">5</span>Persone</h2>
 <ol class="steps">
@@ -413,7 +422,7 @@
 <h3>Filtri</h3>
 <ol class="steps">
   <li>Clicca <span class="page">Filtri</span>.</li>
-  <li>Scegli che cosa mostrare: doppioni, bassa qualità, WhatsApp, un anno o un periodo, un paese
+  <li>Scegli che cosa mostrare: doppioni, bassa qualità, foto piccole (sotto un certo numero di megapixel), WhatsApp, un anno o un periodo, un paese
     o una città, un evento, un voto, una persona; oppure nascondi doppioni e scartate.
     <p class="see">Sopra le foto vedi sempre quali filtri sono attivi.</p></li>
   <li><span class="btn">Togli tutti i filtri</span> li spegne tutti.</li>
@@ -443,7 +452,7 @@
 <h2 id="cleanup"><span class="n">11</span>Pulizia e Annulla</h2>
 <p>Puoi togliere foto da più pagine: <span class="btn">Rimuovi selezionate…</span>
   (<span class="page">Libreria</span>), scartate e bassa qualità (<span class="page">Analizza</span>),
-  doppioni (<span class="page">Doppioni</span>), foto di WhatsApp (<span class="page">Filtri</span>).
+  doppioni (<span class="page">Doppioni</span>).
   Prima di ogni rimozione vedi quante foto vanno via.</p>
 <h3>Scegli dove vanno le foto tolte (una volta sola)</h3>
 <ol class="steps">
@@ -528,6 +537,7 @@
   <tr><th>Tasto</th><th>Che cosa fa</th></tr>
   <tr><td><kbd>B</kbd> <kbd>V</kbd> <kbd>S</kbd></td><td>voto Bella, Rivedi, Scarta (di nuovo: lo toglie)</td></tr>
   <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>foto precedente o successiva</td></tr>
+  <tr><td><kbd>⌘</kbd>+<kbd>I</kbd> / <kbd>Ctrl</kbd>+<kbd>I</kbd></td><td>informazioni sulla foto: EXIF e campi del catalogo</td></tr>
   <tr><td><kbd>Invio</kbd></td><td>cerca, nel campo di ricerca</td></tr>
   <tr><td><kbd>⌘</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>annulla l’ultima modifica di Migliora</td></tr>
   <tr><td><kbd>R</kbd></td><td>nelle regolazioni: ruota di 90°</td></tr>

@@ -13,9 +13,11 @@ import numpy as np
 from PIL import Image, ImageFile, ImageOps
 
 from photolibre import tagging  # registra anche pillow-heif
+from photolibre.core import QUALITY_VERSION
 
 CLIP_KEY = "clip-l14"
-SIZE = 1024  # lato lungo a cui si misura la qualità
+SIZE = 1024  # lato lungo per impronte, embedding, esposizione e contrasto
+DETAIL = 2048  # lato lungo a cui si misura la nitidezza: a 1024 una foto morbida sembra nitida
 
 # Doppioni. "Stessa immagine": copie ridimensionate o ricompresse.
 SAME_PHASH = 6
@@ -73,7 +75,7 @@ class _Truncated:
 def _read(path: Path) -> tuple[Image.Image, int]:
     with Image.open(path) as im:
         pixels = im.size[0] * im.size[1]
-        im.draft("RGB", (SIZE, SIZE))  # i JPEG si decodificano già ridotti
+        im.draft("RGB", (DETAIL, DETAIL))  # i JPEG si decodificano già ridotti
         return ImageOps.exif_transpose(im).convert("RGB"), pixels
 
 
@@ -81,7 +83,8 @@ _TRUNCATED = _Truncated()
 
 
 def open_image(path: Path, rotation: int = 0) -> tuple[Image.Image, int]:
-    """(immagine ridotta e dritta, pixel dell'originale).
+    """(immagine ridotta e dritta, pixel dell'originale). In info["detail"] c'è la
+    stessa foto in grigio fino a DETAIL pixel, per misurare la nitidezza.
 
     Un file troncato (copia interrotta) si legge lo stesso: la parte che manca resta
     grigia e l'immagine porta info["damaged"], così diventa una foto di qualità bassa
@@ -95,9 +98,13 @@ def open_image(path: Path, rotation: int = 0) -> tuple[Image.Image, int]:
             raise
         img, pixels = _TRUNCATED.read_damaged(path)
         damaged = True
-    img.thumbnail((SIZE, SIZE))
+    img.thumbnail((DETAIL, DETAIL))
     if rotation:
         img = img.rotate(-rotation, expand=True)
+    detail = np.asarray(img.convert("L"))
+    img = img.copy()
+    img.thumbnail((SIZE, SIZE))
+    img.info["detail"] = detail
     if damaged:
         img.info["damaged"] = True
     return img, pixels
@@ -148,34 +155,69 @@ def _ramp(value: float, bad: float, good: float) -> float:
     return float(np.clip((value - bad) / (good - bad), 0.0, 1.0))
 
 
-def quality(img: Image.Image, pixels: int) -> dict:
-    """Punteggio tecnico 0-100: lo decide il difetto peggiore.
+def focus_blur(gray: np.ndarray, grid: int = 4) -> float:
+    """Sfocatura dove la foto ha più struttura, cioè di solito il soggetto.
 
-    Misura sfocatura, esposizione, contrasto e risoluzione; non giudica se la
-    foto è bella o se il soggetto ha gli occhi chiusi.
+    La foto si divide in grid x grid riquadri, ordinati per contorni ben visibili anche
+    a foto ridotta (così la grana del sensore o un cielo non contano); si misura la
+    sfocatura nei due riquadri migliori e vale la più bassa. Uno sfondo sfocato di
+    proposito non abbassa il punteggio, un soggetto mosso o fuori fuoco sì.
+    """
+    h, w = gray.shape
+    if min(h, w) < 4 * grid:
+        return blur_amount(gray)
+    tiles = []
+    for i in range(grid):
+        for j in range(grid):
+            tile = gray[i * h // grid:(i + 1) * h // grid, j * w // grid:(j + 1) * w // grid]
+            small = cv2.resize(tile, None, fx=.25, fy=.25,
+                               interpolation=cv2.INTER_AREA).astype(np.float32)
+            edges = float(np.mean(np.abs(cv2.Sobel(small, cv2.CV_32F, 1, 0))
+                                  + np.abs(cv2.Sobel(small, cv2.CV_32F, 0, 1))))
+            tiles.append((edges, tile))
+    tiles.sort(key=lambda item: -item[0])
+    return min(blur_amount(tile) for _edges, tile in tiles[:2])
+
+
+def quality(img: Image.Image, pixels: int) -> dict:
+    """Punteggio tecnico 0-100.
+
+    Misura nitidezza del soggetto, esposizione, contrasto e risoluzione; non giudica
+    se la foto è bella o se il soggetto ha gli occhi chiusi. Ogni misura vale da 0 a 1
+    e arriva a 1 solo se è davvero buona (soglie tarate su una libreria vera, in modo
+    che 100 resti raro). Il punteggio mescola il difetto peggiore e la media di tutti:
+    un difetto grave basta a far scendere la foto, più difetti piccoli si sommano.
     """
     gray = np.asarray(img.convert("L"))
-    blur = blur_amount(gray)
+    detail = img.info.get("detail")
+    blur = focus_blur(detail if detail is not None else gray)
     mean, std = float(gray.mean()), float(gray.std())
-    dark = float((gray < 12).mean())
-    burnt = float((gray > 244).mean())
+    low, high = np.percentile(gray, (1, 99))
+    clipped = max(float((gray < 8).mean()), float((gray > 247).mean()))
 
+    exposure = min(_ramp(mean, 20, 95) if mean < 95 else _ramp(mean, 235, 150),
+                   _ramp(clipped, 0.60, 0.10))  # un cielo bianco non basta a bocciarla
     factors = [
-        ("sfocata", _ramp(blur, 0.62, 0.28)),
-        ("scura", max(_ramp(mean, 10, 75), _ramp(dark, 0.9, 0.4) if mean > 40 else 0.0)),
-        ("sovraesposta", max(_ramp(burnt, 0.85, 0.35), _ramp(mean, 245, 195))),
-        ("poco contrasto", _ramp(std, 8, 34)),
-        ("bassa risoluzione", 0.3 + 0.7 * _ramp(pixels / 1e6, 0.05, 0.5)),
+        ("sfocata", _ramp(blur, 0.60, 0.20)),
+        ("scura" if mean < 128 else "sovraesposta", exposure),
+        ("poco contrasto", min(_ramp(float(high - low), 60, 200), _ramp(std, 10, 45))),
+        ("bassa risoluzione",
+         0.35 + 0.65 * _ramp(np.log2(max(pixels, 1) / 1e6), np.log2(0.3), np.log2(8))),
     ]
     if img.info.get("damaged"):  # file troncato: manca un pezzo della foto
         factors.append(("danneggiata", 0.1))
+    # Mai sotto 0,05: anche la foto peggiore resta distinguibile da un'altra peggiore.
+    values = [max(0.05, value) for _, value in factors]
+    worst = min(values)
+    average = float(np.exp(np.mean(np.log(np.maximum(values, 1e-3)))))
     defects = [name for name, value in sorted(factors, key=lambda f: f[1]) if value < 0.6]
     return {
-        "quality": round(100 * min(value for _, value in factors)),
+        "quality": round(100 * np.sqrt(worst * average)),
         "quality_note": ", ".join(defects),
         "sharpness": round(blur, 4),
         "brightness": round(mean, 1),
         "contrast": round(std, 1),
+        "version": QUALITY_VERSION,
     }
 
 

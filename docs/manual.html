@@ -202,8 +202,16 @@
     <span class="btn">Back</span> and <span class="btn">Next</span> move between steps; the ✕
     hides it.</li>
   <li><b>In the middle</b> are the photos, below the search field.</li>
-  <li><b>At the bottom</b> are the rating buttons and, during a long job, the progress bar with
-    <span class="btn">Stop</span>.</li>
+  <li><b>At the bottom</b> is the rounded photo bar, from the left:
+    <span class="btn">Sort by</span> (date, name, rating, quality, place, event, people, size)
+    with the arrow for ascending or descending; the rating buttons; the photo with the minus
+    <span class="btn">Remove selected…</span>; the red broom
+    <span class="btn">Remove discarded photos…</span>; the <b>i</b> for
+    <span class="btn">Information</span>, with all the EXIF data of the file and the catalog
+    fields (you can filter and copy them). In a narrow window the bar goes on two rows: “Sort by”
+    above, rating and buttons below; if it is still too narrow, the rating shows only icons.
+    During a long job the progress bar with
+    <span class="btn">Stop</span> appears below.</li>
 </ul>
 <div class="tip">You do not need to wait: while a job runs you can keep using the window. Start
   another job and it queues up (<span class="btn">Empty queue</span> removes it). If you press
@@ -294,13 +302,16 @@
   <li>Click <span class="page">Duplicates</span> on the left.</li>
   <li>Press <span class="btn">Find duplicates</span>.
     <p class="see">Groups appear: identical photos, resized copies and near-identical shots.</p></li>
-  <li>In each group, the photo to keep has a coloured border. To keep another one, press
-    <b>Keep</b> on it.</li>
-  <li>Under <b>Delete</b> choose <b>Only 100% identical</b> (safest) or <b>Also similar shots</b>.</li>
+  <li>In each group the best photo (most pixels, then highest quality) has a coloured border and
+    stays. To keep another one, press <b>Keep</b> on it.</li>
+  <li>Every other copy is already ticked <b>Delete</b> under its thumbnail. Untick the ones you
+    want to keep.
+    <p class="see">Shots that are only similar (maybe different photos) are ticked only if under
+    <b>Delete</b> you choose <b>Also similar shots</b>.</p></li>
   <li>Press <span class="btn">Delete duplicates…</span>, read how many photos go, and confirm.</li>
 </ol>
-<p>The photo to keep of each group always stays, and so do photos rated
-  <span class="good">Good</span>.</p>
+<p>Only the ticked copies go. The photo to keep of each group always stays, and a photo rated
+  <span class="good">Good</span> is never ticked by itself.</p>
 
 <h2 id="people"><span class="n">5</span>People</h2>
 <ol class="steps">
@@ -406,7 +417,7 @@
 <h3>Filters</h3>
 <ol class="steps">
   <li>Click <span class="page">Filters</span>.</li>
-  <li>Choose what to show: duplicates, low quality, WhatsApp, a year or period, a country or town,
+  <li>Choose what to show: duplicates, low quality, small photos (below a number of megapixels), WhatsApp, a year or period, a country or town,
     an event, a rating, a person; or hide duplicates and discarded photos.
     <p class="see">Above the photos you always see which filters are on.</p></li>
   <li><span class="btn">Clear all filters</span> turns them all off.</li>
@@ -435,8 +446,7 @@
 <h2 id="cleanup"><span class="n">11</span>Clean up and Undo</h2>
 <p>You can remove photos from several pages: <span class="btn">Remove selected…</span>
   (<span class="page">Library</span>), discarded and low-quality photos
-  (<span class="page">Analyze</span>), duplicates (<span class="page">Duplicates</span>), WhatsApp
-  photos (<span class="page">Filters</span>). Before each removal you see how many photos go.</p>
+  (<span class="page">Analyze</span>), duplicates (<span class="page">Duplicates</span>). Before each removal you see how many photos go.</p>
 <h3>Choose where removed photos go (do it once)</h3>
 <ol class="steps">
   <li>Click <span class="page">Undo</span>.</li>
@@ -520,6 +530,7 @@
   <tr><th>Key</th><th>What it does</th></tr>
   <tr><td><kbd>B</kbd> <kbd>V</kbd> <kbd>S</kbd></td><td>rate Good, Review, Discard (again: removes it)</td></tr>
   <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>previous or next photo</td></tr>
+  <tr><td><kbd>⌘</kbd>+<kbd>I</kbd> / <kbd>Ctrl</kbd>+<kbd>I</kbd></td><td>photo information: EXIF and catalog fields</td></tr>
   <tr><td><kbd>Enter</kbd></td><td>search, in the search field</td></tr>
   <tr><td><kbd>⌘</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>undo the last Enhance edit</td></tr>
   <tr><td><kbd>R</kbd></td><td>in the adjustments: rotate by 90°</td></tr>

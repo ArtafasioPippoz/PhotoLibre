@@ -79,17 +79,22 @@ class Card(QFrame):
         info.setProperty("muted", "true")
         info.setToolTip(str(Path(self.path).parent))
         column.addWidget(info)
-        if row["rating"] == "bella":
+        self.good = row["rating"] == "bella"
+        if self.good:
             info.setText(info.text() + "\n★ " + _("rated Good"))
         self.set_keeper(bool(row["dup_keep"]))
 
     def set_keeper(self, keeper: bool) -> None:
+        was_keeper = bool(self.property("keeper"))
         self.setProperty("keeper", keeper)  # bordo colorato: è la copia che resta
         self.style().unpolish(self)
         self.style().polish(self)
         self.keep.setChecked(keeper)
         if keeper:
             self.delete.setChecked(False)
+        elif was_keeper and not self.good:
+            # Era quella da tenere e ora è una copia: come le altre, da eliminare.
+            self.delete.setChecked(True)
         self.delete.setEnabled(not keeper)
 
     def load(self) -> None:

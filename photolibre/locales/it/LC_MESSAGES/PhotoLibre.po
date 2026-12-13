@@ -2214,11 +2214,7 @@ msgstr "Nessuna foto ha il voto «Scarta»."
 msgid "No duplicates left. There are {0} similar shots: tick “Similar shots” to remove them too."
 msgstr "Non restano doppioni. Ci sono {0} scatti simili: spunta «Scatti simili» per togliere anche quelli."
 
-msgid "Only 100% identical"
-msgstr "Solo identici al 100%"
 
-msgid "Only files with exactly the same bytes: resized or edited copies stay"
-msgstr "Solo i file uguali byte per byte: le copie ridotte o ritoccate restano"
 
 msgid " Kept because the photo to keep of their group is missing or changed: {0}."
 msgstr " Lasciati perché la foto da tenere del loro gruppo manca o è cambiata: {0}."
@@ -2226,8 +2222,6 @@ msgstr " Lasciati perché la foto da tenere del loro gruppo manca o è cambiata:
 msgid "{0} photos are not analyzed yet: run step 3 “Analyze images”, then “Find duplicates”."
 msgstr "{0} foto non sono ancora analizzate: esegui la fase 3 «Analizza immagini», poi «Trova doppioni»."
 
-msgid "No 100% identical duplicates left. There are {0} resized or edited copies: untick “Only 100% identical” to remove them too."
-msgstr "Non restano doppioni identici al 100%. Ci sono {0} copie ridotte o ritoccate: togli la spunta da «Solo identici al 100%» per togliere anche quelle."
 
 msgid "Nothing to remove with these choices: no duplicates left. After importing new photos run “Find duplicates” again (step 3)."
 msgstr "Con queste scelte non c’è niente da togliere: non restano doppioni. Dopo aver importato foto nuove esegui di nuovo «Trova doppioni» (fase 3)."
@@ -2268,20 +2262,12 @@ msgstr "da WhatsApp"
 msgid "not from WhatsApp"
 msgstr "non da WhatsApp"
 
-msgid "Remove WhatsApp photos…"
-msgstr "Rimuovi foto WhatsApp…"
 
-msgid "Removes the photos saved from WhatsApp, except those rated “Good”"
-msgstr "Toglie le foto salvate da WhatsApp, tranne quelle votate «Bella»"
 
 msgid "from WhatsApp {0}"
 msgstr "da WhatsApp {0}"
 
-msgid "No photo from WhatsApp to remove."
-msgstr "Nessuna foto da WhatsApp da togliere."
 
-msgid "The photos from WhatsApp left ({0}) are rated “Good”: they stay."
-msgstr "Le foto da WhatsApp rimaste ({0}) sono votate «Bella»: restano."
 
 msgid "To evaluate"
 msgstr "Da valutare"
@@ -2787,8 +2773,6 @@ msgstr "File mancanti o vuoti: ricopiati o rimossi"
 msgid "Also similar shots"
 msgstr "Anche gli scatti simili"
 
-msgid "The photo to keep of each group stays, and so does a photo rated “Good”."
-msgstr "Di ogni gruppo resta la foto da tenere, e resta anche una foto con il voto «Bella»."
 
 msgid "Delete duplicates…"
 msgstr "Elimina doppioni…"
@@ -3725,3 +3709,90 @@ msgstr "errori: {0}"
 
 msgid "read {0} of {1}"
 msgstr "lette {0} di {1}"
+
+msgid "{0} quality scores to recalculate"
+msgstr "{0} punteggi di qualità da ricalcolare"
+
+msgid "Stopped: quality recalculated for {0} photos; the rest is done next time."
+msgstr "Fermato: qualità ricalcolata per {0} foto; il resto la prossima volta."
+
+msgid "Quality recalculated: {0} photos. Errors: {1}."
+msgstr "Qualità ricalcolata: {0} foto. Errori: {1}."
+
+msgid "Recalculating quality…"
+msgstr "Ricalcolo della qualità…"
+
+msgid "Recalculate quality"
+msgstr "Ricalcola la qualità"
+
+msgid "Only smaller than"
+msgstr "Solo più piccole di"
+
+msgid "Small, low-resolution photos: thumbnails, screenshots, images from chats"
+msgstr "Foto piccole, a bassa risoluzione: miniature, schermate, immagini dalle chat"
+
+msgid "Megapixels: width × height in millions of pixels (1920 × 1080 ≈ 2 MP)"
+msgstr "Megapixel: larghezza × altezza in milioni di pixel (1920 × 1080 ≈ 2 MP)"
+
+msgid "smaller than {0} MP"
+msgstr "più piccole di {0} MP"
+
+msgid "Ascending: click for descending"
+msgstr "Crescente: clic per decrescente"
+
+msgid "Descending: click for ascending"
+msgstr "Decrescente: clic per crescente"
+
+msgid "Copy all"
+msgstr "Copia tutto"
+
+msgid "Database ({0})"
+msgstr "Database ({0})"
+
+msgid "EXIF ({0})"
+msgstr "EXIF ({0})"
+
+msgid "Field"
+msgstr "Campo"
+
+msgid "Value"
+msgstr "Valore"
+
+msgid "Filter: type part of a name or value"
+msgstr "Filtra: scrivi parte di un nome o di un valore"
+
+msgid "Information: EXIF and catalog fields ({0})"
+msgstr "Informazioni: EXIF e campi del catalogo ({0})"
+
+msgid "Information: {0}"
+msgstr "Informazioni: {0}"
+
+msgid "Information…"
+msgstr "Informazioni…"
+
+msgid "Other column"
+msgstr "Altra colonna"
+
+msgid "Select a photo first."
+msgstr "Prima seleziona una foto."
+
+msgid "Sort by"
+msgstr "Ordina per"
+
+msgid "The file cannot be read ({0}): data saved in the catalog."
+msgstr "Il file non si può leggere ({0}): ecco i dati salvati nel catalogo."
+
+msgid "The order of the photos in the table, the mosaic and the single photo"
+msgstr "L'ordine delle foto nella tabella, nel mosaico e nella foto singola"
+
+msgid "This file has no EXIF data."
+msgstr "Questo file non ha dati EXIF."
+
+msgid "{0} bytes of binary data"
+msgstr "{0} byte di dati binari"
+
+msgid "The best photo of each group stays (most pixels, then quality); every other copy is ticked “Delete”: untick the ones to keep. A photo rated “Good” is never ticked."
+msgstr "Di ogni gruppo resta la foto migliore (più pixel, poi qualità); ogni altra copia ha la spunta «Cancella»: toglila a quelle da conservare. Una foto votata «Bella» non si spunta mai."
+
+msgid "No copy is ticked “Delete”: tick the copies to remove under their thumbnails."
+msgstr "Nessuna copia ha la spunta «Cancella»: spunta sotto le miniature le copie da togliere."

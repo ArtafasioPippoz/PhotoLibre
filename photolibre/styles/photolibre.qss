@@ -91,6 +91,40 @@ QFrame#segmented QToolButton:disabled {
   color: palette(mid);
 }
 
+/* La barra sotto le foto (toolbar.PillBar), come la pillola dei grafici di ChartLibre:
+   fondo base, bordo leggero, bordi molto arrotondati; pulsanti tondi senza cornice. */
+QFrame#photoToolbar {
+  background: palette(base);
+  border: 1px solid rgba(@SHADOW_RGB@, 0.12);
+  border-radius: 19px;
+}
+QFrame#photoToolbarSeparator {
+  background: rgba(@SHADOW_RGB@, 0.12);
+  border: none;
+}
+QFrame#photoToolbar QToolButton#pillButton {
+  background: transparent;
+  border: none;
+  border-radius: 14px;
+  padding: 0;
+  min-width: 28px;
+  max-width: 28px;
+  min-height: 28px;
+  max-height: 28px;
+}
+QFrame#photoToolbar QToolButton#pillButton:hover {
+  background: rgba(@SHADOW_RGB@, 0.07);
+}
+QFrame#photoToolbar QToolButton#pillButton:pressed {
+  background: rgba(@ACCENT_RGB@, 0.18);
+}
+QFrame#photoToolbar QToolButton#pillButton:disabled {
+  background: transparent;
+}
+QFrame#photoToolbar QLabel#photoToolbarLabel {
+  color: palette(mid);
+}
+
 /* I pesi dei pulsanti. Il principale (primary) è nel foglio di ogni stile; qui:
    - danger: toglie o cancella qualcosa, testo rosso su un fondo rosato;
    - quiet: le azioni di contorno (Mostra tutto, Svuota coda), senza bordo né fondo. */

@@ -341,6 +341,11 @@ def is_library_derivative(path: str | Path) -> bool:
 # Catalogo SQLite
 # ----------------------------------------------------------------------
 
+# Versione del calcolo della qualità (visual.quality): i punteggi salvati con una
+# versione precedente si possono ricalcolare senza rifare impronte ed embedding.
+QUALITY_VERSION = 2
+
+
 class Catalog:
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
@@ -369,6 +374,7 @@ class Catalog:
                              ("rotation", "INTEGER"),
                              # qualità tecnica 0-100 (difetti in quality_note) e misure
                              ("quality", "INTEGER"), ("quality_note", "TEXT"),
+                             ("quality_v", "INTEGER"),  # QUALITY_VERSION del punteggio
                              ("sharpness", "REAL"), ("brightness", "REAL"), ("contrast", "REAL"),
                              # doppioni: numero del gruppo, tipo, 1 = la migliore del gruppo
                              ("dup_group", "INTEGER"), ("dup_kind", "TEXT"),
@@ -551,11 +557,14 @@ class Catalog:
                    rotation=excluded.rotation, phash=excluded.phash, dhash=excluded.dhash,
                    embedding=excluded.embedding""",
             (row["id"], row["size_bytes"], row["rotation"] or 0, phash, dhash, embedding))
+        self.set_quality(row["id"], quality)
+
+    def set_quality(self, row_id: int, quality: dict) -> None:
         self.conn.execute(
-            "UPDATE photos SET quality=?, quality_note=?, sharpness=?, brightness=?, contrast=? "
-            "WHERE id=?",
+            "UPDATE photos SET quality=?, quality_note=?, sharpness=?, brightness=?, contrast=?, "
+            "quality_v=? WHERE id=?",
             (quality["quality"], quality["quality_note"], quality["sharpness"],
-             quality["brightness"], quality["contrast"], row["id"]))
+             quality["brightness"], quality["contrast"], quality.get("version"), row_id))
 
     def set_sha(self, row, digest: str) -> None:
         self.conn.execute(
@@ -1101,6 +1110,78 @@ def analyze_images(catalog: Catalog, src: Path, only_missing: bool,
                 continue
             pending.append(result[1])
             if len(pending) >= 16:
+                flush()
+    finally:
+        for _row, future in ahead:
+            future.cancel()
+        pool.shutdown(wait=True)
+        flush()
+    return done, failed
+
+
+def outdated_quality(rows) -> list:
+    """Le foto con un punteggio di qualità calcolato con un metodo precedente."""
+    return [r for r in _worth(rows)
+            if r["quality"] is not None and (r["quality_v"] or 0) < QUALITY_VERSION]
+
+
+def count_outdated_quality(catalog: Catalog, src: Path) -> int:
+    return len(outdated_quality(catalog.rows(src, light=True)))
+
+
+def rescore_quality(catalog: Catalog, src: Path,
+                    progress: Callable[[int, int, str], bool | None] | None = None
+                    ) -> tuple[int, int]:
+    """Ricalcola solo il punteggio di qualità delle foto con un punteggio vecchio (niente
+    impronte né CLIP: molto più veloce dell'analisi). Ritorna (fatte, errori); se
+    progress ritorna False si ferma e quanto fatto resta salvato."""
+    from photolibre import visual
+
+    rows = outdated_quality(catalog.rows(src))
+    done = failed = 0
+    pending: list[tuple[int, dict]] = []
+
+    def prepare(row):
+        try:
+            img, pixels = visual.open_image(Path(row["src_path"]), row["rotation"] or 0)
+            return visual.quality(img, pixels)
+        except Exception as exc:
+            return exc
+
+    def flush() -> None:
+        with catalog.conn:
+            for row_id, scores in pending:
+                catalog.set_quality(row_id, scores)
+        pending.clear()
+
+    workers = max(2, min(6, (os.cpu_count() or 4) - 2))
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="qualita")
+    ahead: deque = deque()
+    queue_rows = iter(rows)
+    try:
+        def fill() -> None:
+            while len(ahead) < workers * 3:
+                row = next(queue_rows, None)
+                if row is None:
+                    return
+                ahead.append((row, pool.submit(prepare, row)))
+
+        fill()
+        i = 0
+        while ahead:
+            row, future = ahead.popleft()
+            i += 1
+            if progress and progress(i, len(rows), row["file_name"]) is False:
+                break
+            fill()
+            result = future.result()
+            if isinstance(result, Exception):
+                failed += 1
+                print(_("Analysis failed for {0}: {1}").format(row["src_path"], result))
+                continue
+            pending.append((row["id"], result))
+            done += 1
+            if len(pending) >= 50:
                 flush()
     finally:
         for _row, future in ahead:

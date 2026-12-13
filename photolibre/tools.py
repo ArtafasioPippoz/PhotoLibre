@@ -104,16 +104,46 @@ def straighten(image: Image.Image) -> Image.Image:
 
 
 def enhance(image: Image.Image) -> Image.Image:
-    """Bilanciamento del bianco leggero e contrasto locale (CLAHE sulla luminosità)."""
-    bgr = _bgr(image).astype(np.float32)
-    means = bgr.reshape(-1, 3).mean(axis=0)
-    gains = np.clip(means.mean() / np.maximum(means, 1), 0.85, 1.15)  # dominante, non stile
-    bgr = np.clip(bgr * (0.5 + 0.5 * gains), 0, 255).astype(np.uint8)
+    """Correzione discreta: toglie solo una dominante evidente e apre un po' ombre e
+    luci. Quanto contrasto locale aggiungere dipende dalla foto: tanto a una foto
+    piatta (nebbia, controluce), quasi niente a una già contrastata. I colori non si
+    rinforzano: dove la luce cambia, il croma segue, così la saturazione percepita
+    resta quella di prima."""
+    bgr = _bgr(image)
     lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
+    light = lab[..., 0]
+    step = max(1, max(light.shape) // 600)  # le statistiche su pochi pixel
+    sample_light = light[::step, ::step]
+    # Dominante: media dei mezzitoni (né ombre né luci bruciate), corretta a metà e
+    # al massimo del 6%: una luce calda al tramonto è una scelta, non un errore.
+    small = bgr[::step, ::step].reshape(-1, 3).astype(np.float32)
+    mid = ((sample_light > 50) & (sample_light < 210)).reshape(-1)
+    means = (small[mid] if mid.sum() > 500 else small).mean(axis=0)
+    gains = 1 + 0.5 * np.clip(means.mean() / np.maximum(means, 1) - 1, -0.06, 0.06)
+    if not np.allclose(gains, 1, atol=0.005):
+        table = np.clip(np.outer(np.arange(256), gains), 0, 255).astype(np.uint8)
+        bgr = cv2.LUT(bgr, table.reshape(256, 1, 3))
+        lab = cv2.cvtColor(bgr, cv2.COLOR_BGR2LAB)
     light, a, b = cv2.split(lab)
-    tiles = max(2, round(max(light.shape) / 400))
-    light = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(tiles, tiles)).apply(light)
-    return _rgb(cv2.cvtColor(cv2.merge((light, a, b)), cv2.COLOR_LAB2BGR))
+    # Quanto è piatta: distanza tra le ombre e le luci vere (1° e 99° percentile).
+    low, high = np.percentile(light[::step, ::step], (1, 99))
+    weight = float(np.clip((210 - (high - low)) / 150, 0.15, 0.55))
+    tiles = max(2, round(max(light.shape) / 900))  # riquadri grandi: niente aloni
+    opened = cv2.createCLAHE(clipLimit=1.3, tileGridSize=(tiles, tiles)).apply(light)
+    before = light.astype(np.float32)
+    after = before * (1 - weight) + opened.astype(np.float32) * weight
+    # Ombre: se una parte grande della foto è scura (controluce), si schiariscono un po'
+    # solo i toni bassi; luci e mezzitoni restano dove sono.
+    dark = float((light[::step, ::step] < 70).mean())
+    lift = float(np.clip((dark - 0.1) * 80, 0, 22))
+    if lift:
+        after = after + lift * np.clip(1 - after / 140, 0, 1) ** 2
+    # Il croma (a, b attorno a 128) si scala con la luce: dove scurisce non si satura.
+    ratio = np.clip((after + 8) / (before + 8), 0.8, 1.15)
+    a = 128 + (a.astype(np.float32) - 128) * ratio
+    b = 128 + (b.astype(np.float32) - 128) * ratio
+    merged = cv2.merge([np.clip(c, 0, 255).astype(np.uint8) for c in (after, a, b)])
+    return _rgb(cv2.cvtColor(merged, cv2.COLOR_LAB2BGR))
 
 
 def denoise(image: Image.Image) -> Image.Image:

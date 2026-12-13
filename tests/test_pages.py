@@ -93,8 +93,7 @@ class PagesTest(unittest.TestCase):
             self.assertTrue(window.sidebar.pages["people"].isAncestorOf(
                 window.people_panel.name_box))
             self.assertNotIn("Remove proposed photos…", every)
-            self.assertIn("Remove WhatsApp photos…", page_buttons(window, "filter"))
-            self.assertEqual(every.count("Remove WhatsApp photos…"), 1)
+            self.assertNotIn("Remove WhatsApp photos…", every)
             self.assertNotIn("rotate", window.sidebar.pages)  # niente pagina Rotazione
             self.assertIn(window.review_check, window.sidebar.pages["ai"].findChildren(QCheckBox))
 
@@ -120,7 +119,7 @@ class PagesTest(unittest.TestCase):
     def test_removing_commands_are_red(self) -> None:
         # «Clear tags» e «Delete face data…» stanno in Preferenze > Privacy.
         red = {"Remove discarded photos…", "Remove low quality…",
-               "Delete duplicates…", "Remove WhatsApp photos…",
+               "Delete duplicates…",
                "Remove selected…"}
         with Window() as window:
             found = {b.text() for key in PAGES
@@ -150,12 +149,15 @@ class AnalyzeTest(unittest.TestCase):
             window.catalog = object()
             import photolibre.app as app_module
             saved = app_module.core.missing_visual
+            saved_outdated = app_module.core.count_outdated_quality
             app_module.core.missing_visual = lambda catalog, src: (5, 5)
+            app_module.core.count_outdated_quality = lambda catalog, src: 0
             window._launch_analysis = lambda *args: setattr(window, "_job", object())
             try:
                 window.analyze_images()
             finally:
                 app_module.core.missing_visual = saved
+                app_module.core.count_outdated_quality = saved_outdated
                 window._job, window.catalog = None, None
             self.assertEqual([name for name, _start in window._queue], ["Tag with AI"])
 
@@ -203,7 +205,6 @@ class DuplicatesPageTest(unittest.TestCase):
                 (ids["A"], 1, "da tenere", True), (ids["B"], 1, "stessa immagine", False),
                 (ids["C"], 1, "simile", False)])
             window.rm_similar_check.setChecked(False)
-            window.rm_exact_check.setChecked(False)
             window.sidebar.select("twins")
             APP.processEvents()
             view = window.dup_view
@@ -218,6 +219,7 @@ class DuplicatesPageTest(unittest.TestCase):
             group.title.mousePressEvent(None)  # anche il titolo apre e chiude
             self.assertTrue(group.body.isVisibleTo(view))
             self.assertFalse(group.cards[0].image.pixmap().isNull())
+            # B è una copia ritoccata, non identica: spuntata lo stesso (vale la casella).
             self.assertEqual(view.checked_ids(), [ids["B"]])
             window.rm_similar_check.setChecked(True)
             self.assertEqual(sorted(view.checked_ids()), sorted([ids["B"], ids["C"]]))
@@ -231,6 +233,9 @@ class DuplicatesPageTest(unittest.TestCase):
             self.assertEqual(catalog.row(ids["C"])["dup_kind"], "simile")
             card_b = next(c for c in view.groups[0].cards if c.row_id == ids["B"])
             self.assertFalse(card_b.delete.isEnabled())
+            # A, che era da tenere, ora è una copia come le altre: spuntata «Elimina».
+            card_a = next(c for c in view.groups[0].cards if c.row_id == ids["A"])
+            self.assertTrue(card_a.delete.isChecked())
 
             # Elimina solo A, tolta la spunta a C
             for card in view.groups[0].cards:
@@ -240,6 +245,12 @@ class DuplicatesPageTest(unittest.TestCase):
             left = {r["id"] for r in catalog.conn.execute("SELECT id FROM photos")}
             self.assertNotIn(ids["A"], left)
             self.assertTrue({ids["B"], ids["C"], ids["D"]} <= left)
+
+            # Nessuna casella spuntata: si dice perché, niente sparisce.
+            for card in view.cards():
+                card.delete.setChecked(False)
+            window.remove_duplicates()
+            self.assertIn("ticked", window.status.text())
 
             window.sidebar.select("filter")
             self.assertIs(window.content.currentWidget(), window.table)
