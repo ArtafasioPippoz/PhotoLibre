@@ -179,8 +179,8 @@
     <b>Importa da</b> e scegli la cartella, la scheda o il disco con le foto.</li>
   <li>Premi <span class="btn">Importa</span> e aspetta.
     <p class="see">In basso vedi i contatori: importate, scartate, doppie e «lette N di totali».</p></li>
-  <li>Clicca <span class="page">Analizza</span>. Metti la spunta su <b>Poi aggiungi le etichette AI</b>
-    e premi <span class="btn">Analizza immagini</span>. Può volerci un po’: intanto puoi continuare a lavorare.</li>
+  <li>Clicca <span class="page">Analizza</span> e premi <span class="btn">Analizza ed
+    etichetta</span>. Può volerci un po’: intanto puoi continuare a lavorare.</li>
   <li>Sempre in <span class="page">Analizza</span>, premi <span class="btn">Cerca volti</span>.</li>
   <li>Clicca <span class="page">Doppioni</span>, premi <span class="btn">Trova doppioni</span>,
     guarda i gruppi, poi premi <span class="btn">Elimina doppioni…</span> e conferma.</li>
@@ -199,7 +199,9 @@
     <span class="page">Doppioni</span>, <span class="page">Persone</span>,
     <span class="page">Eventi</span>, <span class="page">Filtri</span>,
     <span class="page">Migliora</span>, <span class="page">Annulla</span> e, in fondo,
-    <span class="page">Preferenze</span>. Sotto la barra c’è l’anteprima della foto scelta.</li>
+    <span class="page">Preferenze</span>. Sotto la barra c’è l’anteprima della foto scelta.
+    In cima, la casetta <span class="page">Home</span> nasconde il pannello laterale e lascia
+    solo le foto: scegli una pagina per rivederlo.</li>
   <li><b>In alto</b> c’è la <b>guida</b>: spiega la pagina in cui sei.
     <span class="btn">Indietro</span> e <span class="btn">Avanti</span> passano da un passo
     all’altro; la ✕ la nasconde.</li>
@@ -275,8 +277,7 @@
 <p>Qui PhotoLibre «guarda» le foto. Tutto avviene su questo computer.</p>
 <ol class="steps">
   <li>Clicca <span class="page">Analizza</span> a sinistra.</li>
-  <li>Metti la spunta su <b>Poi aggiungi le etichette AI</b>.</li>
-  <li>Premi <span class="btn">Analizza immagini</span>.
+  <li>Premi <span class="btn">Analizza ed etichetta</span>.
     <p class="see">Misura la qualità, prepara doppioni e ricerca, poi riconosce l’ambiente (interno, mare, montagna…) e conta le persone.</p></li>
   <li>Quando ha finito, premi <span class="btn">Cerca volti</span>. Darai un nome alle persone
     nella pagina <span class="page">Persone</span>.</li>
@@ -463,12 +464,12 @@
     «Compleanno di Luca (40 anni)».</li>
 </ul>
 <p>Le caselle sotto <span class="btn">Eventi intelligenti…</span> dicono da cosa dedurre gli
-  eventi: <b>Cartelle</b> (il nome della cartella), <b>Contenuto</b> (cosa mostrano le foto), <b>Luogo</b>,
+  eventi: <b>Cartelle</b> (il nome della cartella: «2023-08 Sardegna» dà «Sardegna 2023»), <b>Contenuto</b> (cosa mostrano le foto), <b>Luogo</b>,
   <b>Persone</b>, <b>Compleanni</b>. Togli la spunta a quello che non vuoi usare; la scelta
   resta. Le spiegazioni dei pulsanti della pagina compaiono in un fumetto quando ci passi
   sopra col mouse.</p>
 <ol class="steps">
-  <li>Prima premi <span class="btn">Analizza immagini</span> in <span class="page">Analizza</span>
+  <li>Prima premi <span class="btn">Analizza ed etichetta</span> in <span class="page">Analizza</span>
     (serve per riconoscere che cosa mostrano le foto).</li>
   <li>In <span class="page">Eventi</span> premi <span class="btn">Eventi intelligenti…</span>.
     Se hai selezionato delle foto conta solo quelle, altrimenti tutte le foto senza evento.
@@ -537,13 +538,6 @@
 <div class="tip">Dai un nome chiaro al file del biglietto, per esempio «2023 Pink Floyd
   Legend.pdf»: se sul biglietto il titolo dello spettacolo viene prima dell’artista, PhotoLibre
   usa la riga che trova nel nome del file.</div>
-<h3>Eventi dai nomi delle cartelle</h3>
-<ol class="steps">
-  <li>In <span class="page">Eventi</span> premi <span class="btn">Eventi dai nomi delle cartelle…</span>.
-    <p class="see">«2023-08 Sardegna» diventa l’evento «Sardegna».</p></li>
-  <li>Togli la spunta alle cartelle che non vuoi, fai doppio clic su un nome per cambiarlo, poi
-    conferma.</li>
-</ol>
 <h3>Luogo delle foto senza GPS</h3>
 <ol class="steps">
   <li>Seleziona le foto.</li>
@@ -638,7 +632,7 @@
   <tr><td>Modifiche</td><td>se gli strumenti di Migliora creano una nuova immagine o modificano la foto</td></tr>
   <tr><td>Ambiente</td><td>il modello che riconosce interno, mare, montagna</td></tr>
   <tr><td>Persone</td><td>il modello che conta le persone e le soglie dei volti</td></tr>
-  <tr><td>Privacy</td><td><b>Cancella dati dei volti…</b> e <b>Pulisci etichette</b></td></tr>
+  <tr><td>Privacy</td><td><b>Cancella dati dei volti…</b>, <b>Pulisci etichette</b> e <b>Cancella compleanni…</b></td></tr>
   <tr><td>Spazio su disco</td><td>la cache delle miniature (vedi sotto)</td></tr>
 </table>
 <h3>Spazio su disco: la cache delle miniature</h3>
@@ -670,7 +664,8 @@
 <p>PhotoLibre lavora <b>tutto su questo computer</b>: analisi, etichette, volti e ricerca non
   mandano le tue foto a nessuno. Internet serve solo per scaricare i modelli AI la prima volta.
   Per cancellare quello che PhotoLibre sa delle persone: <span class="page">Preferenze</span> ›
-  Privacy › <span class="btn">Cancella dati dei volti…</span>.</p>
+  Privacy › <span class="btn">Cancella dati dei volti…</span>; i compleanni con
+  <span class="btn">Cancella compleanni…</span> nella stessa pagina.</p>
 
 <h2 id="keys">Tasti utili</h2>
 <table>

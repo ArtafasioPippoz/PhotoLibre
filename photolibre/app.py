@@ -38,7 +38,7 @@ from photolibre.compare_dialog import CompareDialog
 from photolibre.geometry_dialog import GeometryDialog
 from photolibre.duplicates_view import DuplicatesView
 from photolibre.events_dialog import ASSIGN as ASSIGN_EVENT, DELETE as DELETE_EVENT
-from photolibre.events_dialog import EventsDialog, SetEventDialog
+from photolibre.events_dialog import SetEventDialog
 from photolibre.event_covers import EventCovers
 from photolibre.smart_events_dialog import SmartEventsDialog
 from photolibre import discarded_dialog, gallery
@@ -52,6 +52,7 @@ from photolibre.preferences import PreferencesDialog
 from photolibre.viewer import PhotoViewer
 from photolibre import about, background, cloud, i18n, repository, upscale
 from photolibre import smart_events, thumbs, tickets, tools, visual
+from photolibre import priority
 from photolibre.i18n import _
 
 NO_ORIGINALS = (_("No originals in this Photos library (thumbnails are skipped): with iCloud "
@@ -145,9 +146,9 @@ STEPS = (
        "“Import”.\nPhotos are copied: your originals are not touched. Identical files are "
        "imported only once.")),
     ("ai", _("Let PhotoLibre look at the photos"),
-     _("Press “Analyze images”: quality, fingerprints and search data. You need not wait, "
-       "jobs queue up.\nHere you also remove discarded or low-quality photos and "
-       "straighten rotated ones (“Check rotations”).")),
+     _("Press “Analyze and tag”: quality, fingerprints, search data and AI tags. You need "
+       "not wait, jobs queue up.\nHere you also find faces and straighten rotated ones "
+       "(“Check rotations”).")),
     ("twins", _("Find duplicates"),
      _("Press “Find duplicates”, look at the groups, then press “Delete duplicates…”: "
        "you see how many before confirming.")),
@@ -698,6 +699,7 @@ class Job(QThread):
         return not self.cancelled
 
     def run(self) -> None:
+        priority.lower()
         catalog = None
         try:
             catalog = core.Catalog(self.db_path)
@@ -722,6 +724,7 @@ class FileCheck(QThread):
         _THREADS.add(self)
 
     def run(self) -> None:
+        priority.lower()
         synced = self.root is not None and cloud.is_synced(self.root)
         missing = absent = 0
         for row in self.rows:  # una sola lettura per file, per entrambi i conteggi
@@ -897,6 +900,8 @@ class MainWindow(QMainWindow):
         self.sidebar = sidebar.SideBar(self._build_preview())
         self.sidebar.selected.connect(self._show_step)
         self.sidebar.selected.connect(self._page_changed)
+        self.sidebar.add_home(_("Home"), _("Only the photos: hides the side panel; choose a "
+                                           "page to see it again"))
         # I campi dell'importazione nascono per primi; i filtri (bad_spin) prima di Analizza.
         pages = (
             ("folder", _("Library"), STEPS[0][1], self._repository_panel),
@@ -1198,23 +1203,15 @@ class MainWindow(QMainWindow):
 
     def _analyze_panel(self) -> sidebar.Panel:
         panel = sidebar.Panel()
-        note = _label(_("Needed for quality, similar photos and search."), muted="true")
-        note.setWordWrap(True)
-        self.ai_tags_check = QCheckBox(_("Then add AI tags"))
-        self.ai_tags_check.setToolTip(
-            _("After the analysis runs “Tag with AI” on the photos without tags: "
-              "environment and number of people, on this computer"))
-        self.ai_tags_check.setChecked(prefs.get("window").get("ai_tags") is True)
-        self.ai_tags_check.toggled.connect(lambda on: prefs.update("window", {"ai_tags": on}))
         colour = sidebar.NAV_COLOURS["ai"]
+        # Un solo comando: l'analisi e poi le etichette AI (ambiente e persone).
         panel.section(_("Analysis"), sidebar.tool(
-            "ai", colour, _("Analyze images"), _("Quality, duplicate fingerprints and search data"),
-            self.analyze_images, _("Quality, duplicate fingerprints and search data"),
-            primary=True),
-            self.ai_tags_check, note)
-        self.tag_btn = sidebar.tool(
-            "tag", colour, _("Tag with AI"), _("Environment and number of people"), self.tag,
-            _("Environment and number of people, on this computer"))
+            "ai", colour, _("Analyze and tag"),
+            _("Quality, duplicates, search, environment and people"), self.analyze_images,
+            _("Quality, duplicate fingerprints and search data, then the AI tags: environment "
+              "and number of people. Needed for quality, similar photos, search and smart "
+              "events; all on this computer"), primary=True),
+            sidebar.button(_("Model and settings…"), self.open_model_dialog, quiet=True))
         # I volti stanno qui, accanto alle altre analisi; nomi e correzioni in Persone.
         find_faces = sidebar.tool(
             "face_scan", sidebar.NAV_COLOURS["people"], _("Find faces"),
@@ -1227,10 +1224,7 @@ class MainWindow(QMainWindow):
             _("Tries again the faces without a person"), self.recheck_faces,
             _("Tries again the faces without a person, and if you want the ignored ones, "
               "with the recognition threshold of the People page"))
-        panel.section(_("Environment and people"), self.tag_btn, find_faces, recheck,
-                      self.recheck_note,
-                      sidebar.button(_("Model and settings…"), self.open_model_dialog,
-                                     quiet=True))
+        panel.section(_("Faces"), find_faces, recheck, self.recheck_note)
         self.absent_note = _label("", muted="true")
         self.absent_note.setWordWrap(True)
         panel.section(
@@ -1417,7 +1411,7 @@ class MainWindow(QMainWindow):
                "removed, camera and phone folders are skipped")),
             ("kind", _("Content"),
              _("Concert, birthday, sea, mountains… recognized by the AI on this computer "
-               "(needs “Analyze images”)")),
+               "(needs “Analyze and tag”)")),
             ("place", _("Place"), _("The town of the photos (GPS), in the name of the event")),
             ("people", _("People"), _("Who is in the photos: “Birthday of Anna”")),
             ("birthdays", _("Birthdays"),
@@ -1427,9 +1421,9 @@ class MainWindow(QMainWindow):
         self.event_source_checks = {}
         grid = QWidget()
         boxes = QGridLayout(grid)
-        boxes.setContentsMargins(0, 0, 0, 0)
-        boxes.setHorizontalSpacing(10)
-        boxes.setVerticalSpacing(2)
+        boxes.setContentsMargins(4, 6, 4, 6)
+        boxes.setHorizontalSpacing(18)
+        boxes.setVerticalSpacing(8)
         for n, (key, text, tip) in enumerate(sources):
             box = QCheckBox(text)
             box.setToolTip(tip)
@@ -1462,11 +1456,6 @@ class MainWindow(QMainWindow):
                            lambda: about.open_manual("ticketone"),
                            _("Opens the manual: how to download the PDFs from the TicketOne "
                              "site"), quiet=True))
-        panel.section(_("From folder names"), sidebar.tool(
-            "folder", colour, _("Events from folder names…"),
-            _("“2023-08 Sardinia” becomes “Sardinia”"), self.events_from_folders,
-            _("“2023-08 Holiday in Sardinia” becomes the event “Holiday in Sardinia”. Dates "
-              "are removed from folder names; camera and phone folders are skipped")))
         panel.section(_("Place"), sidebar.tool(
             "pin", colour, _("Set place…"), _("Town of the selected photos without a place"),
             self.set_place,
@@ -2806,21 +2795,6 @@ class MainWindow(QMainWindow):
         self._select_ids(wanted)
         self.status.setText(_("Place “{0}” set on {1} photos.").format(place.label(), changed))
 
-    def events_from_folders(self) -> None:
-        """Propone come evento il nome della cartella d'origine, senza date."""
-        if self._job_running() or not self._src():
-            return
-        ids = self.selected_ids() or None
-        proposals = repository.events_from_folders(self.catalog, ids)
-        if not proposals:
-            self.status.setText(_("No folder name looks like an event (only dates or "
-                                  "camera folders)."))
-            return
-        dialog = EventsDialog(proposals, self)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        self._apply_events(dialog.chosen())
-
     def recompute_smart_events(self) -> None:
         self.smart_events(recompute=True)
 
@@ -2866,7 +2840,7 @@ class MainWindow(QMainWindow):
                 return
             if result["analyzed"] < result["rows"]:
                 self.status.setText(_("{0} photos are not analyzed yet: their kind of event "
-                                      "is not recognized (run “Analyze images”).").format(
+                                      "is not recognized (run “Analyze and tag”).").format(
                                           result["rows"] - result["analyzed"]))
             dialog = SmartEventsDialog(result["proposals"], result["photos"], self)
             if dialog.exec() == QDialog.DialogCode.Accepted:
@@ -3329,7 +3303,7 @@ class MainWindow(QMainWindow):
             rows = self.catalog.rows(self._root())
         missing = core.count_missing_visual(self.catalog, rows)
         if missing:
-            return _("{0} photos are not analyzed yet: run step 3 “Analyze images”, then "
+            return _("{0} photos are not analyzed yet: run step 3 “Analyze and tag”, then "
                      "“Find duplicates”.").format(missing)
         everything = repository.candidates(self.catalog, False, True, True, False, 0,
                                            rows=rows)
@@ -3625,6 +3599,7 @@ class MainWindow(QMainWindow):
         dialog.show_guide.connect(lambda: self._set_guide(True))
         dialog.delete_faces.connect(self.delete_faces)
         dialog.clear_tags.connect(self.clear_tags)
+        dialog.clear_birthdays.connect(self.clear_birthdays)
         dialog.download_translator.connect(lambda: self.download_translator())
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.apply_preferences(current, dialog.values())
@@ -3949,6 +3924,23 @@ class MainWindow(QMainWindow):
         self.catalog.delete_face_data()
         self.people_changed()
         self.status.setText(_("Face data deleted from the catalog."))
+
+    def clear_birthdays(self) -> None:
+        if not self.catalog:
+            return
+        count = len(self.catalog.birthdays())
+        if not count:
+            self.status.setText(_("No birthday saved."))
+            return
+        if not self._ask(_("Delete birthdays"),
+                         _("Delete the {0} birthdays saved in the catalog?").format(count),
+                         _("People and photos are not touched; the events already named "
+                           "stay as they are."), [_("Delete")]):
+            return
+        self.catalog.clear_birthdays()
+        if self.people_panel is not None:
+            self.people_panel.refresh()
+        self.status.setText(_("Birthdays deleted from the catalog."))
 
     # ---------- rotazione ----------
     def check_rotations(self) -> None:
@@ -4290,8 +4282,7 @@ class MainWindow(QMainWindow):
             self._enqueue_rescore(src, first=not missing)
         only_missing = True
         if self._queued and not missing:
-            if self.ai_tags_check.isChecked():
-                self.tag()
+            self.tag()
             return
         if missing < total and not self._queued:
             box = QMessageBox(self)
@@ -4307,14 +4298,10 @@ class MainWindow(QMainWindow):
             elif box.clickedButton() != skip_btn:
                 return
             if only_missing and missing == 0:
-                if self.ai_tags_check.isChecked():
-                    self.tag()
-                else:
-                    self.status.setText(_("All photos are already analyzed."))
+                self.tag()  # analizzate tutte: restano le etichette
                 return
         self._launch_analysis(src, only_missing, missing if only_missing else total)
-        if self.ai_tags_check.isChecked():
-            self._enqueue(_("Tag with AI"), self.tag)
+        self._enqueue(_("Tag with AI"), self.tag)  # poi le etichette AI
 
     def _enqueue_rescore(self, src: Path, first: bool = False) -> None:
         def finished(result, stopped, error) -> None:

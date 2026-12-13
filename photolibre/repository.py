@@ -752,32 +752,6 @@ def event_from_folder(name: str) -> str:
     return text
 
 
-def events_from_folders(catalog: core.Catalog, ids: list[int] | None = None) -> list[dict]:
-    """Le proposte di evento per cartella d'origine: [{folder, event, ids}].
-
-    ids: solo quelle foto; senza, tutte le foto senza evento. Si guarda solo il nome
-    della cartella d'origine: quella sopra è spesso la scheda o il disco.
-    """
-    if ids is None:
-        rows = catalog.conn.execute(
-            "SELECT id, origin_dir FROM photos WHERE event IS NULL OR event = ''").fetchall()
-    else:
-        wanted = set(ids)
-        rows = [r for r in catalog.conn.execute("SELECT id, origin_dir FROM photos")
-                if r["id"] in wanted]
-    found: dict[str, dict] = {}
-    for row in rows:
-        folder = row["origin_dir"] or ""
-        if not folder:
-            continue
-        event = event_from_folder(Path(folder).name)
-        if not event:
-            continue
-        entry = found.setdefault(folder, {"folder": folder, "event": event, "ids": []})
-        entry["ids"].append(row["id"])
-    return sorted(found.values(), key=lambda e: e["folder"].casefold())
-
-
 def set_event(catalog: core.Catalog, ids: list[int], event: str,
               progress: Progress = None) -> dict:
     """Assegna l'evento (vuoto: lo toglie) alle foto indicate e le sposta nella cartella

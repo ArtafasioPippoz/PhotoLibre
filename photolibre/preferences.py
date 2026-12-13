@@ -77,6 +77,7 @@ class PreferencesDialog(QDialog):
     show_guide = Signal()  # subito, senza aspettare «Salva»
     delete_faces = Signal()  # idem: cancella i dati dei volti dal catalogo
     clear_tags = Signal()    # idem: cancella scena, ambiente e persone dal catalogo
+    clear_birthdays = Signal()  # idem: cancella i compleanni delle persone
     download_translator = Signal()  # idem: scarica il traduttore della ricerca
 
     def __init__(self, parent: QWidget | None, current: dict, page: str = "appearance") -> None:
@@ -334,6 +335,12 @@ class PreferencesDialog(QDialog):
         form.addRow(_("Tags"), self.clear_tags_btn)
         form.addRow(_muted(_("Removes the scene, environment and number of people found by "
                              "the AI; you can tag the photos again.")))
+        self.clear_birthdays_btn = sidebar.button(
+            _("Delete birthdays…"), self.clear_birthdays.emit,
+            _("The birthdays of the people, typed or read from the contacts"), danger=True)
+        form.addRow(_("Birthdays"), self.clear_birthdays_btn)
+        form.addRow(_muted(_("Removes from the catalog every birthday, typed in the People "
+                             "page or read from the contacts; people and photos stay.")))
 
     def _build_storage(self) -> None:
         form = self._page("storage")

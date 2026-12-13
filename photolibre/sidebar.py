@@ -43,6 +43,7 @@ NAV_COLOURS: dict[str, str] = {
     "wand": "#B9822E",      # Migliora: ambra, come la bacchetta
     "undo": "#9A5348",      # Annulla: mattone
     "settings": "#6B7280",  # Preferenze: grigio
+    "home": "#5B6474",      # Home: grigio ardesia, come lo Spazio di lavoro di ChartLibre
 }
 
 
@@ -306,6 +307,7 @@ class SideBar(NavigationBar):
                          panel_margins=(8, 12, 8, 8), panel_min_width=PANEL_WIDTH,
                          panel_header=header)
         self.panels.setFixedWidth(PANEL_WIDTH)
+        self._home: dict[str, NavBarItem] = {}
         self._steps: dict[str, NavBarItem] = {}
         self._actions: dict[str, NavBarItem] = {}
         self._slots: dict[str, object] = {}
@@ -348,7 +350,7 @@ class SideBar(NavigationBar):
     @property
     def buttons(self) -> dict[str, QToolButton]:
         """Le voci delle pagine, nell'ordine della barra."""
-        return {key: self._buttons[key] for key in self._steps if key in self._buttons}
+        return {key: self._buttons[key] for key in self._steps if key in self._buttons}  # non la casetta
 
     @property
     def pages(self) -> dict[str, QWidget]:
@@ -360,6 +362,14 @@ class SideBar(NavigationBar):
         if self.selected_key is None:
             self.select(key)
 
+    def add_home(self, title: str, tooltip: str) -> None:
+        """La casetta in cima, come in ChartLibre: una voce senza pagina che nasconde i
+        pannelli e lascia solo le foto; una pagina scelta li fa tornare."""
+        self._home = {"home": NavBarItem(title, nav_icon("home"), None, tooltip)}
+        self._slots["home"] = lambda: self.set_panel_visible(False)
+        self._update()
+        self.set_hidden_panels_key("home")
+
     def add_action(self, kind: str, title: str, tooltip: str, slot) -> None:
         """Una voce senza pagina, in fondo (le Preferenze)."""
         self._actions[kind] = NavBarItem(title, nav_icon(kind), None, tooltip)
@@ -367,14 +377,14 @@ class SideBar(NavigationBar):
         self._update()
 
     def _update(self) -> None:
-        sections = {"": self._steps}
+        sections = {"": {**self._home, **self._steps}}
         if self._actions:
             sections[_("Settings")] = self._actions
         self.set_sections(sections)
 
     def refresh_icons(self) -> None:
         """Le icone si disegnano con i colori del tema: da rifare quando cambia."""
-        for items in (self._steps, self._actions):
+        for items in (self._home, self._steps, self._actions):
             for key, item in items.items():
                 items[key] = NavBarItem(item.title, nav_icon(key), item.panel, item.tooltip)
         self._update()

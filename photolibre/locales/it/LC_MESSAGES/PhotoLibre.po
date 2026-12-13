@@ -4169,3 +4169,54 @@ msgstr "dalla data"
 
 msgid "{0} years"
 msgstr "{0} anni"
+
+msgid "Birthdays deleted from the catalog."
+msgstr "Compleanni cancellati dal catalogo."
+
+msgid "Delete birthdays"
+msgstr "Cancella compleanni"
+
+msgid "Delete birthdays…"
+msgstr "Cancella compleanni…"
+
+msgid "Delete the {0} birthdays saved in the catalog?"
+msgstr "Cancellare i {0} compleanni salvati nel catalogo?"
+
+msgid "Home"
+msgstr "Home"
+
+msgid "No birthday saved."
+msgstr "Nessun compleanno salvato."
+
+msgid "Only the photos: hides the side panel; choose a page to see it again"
+msgstr "Solo le foto: nasconde il pannello laterale; scegli una pagina per rivederlo"
+
+msgid "People and photos are not touched; the events already named stay as they are."
+msgstr "Persone e foto non si toccano; gli eventi già fatti restano come sono."
+
+msgid "Removes from the catalog every birthday, typed in the People page or read from the contacts; people and photos stay."
+msgstr "Toglie dal catalogo tutti i compleanni, scritti nella pagina Persone o letti dalla rubrica; persone e foto restano."
+
+msgid "The birthdays of the people, typed or read from the contacts"
+msgstr "I compleanni delle persone, scritti a mano o letti dalla rubrica"
+
+msgid "Analyze and tag"
+msgstr "Analizza ed etichetta"
+
+msgid "Concert, birthday, sea, mountains… recognized by the AI on this computer (needs “Analyze and tag”)"
+msgstr "Concerto, compleanno, mare, montagna… riconosciuti dall’IA su questo computer (serve «Analizza ed etichetta»)"
+
+msgid "Press “Analyze and tag”: quality, fingerprints, search data and AI tags. You need not wait, jobs queue up.\nHere you also find faces and straighten rotated ones (“Check rotations”)."
+msgstr "Premi «Analizza ed etichetta»: qualità, impronte, dati per la ricerca ed etichette AI. Non serve aspettare, i lavori si mettono in coda.\nQui trovi anche i volti e raddrizzi le foto girate («Controlla rotazioni»)."
+
+msgid "Quality, duplicate fingerprints and search data, then the AI tags: environment and number of people. Needed for quality, similar photos, search and smart events; all on this computer"
+msgstr "Qualità, impronte dei doppioni e dati per la ricerca, poi le etichette AI: ambiente e numero di persone. Serve per qualità, foto simili, ricerca ed eventi intelligenti; tutto su questo computer"
+
+msgid "Quality, duplicates, search, environment and people"
+msgstr "Qualità, doppioni, ricerca, ambiente e persone"
+
+msgid "{0} photos are not analyzed yet: run step 3 “Analyze and tag”, then “Find duplicates”."
+msgstr "{0} foto non sono ancora analizzate: esegui il passo 3 «Analizza ed etichetta», poi «Trova doppioni»."
+
+msgid "{0} photos are not analyzed yet: their kind of event is not recognized (run “Analyze and tag”)."
+msgstr "{0} foto non sono ancora analizzate: il loro tipo di evento non si riconosce (esegui «Analizza ed etichetta»)."

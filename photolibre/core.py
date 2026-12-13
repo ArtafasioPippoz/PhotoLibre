@@ -17,7 +17,7 @@ import reverse_geocoder as rg
 from PIL import Image
 import pillow_heif
 
-from photolibre import adjust, convert
+from photolibre import adjust, convert, priority
 from photolibre.i18n import _
 
 pillow_heif.register_heif_opener()
@@ -788,6 +788,13 @@ class Catalog:
         self.conn.execute("UPDATE people SET birthday=? WHERE id=?", (birthday or None, person_id))
         self.conn.commit()
 
+    def clear_birthdays(self) -> int:
+        """Toglie tutti i compleanni salvati (Preferenze > Privacy); ritorna quanti erano."""
+        count = self.conn.execute("UPDATE people SET birthday=NULL WHERE birthday IS NOT NULL "
+                                  "AND birthday <> ''").rowcount
+        self.conn.commit()
+        return count
+
     def add_person(self, name: str | None) -> int:
         return self.conn.execute("INSERT INTO people (name) VALUES (?)", (name,)).lastrowid
 
@@ -1110,10 +1117,13 @@ def analyze_images(catalog: Catalog, src: Path, only_missing: bool,
 
     # Più foto si leggono insieme (decodifica e misure lasciano libero il GIL), mentre
     # il modello calcola gli embedding di quelle già pronte. L'ordine resta quello delle righe.
-    workers = max(2, min(8, (os.cpu_count() or 4) - 1))
+    # Non tutti i core: ne restano per il modello e per la finestra, e meno foto
+    # aperte insieme vogliono dire meno memoria occupata.
+    workers = max(2, min(4, (os.cpu_count() or 4) // 2))
     ahead: deque = deque()
     queue_rows = iter(rows)
-    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="analisi")
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="analisi",
+                              initializer=priority.lower)
     try:
         def fill() -> None:
             while len(ahead) < workers * 3:
@@ -1188,8 +1198,9 @@ def rescore_quality(catalog: Catalog, src: Path,
                 catalog.set_quality(row_id, scores)
         pending.clear()
 
-    workers = max(2, min(6, (os.cpu_count() or 4) - 2))
-    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="qualita")
+    workers = max(2, min(4, (os.cpu_count() or 4) // 2))
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="qualita",
+                              initializer=priority.lower)
     ahead: deque = deque()
     queue_rows = iter(rows)
     try:

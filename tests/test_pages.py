@@ -61,12 +61,22 @@ class PagesTest(unittest.TestCase):
             bottom = last.mapTo(window, last.rect().bottomLeft()).y()
             self.assertLessEqual(bottom, window.height())
 
+    def test_home_hides_the_panel_and_a_page_brings_it_back(self) -> None:
+        with Window() as window:
+            bar = window.sidebar
+            self.assertTrue(bar.select("home"))  # la casetta, come in ChartLibre
+            self.assertFalse(bar.panel_visible)
+            self.assertTrue(bar.button("home").isChecked())
+            bar.select("calendar")
+            self.assertTrue(bar.panel_visible)
+            self.assertFalse(bar.button("home").isChecked())
+
     def test_commands_on_their_page(self) -> None:
         with Window() as window:
             expect = {
                 "folder": ["Export…", "Convert selected…"],
-                "ai": ["Analyze images",
-                       "Fix missing photos…", "Tag with AI", "Find faces",
+                "ai": ["Analyze and tag",
+                       "Fix missing photos…", "Find faces",
                        "Re-check unassigned faces…",
                        # la rotazione, in fondo ad Analizza
                        "Check rotations", "Confirm suggestion", "Rotate 90°", "Leave as is"],
@@ -83,7 +93,8 @@ class PagesTest(unittest.TestCase):
             self.assertNotIn("People…", every)  # niente più finestra Persone
             self.assertNotIn("Find faces", page_buttons(window, "people"))  # è in Analizza
             ai = page_buttons(window, "ai")
-            self.assertEqual(ai.index("Find faces"), ai.index("Tag with AI") + 1)
+            self.assertNotIn("Tag with AI", ai)  # unito ad «Analizza ed etichetta»
+            self.assertLess(ai.index("Analyze and tag"), ai.index("Find faces"))
             self.assertEqual(ai.index("Re-check unassigned faces…"), ai.index("Find faces") + 1)
             # Pannello Persone semplificato: un campo per nome e unione, niente doppioni.
             people = page_buttons(window, "people")
@@ -111,10 +122,12 @@ class PagesTest(unittest.TestCase):
             asked = []
             dialog.delete_faces.connect(lambda: asked.append("faces"))
             dialog.clear_tags.connect(lambda: asked.append("tags"))
-            for button in (dialog.delete_faces_btn, dialog.clear_tags_btn):
+            dialog.clear_birthdays.connect(lambda: asked.append("birthdays"))
+            for button in (dialog.delete_faces_btn, dialog.clear_tags_btn,
+                           dialog.clear_birthdays_btn):
                 self.assertTrue(button.property("danger"))
                 button.click()
-            self.assertEqual(asked, ["faces", "tags"])
+            self.assertEqual(asked, ["faces", "tags", "birthdays"])
 
     def test_removing_commands_are_red(self) -> None:
         # «Clear tags» e «Delete face data…» stanno in Preferenze > Privacy.
@@ -133,10 +146,8 @@ class PagesTest(unittest.TestCase):
 
 
 class AnalyzeTest(unittest.TestCase):
-    def test_ai_tags_queued_after_analysis_and_remembered(self) -> None:
+    def test_ai_tags_always_queued_after_analysis(self) -> None:
         with Window() as window:
-            window.ai_tags_check.setChecked(True)
-            self.assertTrue(prefs.get("window")["ai_tags"])
             window._src = lambda: Path("/nowhere")
             window.catalog = object()
             import photolibre.app as app_module
@@ -705,42 +716,6 @@ class EventsTest(unittest.TestCase):
                               ("Gita (2018-05-01)", "Gita"), ("DCIM", ""), ("100APPLE", ""),
                               ("2019", ""), ("WhatsApp Images", "")):
             self.assertEqual(event_from_folder(folder), event, folder)
-
-    def test_dialog_sets_edited_names(self) -> None:
-        from PIL import Image
-        from photolibre import repository
-        from photolibre.events_dialog import EventsDialog
-        with Window() as window, tempfile.TemporaryDirectory() as tmp:
-            base = Path(tmp) / "card"
-            for folder, colour in (("2023-08 Vacanze Sardegna", "red"), ("DCIM", "blue"),
-                                   ("Natale_2021", "green")):
-                (base / folder).mkdir(parents=True)
-                Image.new("RGB", (40, 30), colour).save(base / folder / "IMG_1.jpg")
-            self.assertTrue(window.open_repository(str(Path(tmp) / "Library"), create=True))
-            repository.import_photos(window.catalog, base, "anno", "{n}", "anno")
-            window.refresh_table()
-            proposals = repository.events_from_folders(window.catalog)
-            self.assertEqual(sorted(p["event"] for p in proposals),
-                             ["Natale", "Vacanze Sardegna"])
-
-            def run(dialog: EventsDialog) -> int:
-                for r in range(dialog.table.rowCount()):
-                    item = dialog.table.item(r, 0)
-                    if item.text() == "Natale":
-                        item.setText("Natale in montagna")
-                return EventsDialog.DialogCode.Accepted
-
-            import photolibre.app as app_module
-            saved = app_module.EventsDialog.exec
-            app_module.EventsDialog.exec = run
-            try:
-                window.events_from_folders()
-            finally:
-                app_module.EventsDialog.exec = saved
-            events = sorted(r[0] for r in window.catalog.conn.execute(
-                "SELECT event FROM photos WHERE event IS NOT NULL"))
-            self.assertEqual(events, ["Natale in montagna", "Vacanze Sardegna"])
-            self.assertEqual(repository.events_from_folders(window.catalog), [])
 
 
 class EnhanceTest(unittest.TestCase):

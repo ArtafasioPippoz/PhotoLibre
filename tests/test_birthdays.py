@@ -74,6 +74,8 @@ class ContactsTest(unittest.TestCase):
                                  "VALUES (1, 0.9, 80, ?)", (group,))
             self.assertEqual(catalog.name_person(group, "Anna"), anna)
             self.assertEqual(catalog.birthdays(), {anna: "--03-01"})
+            self.assertEqual(catalog.clear_birthdays(), 1)  # Preferenze > Privacy
+            self.assertEqual(catalog.birthdays(), {})
 
 
 class OtherFormatsTest(unittest.TestCase):

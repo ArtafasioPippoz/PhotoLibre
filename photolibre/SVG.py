@@ -51,6 +51,8 @@ ICONS: dict[str, str] = {
     "rotate": f'<path d="M19.5 12A7.5 7.5 0 1 1 16 5.6"/><g stroke="{BLUE}" stroke-width="2.2"><path d="M15.2 2.2l1.4 3.7-3.8 1.3"/></g>',
     # calendario con la testata rossa
     "calendar": f'<rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18" stroke="{RED}" stroke-width="2.2"/><path d="M8 2.5v4M16 2.5v4M8 14h2M14 14h2M8 17.5h2"/>',
+    # la casetta: solo le foto, senza pannelli
+    "home": f'<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10" {_FILL}/><path d="M10 20v-5.5h4V20"/>',
     # imbuto, l'interno leggero
     "filter": f'<path d="M3 4h18l-7 8.5V19l-4 2v-8.5z" {_FILL}/>',
     # la bacchetta di ChartLibre

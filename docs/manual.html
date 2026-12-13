@@ -177,8 +177,8 @@
     <b>Import from</b> and choose the folder, card or disk with your photos.</li>
   <li>Press <span class="btn">Import</span> and wait.
     <p class="see">At the bottom you see the counters: imported, discarded, duplicates, and “read N of total”.</p></li>
-  <li>Click <span class="page">Analyze</span>. Tick <b>Then add AI tags</b> and press
-    <span class="btn">Analyze images</span>. It can take a while: you can keep working.</li>
+  <li>Click <span class="page">Analyze</span> and press <span class="btn">Analyze and
+    tag</span>. It can take a while: you can keep working.</li>
   <li>Still in <span class="page">Analyze</span>, press <span class="btn">Find faces</span>.</li>
   <li>Click <span class="page">Duplicates</span>, press <span class="btn">Find duplicates</span>,
     look at the groups, then press <span class="btn">Delete duplicates…</span> and confirm.</li>
@@ -197,7 +197,9 @@
     <span class="page">Duplicates</span>, <span class="page">People</span>,
     <span class="page">Events</span>, <span class="page">Filters</span>,
     <span class="page">Enhance</span>, <span class="page">Undo</span> and, at the bottom,
-    <span class="page">Preferences</span>. Below the bar is the preview of the chosen photo.</li>
+    <span class="page">Preferences</span>. Below the bar is the preview of the chosen photo.
+    At the top, the house <span class="page">Home</span> hides the side panel and leaves only the
+    photos: choose a page to see it again.</li>
   <li><b>At the top</b> is the <b>guide</b>: it explains the page you are on.
     <span class="btn">Back</span> and <span class="btn">Next</span> move between steps; the ✕
     hides it.</li>
@@ -273,8 +275,7 @@
 <p>Here PhotoLibre “looks” at the photos. Everything happens on this computer.</p>
 <ol class="steps">
   <li>Click <span class="page">Analyze</span> on the left.</li>
-  <li>Tick <b>Then add AI tags</b>.</li>
-  <li>Press <span class="btn">Analyze images</span>.
+  <li>Press <span class="btn">Analyze and tag</span>.
     <p class="see">It measures quality, prepares duplicates and search, then recognizes the environment (indoor, sea, mountain…) and counts people.</p></li>
   <li>When it has finished, press <span class="btn">Find faces</span>. You will name the people on
     the <span class="page">People</span> page.</li>
@@ -459,12 +460,12 @@
   <li><b>Birthdays</b>: if you know the year of birth, the name also says the age: “Birthday of
     Luca (40 years)”.</li>
 </ul>
-<p>The boxes below <span class="btn">Smart events…</span> say what to use: <b>Folders</b> (the folder name),
+<p>The boxes below <span class="btn">Smart events…</span> say what to use: <b>Folders</b> (the folder name: “2023-08 Sardinia” gives “Sardinia 2023”),
   <b>Content</b> (what the photos show), <b>Place</b>, <b>People</b>, <b>Birthdays</b>. Untick what you do
   not want; the choice is kept. The explanations of the page’s buttons appear in a tooltip when
   you move the mouse over them.</p>
 <ol class="steps">
-  <li>First press <span class="btn">Analyze images</span> on <span class="page">Analyze</span>
+  <li>First press <span class="btn">Analyze and tag</span> on <span class="page">Analyze</span>
     (it is needed to recognize what the photos show).</li>
   <li>On <span class="page">Events</span> press <span class="btn">Smart events…</span>. With
     photos selected only those count, otherwise every photo without an event.
@@ -533,12 +534,6 @@
 <div class="tip">Give the ticket file a clear name, for example “2023 Pink Floyd Legend.pdf”: if
   the ticket puts the title of the show before the artist, PhotoLibre uses the line it finds in
   the file name.</div>
-<h3>Events from folder names</h3>
-<ol class="steps">
-  <li>On <span class="page">Events</span> press <span class="btn">Events from folder names…</span>.
-    <p class="see">“2023-08 Sardinia” becomes the event “Sardinia”.</p></li>
-  <li>Untick the folders you do not want, double-click a name to change it, then confirm.</li>
-</ol>
 <h3>Place of photos without GPS</h3>
 <ol class="steps">
   <li>Select the photos.</li>
@@ -630,7 +625,7 @@
   <tr><td>Editing</td><td>whether the Enhance tools create a new image or modify the photo</td></tr>
   <tr><td>Environment</td><td>the model that recognizes indoor, sea, mountain</td></tr>
   <tr><td>People</td><td>the model that counts people and the face thresholds</td></tr>
-  <tr><td>Privacy</td><td><b>Delete face data…</b> and <b>Clear tags</b></td></tr>
+  <tr><td>Privacy</td><td><b>Delete face data…</b>, <b>Clear tags</b> and <b>Delete birthdays…</b></td></tr>
   <tr><td>Storage</td><td>the thumbnail cache (see below)</td></tr>
 </table>
 <h3>Storage: the thumbnail cache</h3>
@@ -663,7 +658,8 @@
 <p>PhotoLibre works <b>entirely on this computer</b>: analysis, tags, faces and search send your
   photos to nobody. Internet is needed only to download the AI models the first time. To delete
   what PhotoLibre knows about people: <span class="page">Preferences</span> › Privacy ›
-  <span class="btn">Delete face data…</span>.</p>
+  <span class="btn">Delete face data…</span>; the birthdays with
+  <span class="btn">Delete birthdays…</span> on the same page.</p>
 
 <h2 id="keys">Useful keys</h2>
 <table>
