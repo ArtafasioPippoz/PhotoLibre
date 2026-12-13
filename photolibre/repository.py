@@ -982,6 +982,31 @@ def restore_faces_into_library(catalog: core.Catalog, ids: list[int], settings: 
     return count
 
 
+def fix_eyes_into_library(catalog: core.Catalog, ids: list[int], settings: dict,
+                          progress: Progress = None) -> dict:
+    """Toglie gli occhi rossi alle foto indicate (red_eye): un file nuovo accanto a ciascuna,
+    nella libreria. `settings` ha strength. Ritorna: done, unchanged, failed, pairs."""
+    from photolibre import red_eye, tools
+
+    count = {"done": 0, "unchanged": 0, "failed": 0, "pairs": []}
+    for i, row_id in enumerate(ids, 1):
+        row = catalog.row(row_id)
+        if row is None:
+            continue
+        if progress and progress(i, len(ids), row["file_name"]) is False:
+            break
+        try:
+            target = red_eye.fix_file(Path(row["src_path"]), row["rotation"] or 0, **settings)
+            count["pairs"].append((row_id, add_derived(catalog, row, target)))
+            count["done"] += 1
+        except tools.NothingToDo:
+            count["unchanged"] += 1
+        except Exception as exc:
+            count["failed"] += 1
+            print(_("Red eyes not removed in {0}: {1}").format(row["src_path"], exc))
+    return count
+
+
 def correct_into_library(catalog: core.Catalog, ids: list[int], kind: str,
                          progress: Progress = None) -> dict:
     """Raddrizza, migliora o pulisce (tools.OPERATIONS) le foto indicate: un file nuovo

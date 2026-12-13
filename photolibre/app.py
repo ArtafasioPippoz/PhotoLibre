@@ -40,7 +40,7 @@ from photolibre.export_dialog import ExportDialog
 from photolibre.people_window import PeopleWindow
 from photolibre.preferences import PreferencesDialog
 from photolibre.viewer import PhotoViewer
-from photolibre import background, cloud, face_restore, i18n, repository, upscale
+from photolibre import background, cloud, face_restore, i18n, red_eye, repository, upscale
 from photolibre import tools
 from photolibre.i18n import _
 
@@ -969,16 +969,28 @@ class MainWindow(QMainWindow):
                          _("Sharper faces in blurry or damaged photos"),
                          self.restore_faces_selected,
                          _("Restores the faces of the selected photos with GFPGAN")),
-            self._slider(_("Mix with the original"), "face_strength", "strength", "%",
+            self._slider(_("Mix with the original"), "face_strength", face_restore, "strength", "%",
                          _("How much of the restored face goes into the result: 0 keeps the "
                            "original, 100 uses the whole restoration.")),
-            self._slider(_("Edge softness"), "face_softness", "softness", " px",
+            self._slider(_("Edge softness"), "face_softness", face_restore, "softness", " px",
                          _("How soft the edge of the restored area is: more px, softer "
                            "transition.")),
-            self._slider(_("Face outline"), "face_size", "size", "%",
+            self._slider(_("Face outline"), "face_size", face_restore, "size", "%",
                          _("Size of the area restored around each face: larger includes more "
                            "hair and background.")),
             face_note)
+        eye_note = _label(_("Lowers the red of the eyes found in the photos (flash). A new file "
+                            "is saved next to the original, which is not changed."), muted="true")
+        eye_note.setWordWrap(True)
+        panel.section(
+            _("Red eyes"),
+            sidebar.tool("enhance", "#C0392B", _("Remove red eyes…"),
+                         _("Flash reflections in the eyes of the selected photos"),
+                         self.fix_eyes_selected,
+                         _("Works on the eyes the face detector finds")),
+            self._slider(_("Strength"), "eye_strength", red_eye, "strength", "%",
+                         _("How much of the red is removed: 100 removes all of it.")),
+            eye_note)
         note = _label(_("From files with several images (burst HEIC, MPO) saves the others "
                         "as name_2.jpg, name_3.jpg… next to it, in the library."), muted="true")
         note.setWordWrap(True)
@@ -1208,10 +1220,10 @@ class MainWindow(QMainWindow):
                             catalog, ids, factor, tick),
                         finished)
 
-    def _slider(self, text: str, key: str, setting: str, unit: str, tip: str) -> QWidget:
-        """Un cursore intero per un parametro del restauro dei volti: il valore si salva
-        in `conversion` (preferenze) e si legge da `restore_faces_selected`."""
-        low, high = face_restore.LIMITS[setting]
+    def _slider(self, text: str, key: str, module, setting: str, unit: str, tip: str) -> QWidget:
+        """Un cursore intero per un parametro di un restauro (`module` ha LIMITS e DEFAULTS):
+        il valore si salva in `conversion` (preferenze) e si legge dal comando che lo usa."""
+        low, high = module.LIMITS[setting]
         box = QWidget()
         box.setToolTip(tip)
         row = QHBoxLayout(box)
@@ -1219,7 +1231,7 @@ class MainWindow(QMainWindow):
         name = QLabel(text)
         slider = QSlider(Qt.Orientation.Horizontal)
         slider.setRange(int(low), int(high))
-        slider.setValue(int(self.conversion.get(key, face_restore.DEFAULTS[setting])))
+        slider.setValue(int(self.conversion.get(key, module.DEFAULTS[setting])))
         value = QLabel()
         value.setMinimumWidth(48)
 
@@ -1263,6 +1275,35 @@ class MainWindow(QMainWindow):
 
         self._start_job(_("Loading model…"), _("Restoring faces"),
                         lambda catalog, tick: repository.restore_faces_into_library(
+                            catalog, ids, settings, tick),
+                        finished)
+
+    def fix_eyes_selected(self) -> None:
+        if self._job_running() or not self._src():
+            return
+        ids = self.selected_ids()
+        if not ids:
+            self.status.setText(_("Select the photos whose red eyes to remove first."))
+            return
+        settings = {"strength": self.conversion.get("eye_strength", red_eye.DEFAULTS["strength"])}
+
+        def finished(result, stopped, error) -> None:
+            self.refresh_table()
+            if error:
+                QMessageBox.critical(self, _("Remove red eyes"), str(error))
+                return
+            message = _("Red eyes removed in {0} photos.").format(result["done"])
+            if result["unchanged"]:
+                message += _(" No red eyes found in {0}.").format(result["unchanged"])
+            if result["failed"]:
+                message += _(" Errors: {0}.").format(result["failed"])
+            if stopped:
+                message = _("Stopped. {0}").format(message)
+            self.status.setText(message)
+            self._after_derived(_("Remove red eyes"), result["pairs"])
+
+        self._start_job(_("Loading faces…"), _("Removing red eyes"),
+                        lambda catalog, tick: repository.fix_eyes_into_library(
                             catalog, ids, settings, tick),
                         finished)
 

@@ -36,7 +36,7 @@ DEFAULTS: dict[str, dict] = {
     # Sotto "bad" la foto è brutta (rosso), sotto "fair" bruttina (arancione), poi bella (blu).
     "quality": {"bad": 40, "fair": 70, "similar": 94},
     "conversion": {"jpeg_quality": 92, "extract_frames": False, "face_strength": 75,
-                   "face_softness": 20, "face_size": 100},
+                   "face_softness": 20, "face_size": 100, "eye_strength": 80},
     # Volti, in percentuale: "match" per riconoscere una persona, "detect" per trovare un volto.
     "faces": {"match": 50, "detect": 70},
     # Che cosa propone la pulizia, e se i file tolti vanno nel cestino del repository.
