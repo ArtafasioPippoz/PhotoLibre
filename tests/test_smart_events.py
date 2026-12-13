@@ -42,14 +42,14 @@ class Photos:
         self.rows, self.vectors, self.people = [], {}, {}
 
     def add(self, when: str, n: int = 4, city=None, folder="/x/DCIM", vector=None,
-            minutes: int = 10, source="EXIF", person=None) -> list[int]:
+            minutes: int = 10, source="EXIF", person=None, country=None) -> list[int]:
         start = dt.datetime.fromisoformat(when)
         ids = []
         for k in range(n):
             photo_id = len(self.rows) + 1
             self.rows.append({
                 "id": photo_id, "date_taken": str(start + dt.timedelta(minutes=k * minutes)),
-                "date_source": source, "city": city, "country_code": "IT" if city else None,
+                "date_source": source, "city": city, "country_code": country or ("IT" if city else None),
                 "origin_dir": folder, "event": None})
             if vector is not None:
                 self.vectors[photo_id] = vector
@@ -111,6 +111,34 @@ class SmartEventsTest(unittest.TestCase):
         self.assertEqual(names, ["Trip 2022", "Concert 2023"])  # né luogo né cartella
         names = [x["name"] for x in p.propose(home=set(), use={"folders", "place"})]
         self.assertEqual(names, ["Gita a Pisa 2022", "Brescia 2023"])
+
+    def test_holidays_from_the_date(self) -> None:
+        self.assertEqual([se.easter(y) for y in (2024, 2025, 2026)],
+                         [dt.date(2024, 3, 31), dt.date(2025, 4, 20), dt.date(2026, 4, 5)])
+        p = Photos()
+        p.add("2023-12-25 12:00", city="Agrate", vector=EVERYDAY)  # a casa, niente di speciale
+        p.add("2023-12-31 23:30", city="Agrate", vector=kind("party"))  # Capodanno del 2024
+        p.add("2024-04-01 12:00", city="Lecco", vector=kind("mountains"))  # Pasquetta
+        p.add("2024-08-15 12:00", city="Rimini", vector=kind("sea"))
+        p.add("2024-12-25 21:00", city="Milano", vector=kind("concert"))  # resta un concerto
+        names = [x["name"] for x in p.propose(home={"Agrate"})]
+        self.assertEqual(names, ["Christmas in Agrate 2023", "New Year's Eve in Agrate 2024",
+                                 "Easter Monday in Lecco 2024", "Ferragosto in Rimini 2024",
+                                 "Concert in Milano 2024"])
+
+    def test_holiday_abroad_joins_the_days(self) -> None:
+        p = Photos()
+        p.add("2023-01-10 12:00", n=40, city="Agrate")  # casa: l'Italia
+        p.add("2024-07-01 10:00", city="Barcelona", country="ES", vector=kind("trip"))
+        p.add("2024-07-02 10:00", city="Valencia", country="ES", vector=kind("sea"))
+        p.add("2024-07-03 10:00", n=6, city="Barcelona", country="ES", vector=EVERYDAY)
+        p.add("2024-07-04 21:00", city="Madrid", country="ES", vector=kind("concert"))
+        p.add("2024-09-04 21:00", city="Madrid", country="ES", vector=kind("concert"))
+        found = p.propose(home={"Agrate"})
+        # i giorni di fila in Spagna sono una vacanza sola, anche in città diverse; un
+        # concerto all'estero, da solo, resta un concerto
+        self.assertEqual([(x["name"], len(x["ids"])) for x in found],
+                         [("Holiday in Barcelona 2024", 18), ("Concert in Madrid 2024", 4)])
 
     def test_same_name_gets_the_year_and_existing_names_are_kept_apart(self) -> None:
         p = Photos()

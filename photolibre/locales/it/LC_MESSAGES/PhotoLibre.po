@@ -4145,3 +4145,27 @@ msgstr "Come scaricare i PDF"
 
 msgid "Opens the manual: how to download the PDFs from the TicketOne site"
 msgstr "Apre il manuale: come scaricare i PDF dal sito TicketOne"
+
+msgid "Easter"
+msgstr "Pasqua"
+
+msgid "Easter Monday"
+msgstr "Pasquetta"
+
+msgid "Ferragosto"
+msgstr "Ferragosto"
+
+msgid "Holiday in {0}"
+msgstr "Vacanza a {0}"
+
+msgid "New Year's Eve"
+msgstr "Capodanno"
+
+msgid "abroad"
+msgstr "all’estero"
+
+msgid "from the date"
+msgstr "dalla data"
+
+msgid "{0} years"
+msgstr "{0} anni"

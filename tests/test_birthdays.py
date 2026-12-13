@@ -154,7 +154,7 @@ class SmartBirthdayTest(unittest.TestCase):
         days = {1: "2010-04-09", 2: "--06-10"}
         found = [(x["name"], x["by_date"]) for x in p.propose(home={"Agrate"}, birthdays=days)]
         self.assertEqual(found, [("Concert in Brescia 2023", False),
-                                 ("Birthday of Alessandro in Agrate 2024", True),
+                                 ("Birthday of Alessandro (14 years) in Agrate 2024", True),
                                  ("Birthday of Bruno in Agrate 2025", False)])
 
 

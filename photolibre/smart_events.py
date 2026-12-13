@@ -97,7 +97,7 @@ def _taken(row) -> dt.datetime | None:
         return None
 
 
-def groups(rows, home: set[str] = frozenset()) -> list[list]:
+def groups(rows, home: set[str] = frozenset(), country: str | None = None) -> list[list]:
     """Le foto con la data della fotocamera, in ordine di tempo, divise dove tra due
     scatti passano più di GAP ore; i giorni di fila nello stesso posto fuori casa
     restano insieme. Solo i gruppi di almeno MIN_PHOTOS foto."""
@@ -113,7 +113,91 @@ def groups(rows, home: set[str] = frozenset()) -> list[list]:
         last = taken
     if current:
         found.append(current)
-    return [g for g in merge_trips(found, home) if len(g) >= MIN_PHOTOS]
+    return [g for g in merge_trips(found, home, country) if len(g) >= MIN_PHOTOS]
+
+
+def home_country(rows) -> str | None:
+    """Il paese dove sono state scattate più foto: fuori di lì è una vacanza."""
+    countries = Counter(r["country_code"] for r in rows if r["country_code"]
+                        and _taken(r) is not None)
+    return countries.most_common(1)[0][0] if countries else None
+
+
+def _country(group) -> str | None:
+    return _most_common((r["country_code"] for r in group), 0.5, len(group))
+
+
+def _abroad(group, country: str | None) -> bool:
+    here = _most_common((r["country_code"] for r in group if r["country_code"]), 0.5,
+                        sum(1 for r in group if r["country_code"]))
+    return bool(country and here and here != country)
+
+
+def _main_city(group) -> str | None:
+    """La città con più foto, anche se non è la metà (una vacanza in giro)."""
+    cities = Counter(r["city"] for r in group if r["city"])
+    return cities.most_common(1)[0][0] if cities else None
+
+
+# ----------------------------------------------------------------------
+# Feste a data fissa (e Pasqua, calcolata): il nome viene dalla data
+# ----------------------------------------------------------------------
+
+HOLIDAYS = {"christmas": _("Christmas"), "new_year": _("New Year's Eve"),
+            "ferragosto": _("Ferragosto"), "easter": _("Easter"),
+            "easter_monday": _("Easter Monday")}
+#: Una festa prende il posto di questi tipi; un concerto, un matrimonio, un compleanno
+#: restano quello che sono.
+HOLIDAY_OVER = {None, "party", "dinner", "christmas", "sea", "mountains", "snow", "trip",
+                "museum", "zoo", "fair"}
+
+
+def easter(year: int) -> dt.date:
+    """La domenica di Pasqua (calendario gregoriano, algoritmo di Meeus)."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month, day = divmod(h + l - 7 * m + 114, 31)
+    return dt.date(year, month, day + 1)
+
+
+def holiday(day: dt.date) -> str | None:
+    """La festa di quel giorno: christmas (24-26/12), new_year (31/12-1/1), ferragosto
+    (15/8), easter, easter_monday; altrimenti None."""
+    if day.month == 12 and 24 <= day.day <= 26:
+        return "christmas"
+    if (day.month, day.day) in ((12, 31), (1, 1)):
+        return "new_year"
+    if (day.month, day.day) == (8, 15):
+        return "ferragosto"
+    sunday = easter(day.year)
+    if day == sunday:
+        return "easter"
+    if day == sunday + dt.timedelta(days=1):
+        return "easter_monday"
+    return None
+
+
+def _holiday_of(group) -> tuple[str, int] | None:
+    """La festa dei giorni del gruppo (al massimo tre: non una vacanza lunga) e l'anno
+    del nome: il Capodanno è dell'anno che comincia."""
+    # dopo mezzanotte (fino alle 6) è ancora la sera prima, tranne a Capodanno
+    days = sorted({_taken(r).date() for r in group})
+    if len(days) > 3:
+        return None
+    found = Counter(h for day in days if (h := holiday(day)))
+    if not found:
+        return None
+    key = found.most_common(1)[0][0]
+    year = days[0].year
+    if key == "new_year" and days[0].month == 12:
+        year += 1
+    return key, year
 
 
 def home_cities(rows) -> set[str]:
@@ -128,16 +212,21 @@ def _city(group) -> str | None:
     return _most_common((r["city"] for r in group), 0.5, len(group))
 
 
-def merge_trips(found: list[list], home: set[str]) -> list[list]:
-    """Unisce i giorni di fila passati nello stesso posto fuori casa: una vacanza al
-    mare è un evento, non uno al giorno."""
+def merge_trips(found: list[list], home: set[str], country: str | None = None) -> list[list]:
+    """Unisce i giorni di fila passati nello stesso posto fuori casa (una vacanza al
+    mare è un evento, non uno al giorno), e all'estero anche in posti diversi (un
+    giro in Spagna è una vacanza sola)."""
     merged: list[list] = []
     for group in found:
         if merged:
             before = merged[-1]
             city = _city(group)
-            if (city and city not in home and city == _city(before)
-                    and _taken(group[0]) - _taken(before[-1]) <= TRIP_GAP):
+            near = _taken(group[0]) - _taken(before[-1]) <= TRIP_GAP
+            same_place = city and city not in home and city == _city(before)
+            # le foto senza GPS in mezzo a una vacanza all'estero ne fanno parte
+            unknown = not any(r["country_code"] for r in group)
+            if near and (same_place or (_abroad(before, country)
+                                        and (unknown or _abroad(group, country)))):
                 before.extend(group)
                 continue
         merged.append(list(group))
@@ -176,6 +265,23 @@ BIRTHDAY_OVER = {None, "party", "dinner"}
 PARTY_SLACK = 7
 
 
+#: All'estero questi tipi restano quello che sono; gli altri diventano «Vacanza a …».
+ABROAD_KEEP = {"concert", "wedding", "ceremony", "graduation", "birthday", "match"}
+
+
+def _age(person: str | None, group, people, birthdays, start: dt.datetime) -> int | None:
+    """Gli anni che compie `person`, se si sa l'anno di nascita."""
+    if not person or not birthdays:
+        return None
+    pid = next((pid for r in group for pid, name in people.get(r["id"], []) if name == person),
+               None)
+    born = birthdays.get(pid, "") if pid is not None else ""
+    if not born[:4].isdigit():
+        return None
+    age = start.year - int(born[:4])
+    return age if 0 < age < 120 else None
+
+
 def _birthday_person(group, people, birthdays, slack: int):
     """Chi compie gli anni nei giorni del gruppo (entro `slack` giorni) ed è nelle
     foto: (id, nome) di quello che c'è di più, o None."""
@@ -209,12 +315,17 @@ def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
             folder_name, taken_names: set[str] = frozenset(),
             home: set[str] | None = None,
             birthdays: dict[int, str] | None = None,
-            use: set[str] | frozenset = frozenset(SOURCES)) -> list[dict]:
+            use: set[str] | frozenset = frozenset(SOURCES),
+            country: str | None = None) -> list[dict]:
     """Le proposte: [{name, ids, start, end, kind, share, city, country, folder,
     person}]. `folder_name(cartella)` dà l'evento dal nome della cartella (o "");
     `taken_names`: i nomi già usati, per non unire per sbaglio due eventi diversi;
     `home`: le città di casa (senza, si ricavano da `rows`); `use`: da cosa dedurli
-    (SOURCES: nomi delle cartelle, cosa mostrano le foto, luogo, persone, compleanni)."""
+    (SOURCES: nomi delle cartelle, cosa mostrano le foto, luogo, persone, compleanni);
+    `country`: il paese di casa (senza, quello con più foto in `rows`)."""
+    country = home_country(rows) if country is None else country
+    if "place" not in use:
+        country = None
     if "kind" not in use:
         vectors = {}
     if "people" not in use:
@@ -224,11 +335,11 @@ def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
     labels = {key: name for key, name, _unused in KINDS}
     home = home_cities(rows) if home is None else home
     proposals = []
-    for group in groups(rows, home):
+    for group in groups(rows, home, country):
         total = len(group)
         kind, share = guess_kind([vectors[r["id"]] for r in group if r["id"] in vectors])
         city = _city(group) if "place" in use else None
-        country = _most_common((r["country_code"] for r in group), 0.5, total)
+        here = _country(group)
         folder = _most_common((r["origin_dir"] for r in group), FOLDER_SHARE, total)
         from_folder = folder_name(Path(folder).name) if folder and "folders" in use else ""
         person = None
@@ -247,25 +358,40 @@ def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
             with_faces = [people[r["id"]] for r in group if people.get(r["id"])]
             names = [name for faces in with_faces for _pid, name in faces if name]
             person = _most_common(names, PERSON_SHARE, len(with_faces)) if with_faces else None
+        start = _taken(group[0])
+        age = _age(person, group, people, birthdays, start) if kind == "birthday" else None
+        abroad = _abroad(group, country)
+        party = _holiday_of(group) if kind in HOLIDAY_OVER and not by_date else None
         if from_folder:
             name = from_folder  # il nome che hai dato tu alla cartella vale più di un'ipotesi
+        elif abroad and kind not in ABROAD_KEEP and (place := _main_city(group)):
+            name = _("Holiday in {0}").format(place)  # all'estero: una vacanza
+            city = place
+            kind = "holiday"
+        elif party:
+            name = HOLIDAYS[party[0]]  # Natale, Capodanno: dalla data
+            kind = party[0]
         elif kind in PLACE_KINDS and city:
             name = city  # al mare, in montagna: conta dove («Rimini 2023»)
         elif kind:
             name = labels[kind]
             if person:
                 name = _("{0} of {1}").format(name, person.split()[0])  # il nome di battesimo
+                if age:
+                    name = f"{name} ({_('{0} years').format(age)})"
             if city:
                 name = _("{0} in {1}").format(name, city)
         elif city and city not in home and total >= MIN_PLACE_ONLY:
             name = city  # una giornata fuori casa, senza un tipo riconosciuto
         else:
             continue  # una giornata qualsiasi: non è un evento
-        start, end = _taken(group[0]), _taken(group[-1])
-        name = full_name(name, city, start)
+        end = _taken(group[-1])
+        # il Capodanno porta l'anno che comincia
+        name = full_name(name, city, start if not party or from_folder
+                         else dt.datetime(party[1], 1, 1))
         proposals.append({
             "name": name, "ids": [r["id"] for r in group], "start": start, "end": end,
-            "kind": kind, "share": share, "city": city, "country": country,
+            "kind": kind, "share": share, "city": city, "country": here,
             "folder": folder, "person": person, "from_folder": bool(from_folder),
             "by_date": by_date})
     _unique_names(proposals, taken_names)
@@ -301,6 +427,10 @@ def why(p: dict) -> str:
     parts = []
     if p.get("by_date"):
         parts.append(_("birthday on that day"))
+    elif p["kind"] == "holiday":
+        parts.append(_("abroad"))
+    elif p["kind"] in HOLIDAYS and p["kind"] not in labels:
+        parts.append(_("from the date"))
     elif p["kind"]:
         parts.append(f"{labels[p['kind']].lower()} {p['share']:.0%}")
     if p["person"]:

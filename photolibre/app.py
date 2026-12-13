@@ -2848,7 +2848,8 @@ class MainWindow(QMainWindow):
             proposals = smart_events.propose(
                 rows, vectors, catalog.photo_people(), repository.event_from_folder,
                 {n for n, count in repository.events(catalog).items() if count} - set(old),
-                smart_events.home_cities(every), catalog.birthdays(), use)
+                smart_events.home_cities(every), catalog.birthdays(), use,
+                smart_events.home_country(every))
             return {"proposals": proposals, "analyzed": len(vectors), "rows": len(rows),
                     "photos": {r["id"]: (r["src_path"], r["rotation"] or 0) for r in rows}}
 
