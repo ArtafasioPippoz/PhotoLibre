@@ -766,7 +766,7 @@ def event_from_folder(name: str) -> str:
 def set_event(catalog: core.Catalog, ids: list[int], event: str,
               progress: Progress = None) -> dict:
     """Assegna l'evento (vuoto: lo toglie) alle foto indicate e le sposta nella cartella
-    corrispondente: 2025/2025-07-15… passa da 2025 a 2025-concerto.
+    corrispondente: 2025/2025-07-15… passa da 2025 a 2025/Concerto.
 
     Ritorna i conteggi changed, failed, e in `errors` i motivi dei primi errori.
     """
@@ -780,35 +780,80 @@ def set_event(catalog: core.Catalog, ids: list[int], event: str,
         if progress and progress(i, len(ids), row["file_name"]) is False:
             break
         try:
-            path = Path(row["src_path"])
-            old = path.parent.relative_to(root).as_posix()
-            folder = core.event_folder(old, row["event"] or "", event)
-            target = path
-            if folder != old:
-                (root / folder).mkdir(parents=True, exist_ok=True)
-                target = core.unique_path(root / folder / path.name)
-                shutil.move(path, target)
-            try:
-                with catalog.conn:
-                    catalog.conn.execute(
-                        "UPDATE photos SET event=?, dest_folder=?, src_path=?, file_name=? "
-                        "WHERE id=?",
-                        (event or None, folder, str(target), target.name, row_id))
-            except BaseException:
-                if target != path:
-                    shutil.move(target, path)
-                raise
-            if target != path:
-                try:
-                    path.parent.rmdir()  # solo se è rimasta vuota
-                except OSError:
-                    pass
+            old = Path(row["src_path"]).parent.relative_to(root).as_posix()
+            year = core.event_year(row["date_taken"], row["date_source"], event)
+            _move_photo(catalog, root, row,
+                        core.event_folder(old, row["event"] or "", event, year), event)
             count["changed"] += 1
         except Exception as exc:
             count["failed"] += 1
             if len(count["errors"]) < 5:
                 count["errors"].append(f"{row['file_name']}: {exc}")
             print(_("Event not set for {0}: {1}").format(row["src_path"], exc))
+    return count
+
+
+def _move_photo(catalog: core.Catalog, root: Path, row, folder: str, event: str) -> None:
+    """Sposta la foto nella cartella (relativa alla libreria) e segna evento e percorso;
+    se il catalogo non si aggiorna, il file torna dov'era."""
+    path = Path(row["src_path"])
+    target = path
+    if folder != path.parent.relative_to(root).as_posix():
+        (root / folder).mkdir(parents=True, exist_ok=True)
+        target = core.unique_path(root / folder / path.name)
+        shutil.move(path, target)
+    try:
+        with catalog.conn:
+            catalog.conn.execute(
+                "UPDATE photos SET event=?, dest_folder=?, src_path=?, file_name=? WHERE id=?",
+                (event or None, folder, str(target), target.name, row["id"]))
+    except BaseException:
+        if target != path:
+            shutil.move(target, path)
+        raise
+    if target != path:
+        try:
+            path.parent.rmdir()  # solo se è rimasta vuota
+        except OSError:
+            pass
+
+
+def side_event_folders(catalog: core.Catalog) -> dict[int, str]:
+    """Le foto in cartelle d'evento fatte accanto all'anno (2025-Concerto): id -> la
+    cartella dentro l'anno dove vanno (2025/Concerto)."""
+    root = root_of(catalog)
+    found = {}
+    for row in catalog.conn.execute(
+            "SELECT id, src_path, event FROM photos WHERE event IS NOT NULL AND event <> ''"):
+        try:
+            folder = Path(row["src_path"]).parent.relative_to(root).as_posix()
+        except ValueError:
+            continue
+        nested = core.nested_event_folder(folder, row["event"])
+        if nested:
+            found[row["id"]] = nested
+    return found
+
+
+def nest_event_folders(catalog: core.Catalog, progress: Progress = None) -> dict:
+    """Porta le cartelle d'evento accanto all'anno dentro l'anno: 2025-Concerto ->
+    2025/Concerto. Ritorna i conteggi moved, failed e i primi errori."""
+    root = root_of(catalog)
+    moves = side_event_folders(catalog)
+    count = {"moved": 0, "failed": 0, "errors": []}
+    for i, (row_id, folder) in enumerate(moves.items(), 1):
+        row = catalog.row(row_id)
+        if row is None:
+            continue
+        if progress and progress(i, len(moves), row["file_name"]) is False:
+            break
+        try:
+            _move_photo(catalog, root, row, folder, row["event"])
+            count["moved"] += 1
+        except Exception as exc:
+            count["failed"] += 1
+            if len(count["errors"]) < 5:
+                count["errors"].append(f"{row['file_name']}: {exc}")
     return count
 
 

@@ -303,13 +303,46 @@ def render_name(template: str, date: dt.datetime, city: str | None, counter: int
     return text.strip("-_ ") or _("photo")
 
 
-def event_folder(folder: str, old: str, new: str) -> str:
+def event_folder(folder: str, old: str, new: str, year: int | None = None) -> str:
     """La cartella di una foto che passa dall'evento `old` a `new` (vuoto: nessuno).
-    Il nome si aggiunge all'ultima cartella: 2025/2025-05-concerto."""
-    suffix = f"-{_safe(old)}"
-    if _safe(old) and folder.endswith(suffix):
-        folder = folder[:-len(suffix)]
-    return f"{folder}-{_safe(new)}" if _safe(new) else folder
+    L'evento sta sempre dentro l'anno: 2025 -> 2025/Concerto; con i mesi si aggiunge alla
+    cartella del mese: 2025/2025-05 -> 2025/2025-05-Concerto. Una foto fuori dalle
+    cartelle degli anni (senza data, nella radice) va nell'anno `year`, se si sa;
+    altrimenti l'evento sta dentro la sua cartella (Old_photos/Gita), mai accanto agli
+    anni. Le cartelle fatte prima accanto all'anno (2025-Concerto) si riconoscono ancora."""
+    old, new = _safe(old), _safe(new)
+    if old:
+        for suffix in (f"/{old}", f"-{old}"):
+            if folder.endswith(suffix) and len(folder) > len(suffix):
+                folder = folder[:-len(suffix)]
+                break
+    if not new:
+        return folder
+    if re.fullmatch(r"\d{4}", folder):
+        return f"{folder}/{new}"
+    if re.match(r"\d{4}/", folder):
+        return f"{folder}-{new}"  # la cartella del mese, già dentro l'anno
+    if year:
+        return f"{year:04d}/{new}"
+    return f"{folder or UNDATED_FOLDER}/{new}"
+
+
+def event_year(date_taken: str | None, date_source: str | None, event: str) -> int | None:
+    """L'anno in cui mettere la cartella dell'evento di una foto fuori dalle cartelle
+    degli anni: quello della data di scatto, se vera, altrimenti quello nel nome."""
+    if date_taken and date_source == "EXIF" and re.match(r"\d{4}", date_taken):
+        return int(date_taken[:4])
+    match = re.search(r"\b(1[89]\d\d|20\d\d)\b", event or "")
+    return int(match.group(1)) if match else None
+
+
+def nested_event_folder(folder: str, event: str) -> str | None:
+    """La cartella dentro l'anno per una fatta accanto all'anno (2025-Concerto ->
+    2025/Concerto); None se è già a posto o non è una cartella d'evento."""
+    match = re.fullmatch(r"(\d{4})-(.+)", folder)
+    if not match or not _safe(event) or match.group(2) != _safe(event):
+        return None
+    return f"{match.group(1)}/{match.group(2)}"
 
 
 def plan_destination(date: dt.datetime, ext: str, city: str | None, layout: str,
