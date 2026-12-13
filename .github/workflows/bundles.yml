@@ -87,7 +87,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Anche se un sistema non riesce: si pubblica quello che è stato costruito.
+    if: startsWith(github.ref, 'refs/tags/v') && !cancelled()
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -107,12 +108,13 @@ jobs:
         # Così i link .../releases/latest/download/<nome> del README restano validi.
         run: |
           cd packages
-          mv ./*-macos-arm64.dmg PhotoLibre-Mac.dmg
-          mv ./*-macos-arm64-portable.zip PhotoLibre-Mac-Portable.zip
-          mv ./*-windows-x86_64-setup.exe PhotoLibre-Windows-Setup.exe
-          mv ./*-windows-x86_64-portable.zip PhotoLibre-Windows-Portable.zip
-          mv ./*-linux-x86_64-installer.run PhotoLibre-Linux-Installer.run
-          mv ./*-linux-x86_64-portable.tar.gz PhotoLibre-Linux-Portable.tar.gz
+          rename() { for f in $1; do [ -e "$f" ] && mv "$f" "$2"; done; true; }
+          rename "*-macos-arm64.dmg" PhotoLibre-Mac.dmg
+          rename "*-macos-arm64-portable.zip" PhotoLibre-Mac-Portable.zip
+          rename "*-windows-x86_64-setup.exe" PhotoLibre-Windows-Setup.exe
+          rename "*-windows-x86_64-portable.zip" PhotoLibre-Windows-Portable.zip
+          rename "*-linux-x86_64-installer.run" PhotoLibre-Linux-Installer.run
+          rename "*-linux-x86_64-portable.tar.gz" PhotoLibre-Linux-Portable.tar.gz
           ls -l
 
       - uses: softprops/action-gh-release@v3
