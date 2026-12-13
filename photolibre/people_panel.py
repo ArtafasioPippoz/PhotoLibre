@@ -93,9 +93,10 @@ class PeoplePanel:
         self.birthday_edit.editingFinished.connect(self.apply_birthday)
         self.contacts_btn = sidebar.button(
             _("Birthdays from contacts…"), self.import_contacts,
-            _("Reads a contacts file (.vcf, exported from Contacts on the Mac, Google "
-              "Contacts or the phone) and gives the birthdays to the people with the same "
-              "name. The file is read on this computer"), quiet=True)
+            _("Reads a contacts file and gives the birthdays to the people with the same "
+              "name: vCard (.vcf), Contacts archive of the Mac (.abbu), Outlook or Google "
+              "CSV, Windows contacts (.contact). The file is read on this computer"),
+            quiet=True)
         self.discard_btn = sidebar.button(
             _("Discard person"), self.discard,
             _("Unknown or not interesting: hidden, and similar faces found later go with "
@@ -396,12 +397,11 @@ class PeoplePanel:
             return
         path, _filter = QFileDialog.getOpenFileName(
             self.people, _("Choose the contacts file"), str(Path.home()),
-            _("Contacts (*.vcf *.vcard)"))
+            _("Contacts ({0})").format(birthdays.FILE_TYPES))
         if not path:
             return
         try:
-            contacts = birthdays.read_vcf(Path(path).read_text(encoding="utf-8",
-                                                               errors="replace"))
+            contacts = birthdays.read_file(Path(path))
         except OSError as exc:
             QMessageBox.warning(self.people, _("Birthdays from contacts"), str(exc))
             return

@@ -76,6 +76,61 @@ class ContactsTest(unittest.TestCase):
             self.assertEqual(catalog.birthdays(), {anna: "--03-01"})
 
 
+class OtherFormatsTest(unittest.TestCase):
+    def test_outlook_and_google_csv(self) -> None:
+        # Outlook in inglese: mese/giorno; 0/0/00 quando manca
+        outlook = ("First Name,Middle Name,Last Name,Birthday\r\n"
+                   "Mario,,Rossi,12/6/1966\r\nAnna,,Bianchi,0/0/00\r\n"
+                   "Luca,,Verdi,4/9/2010\r\n")
+        self.assertEqual(birthdays.read_csv(outlook),
+                         {"Mario Rossi": "1966-12-06", "Luca Verdi": "2010-04-09"})
+        # Outlook in italiano, con il punto e virgola: giorno/mese
+        italian = "Nome;Cognome;Compleanno\nMario;Rossi;6/12/1966\n"
+        self.assertEqual(birthdays.read_csv(italian), {"Mario Rossi": "1966-12-06"})
+        # Google Contatti: data ISO, o senza anno
+        google = ("Name,Given Name,Family Name,Nickname,Birthday\n"
+                  "Mario Rossi,Mario,Rossi,Pippo,1966-12-06\n,Anna,Bianchi,,--03-01\n")
+        self.assertEqual(birthdays.read_csv(google),
+                         {"Mario Rossi": "1966-12-06", "Pippo": "1966-12-06",
+                          "Anna Bianchi": "--03-01"})
+        self.assertEqual(birthdays.read_csv("Nome,Cognome\nMario,Rossi\n"), {})
+
+    def test_windows_contact(self) -> None:
+        xml = ('<?xml version="1.0"?><c:contact xmlns:c="http://schemas.microsoft.com/Contact">'
+               '<c:NameCollection><c:Name><c:FormattedName>Mario Rossi</c:FormattedName>'
+               '<c:GivenName>Mario</c:GivenName><c:FamilyName>Rossi</c:FamilyName></c:Name>'
+               '</c:NameCollection><c:DateCollection><c:Date c:ElementID="x">'
+               '<c:Value>1966-12-06</c:Value><c:LabelCollection><c:Label>wab:Birthday'
+               '</c:Label></c:LabelCollection></c:Date></c:DateCollection></c:contact>')
+        self.assertEqual(birthdays.read_contact(xml), {"Mario Rossi": "1966-12-06"})
+        with tempfile.TemporaryDirectory() as tmp:  # la cartella Contatti di Windows
+            (Path(tmp) / "Mario Rossi.contact").write_text(xml, encoding="utf-16")
+            (Path(tmp) / "Anna.contact").write_text(xml.replace("Mario Rossi", "Anna B")
+                                                    .replace("1966-12-06", "1970-03-01"))
+            both = {"Mario Rossi": "1966-12-06", "Anna B": "1970-03-01"}
+            self.assertEqual(birthdays.read_file(Path(tmp)), both)
+            self.assertEqual(birthdays.read_file(Path(tmp) / "Anna.contact"), both)
+
+    def test_mac_contacts_archive(self) -> None:
+        import sqlite3
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "Contatti.abbu"
+            source = archive / "Sources" / "ABC"
+            source.mkdir(parents=True)
+            con = sqlite3.connect(source / "AddressBook-v22.abcddb")
+            con.execute("CREATE TABLE ZABCDRECORD (ZFIRSTNAME, ZMIDDLENAME, ZLASTNAME, "
+                        "ZNICKNAME, ZBIRTHDAY, ZBIRTHDAYYEARLESS, ZBIRTHDAYYEAR)")
+            con.executemany("INSERT INTO ZABCDRECORD VALUES (?,?,?,?,?,?,?)", [
+                ("Mario", None, "Rossi", None, -1075204800, 29332800.0, 1966),  # 6/12/1966
+                ("Anna", None, None, "Annina", None, 5140800.0, None),  # 1/3, senza anno
+                ("Senza", None, "Data", None, None, None, None)])
+            con.commit()
+            con.close()
+            self.assertEqual(birthdays.read_file(archive),
+                             {"Mario Rossi": "1966-12-06", "Anna": "--03-01",
+                              "Annina": "--03-01"})
+
+
 class SmartBirthdayTest(unittest.TestCase):
     def setUp(self) -> None:
         se._text_vectors = np.eye(SIZE, dtype=np.float32)  # niente CLIP vero

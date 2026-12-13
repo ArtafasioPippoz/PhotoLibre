@@ -4097,3 +4097,9 @@ msgstr "{0} compleanni nella rubrica; dati a {1} persone."
 
 msgid "{0} events dissolved: {1} photos back in their folder."
 msgstr "{0} eventi sciolti: {1} foto tornate nella loro cartella."
+
+msgid "Reads a contacts file and gives the birthdays to the people with the same name: vCard (.vcf), Contacts archive of the Mac (.abbu), Outlook or Google CSV, Windows contacts (.contact). The file is read on this computer"
+msgstr "Legge un file della rubrica e dà i compleanni alle persone con lo stesso nome: vCard (.vcf), archivio di Contatti del Mac (.abbu), CSV di Outlook o Google, contatti di Windows (.contact). Il file si legge su questo computer"
+
+msgid "Contacts ({0})"
+msgstr "Rubrica ({0})"
