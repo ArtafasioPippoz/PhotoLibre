@@ -403,13 +403,16 @@
   <li>Or right-click → <span class="btn">Cover from an image or a ticket…</span> and choose an
     image or the PDF of the ticket (its poster is used).</li>
   <li>Right-click → <span class="btn">Automatic cover</span> goes back to the best photo.</li>
+  <li>To dissolve an event click its cover and press <span class="btn">Dissolve event</span>
+    below the album (or right-click → <span class="btn">Dissolve event</span>): the photos go
+    back to their normal folder, no photo is deleted.</li>
 </ol>
 <h3>Smart events</h3>
 <p>PhotoLibre finds events by itself: photos taken together (the same day, or several days in a
   row in the same place away from home) become one event, named from what they show (concert,
   birthday, wedding, sea, mountains, trip…), the place, the original folder name and, for a
-  birthday, who is there. Examples: “Concert in Brescia”, “Birthday of Luca”, “Sea in Rimini
-  2023”.</p>
+  birthday, who is there. For sea, mountains, snow and trips the name is the place. Examples:
+  “Concert in Brescia”, “Birthday of Luca”, “Rimini 2023”.</p>
 <ol class="steps">
   <li>First press <span class="btn">Analyze images</span> on <span class="page">Analyze</span>
     (it is needed to recognize what the photos show).</li>
@@ -417,18 +420,26 @@
     photos selected only those count, otherwise every photo without an event.
     <p class="see">After a few seconds the list of proposals opens. Click a row: below you see
     the thumbnails of that group.</p></li>
-  <li>Double-click a name to change it and untick the ones you do not want.</li>
+  <li>Double-click a name to change it and untick the ones you do not want. With the bar above
+    the list, or right-click: <span class="btn">Merge</span> makes one event of the selected
+    rows (select them with ⌘ or Shift; for example two days of the same holiday),
+    <span class="btn">Rename</span> changes the name, <span class="btn">Tick / untick</span>
+    works on all the selected rows.</li>
   <li>For a concert or a public event press <span class="btn">Search the web</span>: your browser
     opens a ready-made search (for example “concert Brescia 06/07/2023”) to find out who played.
     Nothing is sent until you press the button.</li>
   <li>Press <span class="btn">Set … events on … photos</span>.</li>
+  <li>Later (after naming new people, or importing more photos) press
+    <span class="btn">Recompute smart events</span>: the smart events are made again on every
+    photo. The ones you set yourself with <span class="btn">Set event…</span> or from tickets
+    stay as they are.</li>
 </ol>
 <div class="tip">Only photos with the camera date count: the creation date of a copied file does
   not tell when the photo was taken. In the towns where you take most photos (home) an ordinary
   day does not become an event unless what happens is recognized.</div>
 <h3>Events from tickets</h3>
 <p>From TicketOne PDF tickets PhotoLibre reads artist, place, day and time, and finds the photos
-  taken that evening (from two hours before the start to six hours after). If the ticket has a
+  taken that evening (from an hour before the start to three and a half hours after: a concert lasts 2–3 hours; one that starts at 9 pm also takes the photos after midnight). If the ticket has a
   poster, it becomes the cover of the event. The PDF is read on this computer: nothing goes
   online.</p>
 <ol class="steps">
@@ -442,6 +453,8 @@
     <span class="btn">Search the web</span> opens the search for that evening’s setlist in your
     browser.</li>
   <li>Press <span class="btn">Set … events on … photos</span>.</li>
+  <li>The chosen tickets are remembered: <span class="btn">Recompute from tickets</span> reads
+    them all again and makes their events again, without asking for them.</li>
 </ol>
 <div class="tip">Only photos with the camera date count; phone screenshots (a notification, a
   message) are skipped.</div>

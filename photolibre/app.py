@@ -1408,24 +1408,36 @@ class MainWindow(QMainWindow):
         note = _label(_("Click a cover to see only that event, click again to see all. "
                         "Right click: choose the cover."), muted="true")
         note.setWordWrap(True)
-        panel.section(_("Album"), self.event_covers, note)
+        self.dissolve_button = sidebar.button(
+            _("Dissolve event"), self.dissolve_event,
+            _("Takes the event chosen in the album away from all its photos: they go back "
+              "to their normal folder, no photo is deleted"), quiet=True)
+        panel.section(_("Album"), self.event_covers, note, self.dissolve_button)
         note = _label(_("With photos selected only those, otherwise every photo without an "
                         "event. You see the names before they are set."), muted="true")
         note.setWordWrap(True)
         panel.section(_("Smart events"), sidebar.tool(
             "wand", colour, _("Smart events…"),
-            _("By date: concert, birthday, sea… with place and folder"), self.smart_events,
+            _("By date: concert, birthday, sea… with place and folder"),
+            lambda: self.smart_events(),
             _("Groups the photos taken together and names each group from what they show "
               "(concert, birthday, sea…), the place, the original folder and who is there. "
-              "Needs “Analyze images”; works on this computer")), note)
+              "Needs “Analyze images”; works on this computer")), note,
+            sidebar.button(_("Recompute smart events"), self.recompute_smart_events,
+                           _("Again on every photo: the smart events made before are made "
+                             "again; the ones you set yourself or from tickets stay"),
+                           quiet=True))
         note = _label(_("The PDF stays on this computer: the photos of that evening get the "
                         "name of the artist and the poster becomes the cover."), muted="true")
         note.setWordWrap(True)
         panel.section(_("Tickets"), sidebar.tool(
             "download", colour, _("Events from tickets…"),
-            _("TicketOne PDF: artist, place and poster"), self.events_from_tickets,
+            _("TicketOne PDF: artist, place and poster"), lambda: self.events_from_tickets(),
             _("Reads PDF tickets (TicketOne, also the “My events” page saved as PDF) and "
-              "finds the photos taken that evening")), note)
+              "finds the photos taken that evening")), note,
+            sidebar.button(_("Recompute from tickets"), self.recompute_tickets,
+                           _("Reads again every ticket chosen so far and makes their events "
+                             "again; the other events stay"), quiet=True))
         note = _label(_("Dates are removed from folder names; camera and phone folders are "
                         "skipped."), muted="true")
         note.setWordWrap(True)
@@ -2738,6 +2750,8 @@ class MainWindow(QMainWindow):
                 name, result["changed"]) if result["deleted"]
                 else _("Event “{0}” not deleted: some photos could not be moved.").format(name))
         elif dialog.action == ASSIGN_EVENT:
+            # toccato a mano: un ricalcolo non lo rifà più
+            repository.set_event_source(self.catalog, name, None)
             message = _("Event “{0}” set on {1} photos.").format(name, result["changed"])
         else:
             message = _("Event removed from {0} photos.").format(result["changed"])
@@ -2788,16 +2802,23 @@ class MainWindow(QMainWindow):
             return
         self._apply_events(dialog.chosen())
 
-    def smart_events(self) -> None:
-        """Propone gli eventi dai gruppi di foto scattate insieme (smart_events)."""
+    def recompute_smart_events(self) -> None:
+        self.smart_events(recompute=True)
+
+    def smart_events(self, recompute: bool = False) -> None:
+        """Propone gli eventi dai gruppi di foto scattate insieme (smart_events).
+        *recompute*: di nuovo su tutte le foto, anche quelle degli eventi intelligenti già
+        fatti (che si rifanno); gli eventi fatti a mano o dai biglietti restano."""
         if self._job_running() or not self._src():
             return
-        wanted = set(self.selected_ids())
+        wanted = set() if recompute else set(self.selected_ids())
         root = self._root()
+        old = repository.events_from_source(self.catalog, repository.SMART) if recompute else {}
 
         def work(catalog, tick):
             every = catalog.rows(root, light=True)
-            rows = [r for r in every if (r["id"] in wanted if wanted else not r["event"])]
+            rows = [r for r in every if (r["id"] in wanted if wanted else
+                                         not r["event"] or r["event"] in old)]
             tick(1, 3, _("loading the model"))
             vectors = {i: visual.to_vector(b)
                        for i, b in catalog.embeddings([r["id"] for r in rows]).items()}
@@ -2806,7 +2827,7 @@ class MainWindow(QMainWindow):
             tick(2, 3, _("recognizing the events"))
             proposals = smart_events.propose(
                 rows, vectors, catalog.photo_people(), repository.event_from_folder,
-                set(repository.events(catalog)), smart_events.home_cities(every))
+                set(repository.events(catalog)) - set(old), smart_events.home_cities(every))
             return {"proposals": proposals, "analyzed": len(vectors), "rows": len(rows),
                     "photos": {r["id"]: (r["src_path"], r["rotation"] or 0) for r in rows}}
 
@@ -2827,22 +2848,65 @@ class MainWindow(QMainWindow):
                                           result["rows"] - result["analyzed"]))
             dialog = SmartEventsDialog(result["proposals"], result["photos"], self)
             if dialog.exec() == QDialog.DialogCode.Accepted:
-                self._apply_events(dialog.chosen())
+                self._apply_events(dialog.chosen(), repository.SMART, old)
 
         self._start_job(_("Smart events…"), _("Smart events:"), work, finished)
 
-    def events_from_tickets(self) -> None:
+    def dissolve_event(self, name: str | None = None) -> None:
+        """Scioglie l'evento scelto nell'album: le foto tornano nella loro cartella."""
+        if self._job_running() or not self._src():
+            return
+        name = name or self.event_covers.current_event()
+        if not name:
+            self.status.setText(_("Click the cover of the event to dissolve first."))
+            return
+        count = repository.events(self.catalog).get(name, 0)
+        if QMessageBox.question(
+                self, _("Dissolve event"),
+                _("Dissolve “{0}”? Its {1} photos go back to their normal folder; no photo "
+                  "is deleted.").format(name, count)) != QMessageBox.StandardButton.Yes:
+            return
+        self._close_viewer()
+        progress, tick = self._progress(_("Moving photos…"), max(1, count), _("Moving"))
+        try:
+            result = repository.delete_event(self.catalog, name, tick)
+        except Exception as exc:
+            QMessageBox.critical(self, _("Events"), str(exc))
+            return
+        finally:
+            self._finish(progress)
+            self.event_box.setCurrentIndex(0)
+            self.refresh_table()
+        self.status.setText(
+            _("Event “{0}” dissolved: {1} photos back in their folder.").format(
+                name, result["changed"]) if result["deleted"] else
+            _("Event “{0}” not deleted: some photos could not be moved.").format(name))
+
+    def recompute_tickets(self) -> None:
+        self.events_from_tickets(recompute=True)
+
+    def events_from_tickets(self, recompute: bool = False) -> None:
         """Gli eventi dai biglietti in PDF (tickets.py): le foto di quella sera prendono
-        il nome dell'artista, la locandina diventa la copertina."""
+        il nome dell'artista, la locandina diventa la copertina. I biglietti scelti si
+        ricordano: *recompute* li rilegge tutti e rifà gli eventi dei biglietti."""
         if self._job_running() or not self._src():
             return
         window = prefs.get("window")
-        files, _filter = QFileDialog.getOpenFileNames(
-            self, _("Choose the tickets"), window.get("tickets_folder", str(Path.home())),
-            _("PDF tickets (*.pdf)"))
-        if not files:
-            return
-        prefs.update("window", {**window, "tickets_folder": str(Path(files[0]).parent)})
+        known = [f for f in window.get("tickets_files", []) if Path(f).exists()]
+        if recompute:
+            files = known
+            if not files:
+                self.status.setText(_("No ticket chosen yet: use “Events from tickets…”."))
+                return
+        else:
+            files, _filter = QFileDialog.getOpenFileNames(
+                self, _("Choose the tickets"), window.get("tickets_folder", str(Path.home())),
+                _("PDF tickets (*.pdf)"))
+            if not files:
+                return
+            prefs.update("window", {**window, "tickets_folder": str(Path(files[0]).parent),
+                                    "tickets_files": list(dict.fromkeys(known + files))})
+        old = repository.events_from_source(self.catalog, repository.TICKET) if recompute else {}
         root = self._root()
 
         def work(catalog, tick):
@@ -2854,7 +2918,7 @@ class MainWindow(QMainWindow):
                 except Exception:
                     unreadable.append(Path(path).name)
             rows = catalog.rows(root, light=True)
-            proposals = tickets.propose(found, rows, set(repository.events(catalog)))
+            proposals = tickets.propose(found, rows, set(repository.events(catalog)) - set(old))
             return {"proposals": proposals, "found": len(found), "unreadable": unreadable,
                     "photos": {r["id"]: (r["src_path"], r["rotation"] or 0) for r in rows}}
 
@@ -2875,14 +2939,14 @@ class MainWindow(QMainWindow):
                 return
             dialog = SmartEventsDialog(
                 result["proposals"], result["photos"], self, _("Events from tickets"),
-                _("{0} tickets read; these have photos taken that evening (from two hours "
-                  "before the start to six hours after). The poster, when the ticket has "
+                _("{0} tickets read; these have photos taken that evening (from an hour "
+                  "before the start to three and a half hours after). The poster, when the ticket has "
                   "one, becomes the cover. Double-click a name to change it, untick the "
                   "ones you do not want.").format(result["found"]))
             if dialog.exec() != QDialog.DialogCode.Accepted:
                 return
             chosen = dialog.chosen_proposals()
-            self._apply_events([(name, p["ids"]) for name, p in chosen])
+            self._apply_events([(name, p["ids"]) for name, p in chosen], repository.TICKET, old)
             for name, p in chosen:
                 if p.get("poster") is not None:
                     repository.set_cover(self.catalog, name, image=p["poster"])
@@ -2891,19 +2955,33 @@ class MainWindow(QMainWindow):
 
         self._start_job(_("Reading the tickets…"), _("Tickets:"), work, finished)
 
-    def _apply_events(self, chosen: list[tuple[str, list[int]]]) -> None:
-        """Dà a ogni gruppo di foto il suo evento (e la cartella), con l'avanzamento."""
-        total = sum(len(group) for _name, group in chosen)
+    def _apply_events(self, chosen: list[tuple[str, list[int]]], source: str | None = None,
+                      replace: dict[str, list[int]] | None = None) -> None:
+        """Dà a ogni gruppo di foto il suo evento (e la cartella), con l'avanzamento.
+        *source*: chi li ha fatti (per ricalcolarli); *replace*: gli eventi di prima, da
+        ricalcolo, che si sciolgono (le loro foto non scelte tornano senza evento)."""
+        replace = replace or {}
+        kept = {i for _name, group in chosen for i in group}
+        loose = [i for ids in replace.values() for i in ids if i not in kept]
+        total = sum(len(group) for _name, group in chosen) + len(loose)
         self._close_viewer()
-        progress, tick = self._progress(_("Moving photos…"), total, _("Moving"))
+        progress, tick = self._progress(_("Moving photos…"), max(1, total), _("Moving"))
         changed = failed = 0
         errors: list[str] = []
         try:
+            if loose:
+                result = repository.set_event(self.catalog, loose, "", tick)
+                failed += result["failed"]
+                errors += result["errors"]
             for name, group in chosen:
                 result = repository.set_event(self.catalog, group, name, tick)
                 changed += result["changed"]
                 failed += result["failed"]
                 errors += result["errors"]
+                if source:
+                    repository.set_event_source(self.catalog, name, source)
+            for name in set(replace) - {name for name, _group in chosen}:
+                repository.delete_event(self.catalog, name)  # ormai senza foto: via dall'elenco
         except Exception as exc:
             QMessageBox.critical(self, _("Set event"), str(exc))
         finally:

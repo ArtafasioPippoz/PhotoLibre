@@ -107,8 +107,10 @@ class SmartEventsTest(unittest.TestCase):
         p.add("2022-08-01 10:00", city="Rimini", vector=kind("sea"))
         p.add("2023-08-01 10:00", city="Rimini", vector=kind("sea"))
         p.add("2024-12-25 10:00", vector=kind("christmas"))
+        p.add("2024-07-01 10:00", vector=kind("sea"))  # mare senza luogo: il tipo
         names = [x["name"] for x in p.propose(taken_names={"christmas"}, home=set())]
-        self.assertEqual(names, ["Sea in Rimini 2022", "Sea in Rimini 2023", "Christmas 2024"])
+        # al mare il nome è il luogo
+        self.assertEqual(names, ["Rimini 2022", "Rimini 2023", "Sea", "Christmas 2024"])
 
     def test_web_search_only_for_public_events_with_a_town(self) -> None:
         p = Photos()
@@ -145,6 +147,39 @@ class SmartEventsTest(unittest.TestCase):
         dialog.table.item(0, 0).setText("Vasco a Brescia")
         dialog.table.item(1, 0).setCheckState(Qt.CheckState.Unchecked)
         self.assertEqual(dialog.chosen(), [("Vasco a Brescia", found[0]["ids"])])
+
+    def test_dialog_merges_and_ticks_selected_rows(self) -> None:
+        from PySide6.QtCore import QItemSelectionModel, Qt
+        from PySide6.QtWidgets import QApplication
+        from photolibre.smart_events_dialog import SmartEventsDialog
+        QApplication.instance() or QApplication([])
+        p = Photos()
+        p.add("2023-07-06 21:00", city="Brescia", vector=kind("concert"))
+        p.add("2023-07-08 10:00", city="Rimini", vector=kind("sea"))
+        p.add("2023-07-09 10:00", n=6, city="Riccione", vector=kind("sea"))
+        found = p.propose(home=set())
+        self.assertEqual([f["name"] for f in found], ["Concert in Brescia", "Rimini", "Riccione"])
+        sea = found[1]["ids"] + found[2]["ids"]
+        dialog = SmartEventsDialog(found, {r["id"]: ("", 0) for r in p.rows})
+        dialog.table.item(1, 0).setText("Vacanza al mare")  # nome scritto prima di unire
+        dialog.table.item(0, 0).setCheckState(Qt.CheckState.Unchecked)
+        model = dialog.table.selectionModel()
+        dialog.table.selectRow(1)
+        model.select(dialog.table.model().index(2, 0), QItemSelectionModel.SelectionFlag.Select
+                     | QItemSelectionModel.SelectionFlag.Rows)
+        self.assertTrue(dialog.merge_button.isEnabled())
+        self.assertFalse(dialog.rename_button.isEnabled())
+        dialog.merge_selected()
+        self.assertEqual(dialog.table.rowCount(), 2)
+        merged = dialog.proposals[1]
+        self.assertEqual(merged["city"], "Riccione")  # il gruppo più grande
+        self.assertEqual(dialog.table.item(1, 3).text(),
+                         "merged: Vacanza al mare + Riccione")
+        self.assertEqual(dialog.chosen(), [("Vacanza al mare", sea)])
+        # la spunta tolta prima dell'unione resta tolta; poi si rimette dalla barra
+        dialog.table.selectRow(0)
+        dialog.toggle_selected()
+        self.assertEqual(len(dialog.chosen()), 2)
 
 
 if __name__ == "__main__":

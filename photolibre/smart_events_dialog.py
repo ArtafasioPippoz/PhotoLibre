@@ -1,12 +1,14 @@
 """La finestra degli eventi intelligenti: una riga per gruppo di foto, con il nome
 proposto (modificabile), quando, quante foto, perché quel nome e, per concerti ed
-eventi pubblici, «Cerca sul web». Sotto, le miniature del gruppo scelto."""
+eventi pubblici, «Cerca sul web». Sotto, le miniature del gruppo scelto. La barra e il
+menu del tasto destro uniscono più righe in un evento e rinominano."""
 from __future__ import annotations
 
 from PySide6.QtCore import QUrl, Qt
 from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QPushButton, QScrollArea,
+    QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton,
+    QScrollArea,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
@@ -45,41 +47,45 @@ class SmartEventsDialog(QDialog):
             "the ones you do not want."))
         note.setWordWrap(True)
         column.addWidget(note)
-        self.table = QTableWidget(len(proposals), 5)
+        # Barra: unire più proposte (lo stesso evento diviso in due giorni) o rinominare.
+        bar = QHBoxLayout()
+        self.merge_button = QPushButton(_("Merge"))
+        self.merge_button.setToolTip(_("Makes one event of the selected rows (select them "
+                                       "with ⌘ or Shift), with the name of the first one"))
+        self.merge_button.clicked.connect(self.merge_selected)
+        self.rename_button = QPushButton(_("Rename"))
+        self.rename_button.setToolTip(_("Changes the name of the selected event"))
+        self.rename_button.clicked.connect(self.rename_selected)
+        self.tick_button = QPushButton(_("Tick / untick"))
+        self.tick_button.setToolTip(_("Ticks the selected rows, or unticks them if they are "
+                                      "all ticked"))
+        self.tick_button.clicked.connect(self.toggle_selected)
+        for button in (self.merge_button, self.rename_button, self.tick_button):
+            button.setAutoDefault(False)
+            bar.addWidget(button)
+        bar.addStretch(1)
+        column.addLayout(bar)
+
+        self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(
             [_("Event"), _("When"), _("Photos"), _("Why this name"), ""])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.ExtendedSelection)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.DoubleClicked
+                                   | QTableWidget.EditTrigger.EditKeyPressed)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         for c in (1, 2, 4):
             header.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        for r, p in enumerate(proposals):
-            name = QTableWidgetItem(p["name"])
-            name.setFlags(name.flags() | Qt.ItemFlag.ItemIsUserCheckable
-                          | Qt.ItemFlag.ItemIsEditable)
-            name.setCheckState(Qt.CheckState.Checked)
-            self.table.setItem(r, 0, name)
-            for c, text in ((1, _when(p)), (2, str(len(p["ids"]))), (3, smart_events.why(p))):
-                item = QTableWidgetItem(text)
-                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-                if c == 3:
-                    item.setToolTip(text)
-                self.table.setItem(r, c, item)
-            url = smart_events.search_url(p)
-            if url:
-                search = QPushButton(_("Search the web"))
-                search.setToolTip(_("Opens a search in your browser with the kind of event, "
-                                    "the town and the day: who played, which match it was. "
-                                    "Nothing is sent until you press it."))
-                search.clicked.connect(
-                    lambda _checked=False, u=url: QDesktopServices.openUrl(QUrl(u)))
-                self.table.setCellWidget(r, 4, search)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._menu)
+        self._fill()
         self.table.setColumnWidth(0, 280)
         self.table.itemChanged.connect(lambda _item: self._update())
         self.table.currentCellChanged.connect(lambda row, *_unused: self._show(row))
+        self.table.itemSelectionChanged.connect(self._buttons)
         column.addWidget(self.table, 1)
 
         # Le miniature del gruppo scelto: per capire al volo se il nome è giusto.
@@ -100,8 +106,111 @@ class SmartEventsDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
         column.addWidget(self.buttons)
         self._update()
+        self._buttons()
         if proposals:
             self.table.selectRow(0)
+
+    def _fill(self) -> None:
+        """Le righe dalle proposte (di nuovo dopo un'unione)."""
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(self.proposals))
+        for r, p in enumerate(self.proposals):
+            name = QTableWidgetItem(p["name"])
+            name.setFlags(name.flags() | Qt.ItemFlag.ItemIsUserCheckable
+                          | Qt.ItemFlag.ItemIsEditable)
+            name.setCheckState(Qt.CheckState.Checked if p.get("checked", True)
+                               else Qt.CheckState.Unchecked)
+            self.table.setItem(r, 0, name)
+            for c, text in ((1, _when(p)), (2, str(len(p["ids"]))), (3, smart_events.why(p))):
+                item = QTableWidgetItem(text)
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                if c == 3:
+                    item.setToolTip(text)
+                self.table.setItem(r, c, item)
+            self.table.removeCellWidget(r, 4)
+            url = smart_events.search_url(p)
+            if url:
+                search = QPushButton(_("Search the web"))
+                search.setToolTip(_("Opens a search in your browser with the kind of event, "
+                                    "the town and the day: who played, which match it was. "
+                                    "Nothing is sent until you press it."))
+                search.clicked.connect(
+                    lambda _checked=False, u=url: QDesktopServices.openUrl(QUrl(u)))
+                self.table.setCellWidget(r, 4, search)
+        self.table.blockSignals(False)
+
+    def _selected_rows(self) -> list[int]:
+        return sorted({index.row() for index in self.table.selectionModel().selectedRows()})
+
+    def _keep_edits(self) -> None:
+        """Nomi e spunte scritti nella tabella tornano nelle proposte."""
+        for r, p in enumerate(self.proposals):
+            item = self.table.item(r, 0)
+            p["name"] = item.text().strip() or p["name"]
+            p["checked"] = item.checkState() == Qt.CheckState.Checked
+
+    def _buttons(self) -> None:
+        rows = self._selected_rows()
+        self.merge_button.setEnabled(len(rows) >= 2)
+        self.rename_button.setEnabled(len(rows) == 1)
+        self.tick_button.setEnabled(bool(rows))
+
+    def _menu(self, point) -> None:
+        row = self.table.rowAt(point.y())
+        if row < 0:
+            return
+        if row not in self._selected_rows():
+            self.table.selectRow(row)
+        rows = self._selected_rows()
+        menu = QMenu(self)
+        merge = menu.addAction(_("Merge {0} events").format(len(rows)))
+        merge.setEnabled(len(rows) >= 2)
+        rename = menu.addAction(_("Rename"))
+        rename.setEnabled(len(rows) == 1)
+        tick = menu.addAction(_("Tick / untick"))
+        chosen = menu.exec(self.table.viewport().mapToGlobal(point))
+        if chosen is merge:
+            self.merge_selected()
+        elif chosen is rename:
+            self.rename_selected()
+        elif chosen is tick:
+            self.toggle_selected()
+
+    def merge_selected(self) -> None:
+        """Un evento solo dalle righe scelte: le foto insieme, dal primo all'ultimo giorno,
+        col nome della prima riga."""
+        rows = self._selected_rows()
+        if len(rows) < 2:
+            return
+        self._keep_edits()
+        parts = [self.proposals[r] for r in rows]
+        merged = dict(max(parts, key=lambda p: len(p["ids"])))  # tipo e luogo del più grande
+        merged.update({
+            "name": parts[0]["name"], "checked": True,
+            "ids": [i for p in parts for i in p["ids"]],
+            "start": min(p["start"] for p in parts), "end": max(p["end"] for p in parts),
+            "poster": next((p["poster"] for p in parts if p.get("poster") is not None), None),
+            "merged": [p["name"] for p in parts]})
+        self.proposals[rows[0]] = merged
+        for r in reversed(rows[1:]):
+            del self.proposals[r]
+        self._fill()
+        self.table.selectRow(rows[0])
+        self._show(rows[0])
+        self._update()
+
+    def rename_selected(self) -> None:
+        rows = self._selected_rows()
+        if len(rows) == 1:
+            self.table.setCurrentCell(rows[0], 0)
+            self.table.editItem(self.table.item(rows[0], 0))
+
+    def toggle_selected(self) -> None:
+        rows = self._selected_rows()
+        items = [self.table.item(r, 0) for r in rows]
+        on = not all(i.checkState() == Qt.CheckState.Checked for i in items)
+        for item in items:
+            item.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
 
     def _show(self, row: int) -> None:
         while self.strip_row.count():

@@ -61,6 +61,8 @@ EVERYDAY = [
     "a pet at home", "a plate of food", "a car on the road", "a person at work in an office",
 ]
 #: I tipi per cui ha senso cercare sul web che cosa c'era quel giorno in quella città.
+#: Per questi tipi il nome è il luogo, quando si conosce: «Rimini», non «Mare a Rimini».
+PLACE_KINDS = {"sea", "mountains", "snow", "trip"}
 SEARCHABLE = {"concert", "match", "fair", "carnival", "party", "museum"}
 
 _text_vectors: np.ndarray | None = None
@@ -190,6 +192,8 @@ def propose(rows, vectors: dict[int, np.ndarray], people: dict[int, list],
             person = _most_common(names, PERSON_SHARE, len(with_faces)) if with_faces else None
         if from_folder:
             name = from_folder  # il nome che hai dato tu alla cartella vale più di un'ipotesi
+        elif kind in PLACE_KINDS and city:
+            name = city  # al mare, in montagna: conta dove («Rimini 2023»)
         elif kind:
             name = labels[kind]
             if person:
@@ -226,6 +230,8 @@ def _unique_names(proposals: list[dict], taken: set[str]) -> None:
 
 def why(p: dict) -> str:
     """Da dove viene il nome, in parole: «concerto 62% · Milano · cartella»."""
+    if p.get("merged"):
+        return _("merged: {0}").format(" + ".join(p["merged"]))
     if p.get("artist"):  # dal biglietto
         hour = f"{p['show']:%H:%M}"
         return (_("ticket: {0}").format(p["ticket"]) if p["ticket"] else _("ticket")) \

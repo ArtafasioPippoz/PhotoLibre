@@ -24,14 +24,29 @@ MONTHS = {name: n for n, names in enumerate((
     ("dicembre", "december", "dec", "dic")), 1) for name in names}
 
 # «Data: 13 Agosto 2026 Ore: 20:30» (TicketOne, TicketDirect)
-_DATE_WORDS = re.compile(r"Data:\s*(\d{1,2})\s+([^\W\d_]+)\s+(\d{4})(?:\s+Ore:\s*(\d{1,2})[:.](\d{2}))?",
+_DATE_WORDS = re.compile(r"Data:\s*(\d{1,2})\s+([^\W\d_]+)\s+(\d{4})(?:\s+Or[ae]:\s*(\d{1,2})[:.](\d{2}))?",
                          re.IGNORECASE)
+# Solo i biglietti: il sigillo fiscale, stampa@casa, TicketOne.
+_TICKET = re.compile(r"TktID|Sigillo Fiscale|stampa@casa|ticketone", re.IGNORECASE)
 # «domenica, 18/04/2027, 21:00» (la pagina «I miei eventi» salvata in PDF)
 _DATE_NUMBERS = re.compile(r"(\d{1,2})/(\d{1,2})/(\d{4}),?\s+(\d{1,2}):(\d{2})")
 
-#: Le foto di un concerto: da qualche ora prima (la coda, l'attesa) a dopo la fine.
-BEFORE = dt.timedelta(hours=2)
-AFTER = dt.timedelta(hours=6)
+#: La pubblicità di TicketOne (892.101, Gift Voucher) che certi biglietti mettono al
+#: posto della locandina: l'impronta (dhash 8×8) dei suoi riquadri.
+ADS = (0x3956d3876777175f, 0x395cac9c1898737b, 0x4683938f90980901, 0x50c3cacfccc4230e)
+AD_DISTANCE = 6  # bit diversi ammessi: la stessa immagine ricompressa
+
+#: Il gruppo di riquadri più piccolo che fa una locandina (punti PDF²): l'intestazione
+#: col logo, in alto a destra, è più piccola.
+MIN_POSTER = 15000
+
+#: Le foto di un concerto: un'ora prima (la coda, il gruppo d'apertura) e le 2-3 ore
+#: dello spettacolo, col bis. Le ore si contano con la data: un concerto alle 21 arriva
+#: alle 00:30 del giorno dopo, mai alle foto della mattina.
+BEFORE = dt.timedelta(hours=1)
+AFTER = dt.timedelta(hours=3, minutes=30)
+#: Senza l'ora sul biglietto: la sera, dalle 18 all'una di notte.
+EVENING = (dt.timedelta(hours=18), dt.timedelta(hours=25))
 
 
 def _when(day: str, month: str, year: str, hour: str | None, minute: str | None):
@@ -42,6 +57,33 @@ def _when(day: str, month: str, year: str, hour: str | None, minute: str | None)
         return dt.datetime(int(year), number, int(day), int(hour or 20), int(minute or 0))
     except ValueError:
         return None
+
+
+_NOT_ARTIST = re.compile(r"apertura|porte|ore \d|^(via|viale|piazza|corso|largo)\b|\d{3,}",
+                         re.IGNORECASE)
+
+
+def _artist(lines: list[str], n: int, above: list[str]) -> str:
+    """L'artista: la prima riga dopo il sigillo fiscale (TktID) e prima del luogo. Si
+    saltano il nome di chi ha comprato (scritto anche nei dati dell'ordine), gli orari
+    («Apertura porte ore 18.15») e gli indirizzi; dopo l'artista può venire il tour."""
+    start = next((k for k in range(n - 1, max(-1, n - 9), -1)
+                  if re.search(r"TktID|Sigillo|CODE:", lines[k])), None)
+    return _candidates(lines, n, above)[0]
+
+
+def _candidates(lines: list[str], n: int, above: list[str]) -> list[str]:
+    """Le righe che possono essere l'artista, in ordine (vedi _artist). Su un biglietto
+    nominativo c'è anche il nome di chi entra: con più pagine l'artista è quella che
+    torna su tutte (read)."""
+    start = next((k for k in range(n - 1, max(-1, n - 9), -1)
+                  if re.search(r"TktID|Sigillo|CODE:", lines[k])), None)
+    if start is None:
+        return [above[-2]]
+    earlier = set(lines[:start])
+    found = [line for line in lines[start + 1:n - 1]
+             if line and line not in earlier and not _NOT_ARTIST.search(line)]
+    return found or [above[-2]]
 
 
 def _place(line: str) -> tuple[str, str]:
@@ -55,6 +97,8 @@ def _place(line: str) -> tuple[str, str]:
 
 def from_text(text: str) -> list[dict]:
     """Gli eventi scritti nel testo del biglietto: [{artist, venue, city, start}]."""
+    if not _TICKET.search(text):
+        return []  # una ricevuta, una busta paga, un referto: date sì, biglietti no
     lines = [line.strip() for line in text.splitlines()]
     found = []
     cancelled: dict[tuple, int] = {}
@@ -62,11 +106,13 @@ def from_text(text: str) -> list[dict]:
         match = _DATE_WORDS.search(line)
         if match:
             start = _when(*match.groups())
-            above = [x for x in lines[max(0, n - 3):n] if x]
+            above = [x for x in lines[max(0, n - 6):n] if x]
             if start and len(above) >= 2:
                 venue, city = _place(above[-1])
-                found.append({"artist": above[-2], "venue": venue, "city": city,
-                              "start": start})
+                found.append({"artist": _artist(lines, n, above),
+                              "candidates": _candidates(lines, n, above), "venue": venue,
+                              "city": city, "start": start,
+                              "timed": match.group(4) is not None})
             continue
         match = _DATE_NUMBERS.search(line)
         if match and n > 0 and not re.search(r"ordin|emiss|order", line, re.IGNORECASE):
@@ -122,6 +168,8 @@ def poster(page) -> Image.Image | None:
         images = {Path(im.name).stem: im for im in page.images}
     except Exception:
         return None
+    box = getattr(page, "mediabox", None)
+    page_area = float(box.width) * float(box.height) if box is not None else 595 * 842
     tiles = []
     for name, (a, b, c, d, e, f) in placed:
         im = images.get(name)
@@ -131,8 +179,13 @@ def poster(page) -> Image.Image | None:
             picture = im.image.convert("RGB")
         except Exception:
             continue
-        if min(picture.size) < 120 or ImageStat.Stat(picture.convert("L")).mean[0] > 215:
-            continue  # icone o sfondi chiari (la filigrana del biglietto)
+        if min(picture.size) < 120 or a * d > page_area / 2:
+            continue  # icone, o lo sfondo che copre la pagina (la filigrana del biglietto)
+        if abs(picture.width / picture.height - a / d) > 0.15 * (a / d):
+            continue  # non ha la forma del riquadro: è un'altra immagine con lo stesso nome
+        if ImageStat.Stat(picture.convert("L")).stddev[0] < 8 or is_ad(picture) \
+                or _two_tone(picture):
+            continue  # tinta unita (un riquadro vuoto), pubblicità o codice QR
         tiles.append((e, f, a, d, picture))
     if not tiles:
         return None
@@ -143,6 +196,8 @@ def poster(page) -> Image.Image | None:
         merged = [tile] + [t for g in near for t in g]
         groups = [g for g in groups if g not in near] + [merged]
     group = max(groups, key=lambda g: sum(t[2] * t[3] for t in g))
+    if sum(t[2] * t[3] for t in group) < MIN_POSTER:
+        return None
     left = min(t[0] for t in group)
     bottom = min(t[1] for t in group)
     right = max(t[0] + t[2] for t in group)
@@ -155,7 +210,40 @@ def poster(page) -> Image.Image | None:
         size = (round(a * scale), round(d * scale))
         canvas.paste(picture.resize(size), (round((e - left) * scale),
                                             round((top - f - d) * scale)))
-    return canvas
+    return _trim(canvas)
+
+
+def _trim(picture: Image.Image) -> Image.Image:
+    """Toglie i bordi bianchi (o del colore dell'angolo) intorno alla locandina."""
+    from PIL import ImageChops
+
+    corner = picture.getpixel((0, 0))
+    difference = ImageChops.difference(picture, Image.new("RGB", picture.size, corner))
+    bbox = difference.convert("L").point(lambda v: 255 if v > 24 else 0).getbbox()
+    if not bbox or (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) < picture.width * picture.height / 4:
+        return picture  # quasi tutto bordo: meglio non toccare
+    return picture.crop(bbox)
+
+
+def _dhash(picture: Image.Image) -> int:
+    small = picture.convert("L").resize((9, 8))
+    pixels = small.tobytes()
+    bits = 0
+    for y in range(8):
+        for x in range(8):
+            bits = bits << 1 | (pixels[y * 9 + x + 1] > pixels[y * 9 + x])
+    return bits
+
+
+def _two_tone(picture: Image.Image) -> bool:
+    """Solo bianco e nero: un codice QR o a barre."""
+    histogram = picture.convert("L").histogram()
+    return sum(histogram[:40]) + sum(histogram[216:]) > 0.95 * sum(histogram)
+
+
+def is_ad(picture: Image.Image) -> bool:
+    mark = _dhash(picture)
+    return any(bin(mark ^ ad).count("1") <= AD_DISTANCE for ad in ADS)
 
 
 def _touch(one, other, slack: float = 3.0) -> bool:
@@ -176,28 +264,47 @@ def read(path: Path) -> list[dict]:
     logging.getLogger("pypdf").setLevel(logging.ERROR)  # PDF con piccoli difetti: si legge lo stesso
     reader = PdfReader(str(path))
     seen: dict[tuple, dict] = {}
+    votes: dict[tuple, list[list[str]]] = {}
     for page in reader.pages:
         events = from_text(page.extract_text() or "")
         if not events:
             continue
-        picture = None
+        picture = poster(page) if len(events) == 1 else None
         for event in events:
-            key = (event["artist"].casefold(), event["start"])
+            # più biglietti per la stessa sera sono lo stesso evento
+            key = (event["start"], event["venue"].casefold()) if "candidates" in event \
+                else (event["artist"].casefold(), event["start"])
+            votes.setdefault(key, []).append(event.get("candidates") or [event["artist"]])
             if key in seen:
+                if seen[key].get("poster") is None:
+                    seen[key]["poster"] = picture
                 continue
-            if picture is None and len(events) == 1:
-                picture = poster(page)
-            event["poster"] = picture if len(events) == 1 else None
+            event["poster"] = picture
             event["file"] = str(path)
             seen[key] = event
+    title = Path(path).stem.casefold()
+    for key, event in seen.items():
+        pages = votes[key]
+        order = list(dict.fromkeys(line for found in pages for line in found))
+        named = [line for line in order if line.casefold() in title]
+        if named:  # il nome che hai dato al file: «2023 Pink Floyd legend.pdf»
+            event["artist"] = named[0]
+        elif len(pages) > 1:  # l'artista è la riga che torna su più pagine
+            event["artist"] = max(order, key=lambda line: sum(line in found for found in pages))
+        event.pop("candidates", None)
     return list(seen.values())
 
 
-def photos_of(rows, start: dt.datetime) -> list[int]:
-    """Le foto scattate quella sera (data della fotocamera), da BEFORE prima a AFTER
-    dopo l'inizio."""
+def photos_of(rows, start: dt.datetime, timed: bool = True) -> list[int]:
+    """Le foto scattate durante il concerto (data della fotocamera): da BEFORE prima a
+    AFTER dopo l'inizio; se il biglietto non dice l'ora, la sera di quel giorno."""
     from photolibre.core import looks_like_screenshot
 
+    if timed:
+        first, last = start - BEFORE, start + AFTER
+    else:
+        day = dt.datetime.combine(start.date(), dt.time())
+        first, last = day + EVENING[0], day + EVENING[1]
     found = []
     for row in rows:
         if row["date_source"] != "EXIF" or not row["date_taken"] or looks_like_screenshot(row):
@@ -206,7 +313,7 @@ def photos_of(rows, start: dt.datetime) -> list[int]:
             taken = dt.datetime.fromisoformat(row["date_taken"])
         except ValueError:
             continue
-        if start - BEFORE <= taken <= start + AFTER:
+        if first <= taken <= last:
             found.append(row["id"])
     return found
 
@@ -235,7 +342,7 @@ def propose(events: list[dict], rows, taken_names=frozenset()) -> list[dict]:
             best[key] = event
     proposals = []
     for event in sorted(best.values(), key=lambda e: e["start"]):
-        ids = photos_of(rows, event["start"])
+        ids = photos_of(rows, event["start"], event.get("timed", True))
         if not ids or not event["artist"]:
             continue
         times = sorted(dt.datetime.fromisoformat(by_id[i]["date_taken"]) for i in ids)

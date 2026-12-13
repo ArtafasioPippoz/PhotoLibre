@@ -466,7 +466,10 @@ def _event_table(catalog: core.Catalog) -> None:
         catalog.conn.execute(_EVENTS_TABLE)
         # La copertina: una foto scelta a mano, o un'immagine (la locandina di un biglietto).
         known = {r[1] for r in catalog.conn.execute("PRAGMA table_info(events)")}
-        for column, kind in (("cover_id", "INTEGER"), ("cover_file", "TEXT")):
+        # source: chi l'ha fatto ("smart", "ticket"; vuoto = a mano), per ricalcolare
+        # solo i suoi.
+        for column, kind in (("cover_id", "INTEGER"), ("cover_file", "TEXT"),
+                             ("source", "TEXT")):
             if column not in known:
                 catalog.conn.execute(f"ALTER TABLE events ADD COLUMN {column} {kind}")
         # Le copertine leggono le foto per evento e chi c'è: senza indici sono secondi.
@@ -595,6 +598,26 @@ def set_cover(catalog: core.Catalog, name: str, photo_id: int | None = None,
             (cover_folder(catalog) / old).unlink(missing_ok=True)
         catalog.conn.execute("UPDATE events SET cover_id = ?, cover_file = ? WHERE name = ?",
                              (photo_id, cover_file, name))
+
+
+SMART, TICKET = "smart", "ticket"
+
+
+def set_event_source(catalog: core.Catalog, name: str, source: str | None) -> None:
+    """Ricorda chi ha fatto l'evento (SMART, TICKET; None = a mano)."""
+    name = add_event(catalog, name)
+    with catalog.conn:
+        catalog.conn.execute("UPDATE events SET source = ? WHERE name = ?", (source, name))
+
+
+def events_from_source(catalog: core.Catalog, source: str) -> dict[str, list[int]]:
+    """Gli eventi fatti da `source`: nome -> le sue foto."""
+    _event_table(catalog)
+    found: dict[str, list[int]] = {}
+    for name, in catalog.conn.execute("SELECT name FROM events WHERE source = ?", (source,)):
+        found[name] = [r[0] for r in catalog.conn.execute(
+            "SELECT id FROM photos WHERE event = ?", (name,))]
+    return found
 
 
 def delete_event(catalog: core.Catalog, name: str, progress: Progress = None) -> dict:

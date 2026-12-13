@@ -102,6 +102,11 @@ class EventCovers(QListWidget):
         if index <= 0:
             self.clearSelection()
 
+    def current_event(self) -> str | None:
+        """L'evento della copertina scelta (quello del filtro della vista)."""
+        items = self.selectedItems()
+        return items[0].data(ROLE) if items else None
+
     def _menu(self, point) -> None:
         item = self.itemAt(point)
         if item is None:
@@ -116,7 +121,12 @@ class EventCovers(QListWidget):
             use.setToolTip(_("Select one photo of this event first"))
         picture = menu.addAction(_("Cover from an image or a ticket…"))
         automatic = menu.addAction(_("Automatic cover"))
+        menu.addSeparator()
+        dissolve = menu.addAction(_("Dissolve event"))
         chosen = menu.exec(self.viewport().mapToGlobal(point))
+        if chosen is dissolve:
+            self.main.dissolve_event(name)
+            return
         if chosen is use:
             repository.set_cover(self.main.catalog, name, photo_id=selected[0])
         elif chosen is picture:

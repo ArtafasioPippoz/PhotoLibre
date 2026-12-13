@@ -18,6 +18,7 @@ from photolibre import core, repository, smart_events, tickets  # noqa: E402
 
 # Il testo come lo estrae pypdf da un biglietto stampa@casa (dati inventati).
 TICKET = """Il tuo biglietto
+Codice stampa@casa:
 Numero ordine:
 37,95 EUR
 Data ordine: 27.05.2025 18:48
@@ -29,7 +30,8 @@ Posto Unico
 
 # La pagina «I miei eventi» salvata in PDF: un evento futuro con luogo, uno annullato
 # (ripetuto poi tra i passati senza dirlo), due passati, uno dei quali due volte.
-MY_EVENTS = """I miei ordini
+MY_EVENTS = """TicketOne
+I miei ordini
 Gli Aironi
 domenica, 18/04/2027, 21:00
 1 Biglietto
@@ -64,6 +66,33 @@ class TextTest(unittest.TestCase):
                          ("I Ladri di Mele", "Arena Verde", "Brescia",
                           dt.datetime(2026, 8, 13, 20, 30)))
 
+    def test_artist_after_the_seal(self) -> None:
+        """L'artista viene subito dopo il sigillo: non il nome di chi ha comprato, non il
+        tour, non «Apertura porte», non l'indirizzo."""
+        text = """DATI ORDINE
+Codice stampa@casa
+Mario Rossi
+20 Webshop TktID: 0570209388 Sigillo Fiscale: 2891ee
+Mario Rossi
+Gli Aironi
+Tour d'estate ‘27
+Apertura porte ore 18.15
+Via Roma 19D
+Teatro Nuovo  Lucca
+Data: 30 Luglio 2027 Ore: 21:00"""
+        [event] = tickets.from_text(text)
+        self.assertEqual((event["artist"], event["venue"], event["city"]),
+                         ("Gli Aironi", "Teatro Nuovo", "Lucca"))
+        # su un biglietto per un'altra persona c'è anche il suo nome: tra le candidate
+        other = text.replace("Mario Rossi\nGli Aironi", "Anna Bianchi\nGli Aironi")
+        self.assertEqual(tickets.from_text(other)[0]["candidates"][:2],
+                         ["Anna Bianchi", "Gli Aironi"])
+
+    def test_other_documents_are_not_tickets(self) -> None:
+        """Una ricevuta con data e ora non è un biglietto."""
+        receipt = "Ricevuta di pagamento\nMensa scolastica\nlunedì, 09/05/2022, 21:00\nEuro 30"
+        self.assertEqual(tickets.from_text(receipt), [])
+
     def test_my_events_page_without_cancelled(self) -> None:
         found = [(e["artist"], e["venue"], e["city"], e["start"].date().isoformat())
                  for e in tickets.from_text(MY_EVENTS)]
@@ -77,13 +106,18 @@ class TextTest(unittest.TestCase):
     def test_photos_of_the_evening(self) -> None:
         rows = [{"id": i, "date_taken": when, "date_source": source}
                 for i, (when, source) in enumerate([
-                    ("2026-08-13 17:00:00", "EXIF"),      # troppo presto
-                    ("2026-08-13 19:15:00", "EXIF"),      # la coda
+                    ("2026-08-13 10:00:00", "EXIF"),      # la mattina: no
+                    ("2026-08-13 19:45:00", "EXIF"),      # la coda
                     ("2026-08-13 22:40:00", "EXIF"),
-                    ("2026-08-14 01:30:00", "EXIF"),      # dopo il bis
+                    ("2026-08-13 23:55:00", "EXIF"),      # il bis, dopo le tre ore
                     ("2026-08-13 21:00:00", "creazione file"),  # data del file: no
-                    ("2026-08-14 03:00:00", "EXIF")], 1)]
+                    ("2026-08-14 00:30:00", "EXIF")], 1)]   # il ritorno a casa: no
         self.assertEqual(tickets.photos_of(rows, dt.datetime(2026, 8, 13, 20, 30)), [2, 3, 4])
+        # alle 22: il concerto passa la mezzanotte, la foto delle 00:30 c'è
+        self.assertEqual(tickets.photos_of(rows, dt.datetime(2026, 8, 13, 22, 0)), [3, 4, 6])
+        # senza l'ora: la sera, non la mattina
+        self.assertEqual(tickets.photos_of(rows, dt.datetime(2026, 8, 13, 20), timed=False),
+                         [2, 3, 4, 6])
         # una schermata del telefono quella sera non è una foto del concerto
         screenshot = {"id": 9, "date_taken": "2026-08-13 21:10:00", "date_source": "EXIF",
                       "camera_model": None, "file_name": "a.jpg", "width": 1080, "height": 2400}
@@ -128,17 +162,29 @@ class PosterTest(unittest.TestCase):
     def test_poster_rebuilt_from_tiles(self) -> None:
         """Una locandina divisa in quattro riquadri si rimette insieme; lo sfondo chiaro,
         la striscia del codice a barre e un'immagine lontana restano fuori."""
-        tile = lambda colour: Image.new("RGB", (200, 200), colour)  # noqa: E731
+        def tile(colour):  # un colore con un segno: le tinte unite sono riquadri vuoti
+            picture = Image.new("RGB", (200, 200), colour)
+            picture.paste((255, 255, 255), (190, 190, 200, 200))
+            return picture
+
         page = FakePage([
             ("bg", Image.new("RGB", (400, 200), (250, 250, 250)), 0, 600, 400, 200),
             ("bar", Image.new("RGB", (600, 90), "black"), 20, 760, 240, 36),
-            ("logo", Image.new("RGB", (150, 150), "gray"), 0, 355, 187, 187),
+            ("logo", tile("gray"), 0, 355, 187, 187),
             ("a", tile("red"), 275, 234, 150, 150), ("b", tile("green"), 425, 234, 150, 150),
-            ("c", tile("blue"), 275, 84, 150, 150), ("d", tile("purple"), 425, 84, 150, 150)])
+            ("c", tile((60, 60, 255)), 275, 84, 150, 150), ("d", tile("purple"), 425, 84, 150, 150)])
         poster = tickets.poster(page)
         self.assertEqual(poster.size, (400, 400))
+        # una locandina chiara (fondo bianco) vale lo stesso, senza i bordi bianchi;
+        # lo sfondo che copre la pagina no
+        light = Image.new("RGB", (200, 200), "white")
+        light.paste((200, 30, 30), (60, 60, 200, 200))
+        white = FakePage([
+            ("page", Image.new("RGB", (800, 1100), (240, 240, 240)), 0, 0, 595, 842),
+            ("a", light, 275, 234, 150, 150), ("b", light.transpose(0), 425, 234, 150, 150)])
+        self.assertEqual(tickets.poster(white).size, (280, 140))
         self.assertEqual([poster.getpixel(p) for p in [(100, 100), (300, 100), (100, 300)]],
-                         [(255, 0, 0), (0, 128, 0), (0, 0, 255)])
+                         [(255, 0, 0), (0, 128, 0), (60, 60, 255)])
 
 
 class CoverTest(unittest.TestCase):

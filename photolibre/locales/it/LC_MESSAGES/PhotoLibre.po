@@ -3960,8 +3960,59 @@ msgstr "biglietto: {0}"
 msgid "{0} tickets read, but no photo with the camera date taken on those evenings."
 msgstr "{0} biglietti letti, ma nessuna foto con la data della fotocamera scattata in quelle sere."
 
-msgid "{0} tickets read; these have photos taken that evening (from two hours before the start to six hours after). The poster, when the ticket has one, becomes the cover. Double-click a name to change it, untick the ones you do not want."
-msgstr "{0} biglietti letti; questi hanno foto scattate quella sera (da due ore prima dell’inizio a sei ore dopo). La locandina, se il biglietto ce l’ha, diventa la copertina. Fai doppio clic su un nome per cambiarlo, togli la spunta a quelli che non vuoi."
+msgid "{0} tickets read; these have photos taken that evening (from an hour before the start to three and a half hours after). The poster, when the ticket has one, becomes the cover. Double-click a name to change it, untick the ones you do not want."
+msgstr "{0} biglietti letti; questi hanno foto scattate quella sera (da un’ora prima dell’inizio a tre ore e mezza dopo). La locandina, se il biglietto ce l’ha, diventa la copertina. Fai doppio clic su un nome per cambiarlo, togli la spunta a quelli che non vuoi."
 
 msgid "ticket"
 msgstr "biglietto"
+
+msgid "Again on every photo: the smart events made before are made again; the ones you set yourself or from tickets stay"
+msgstr "Di nuovo su tutte le foto: gli eventi intelligenti fatti prima si rifanno; quelli che hai assegnato tu o dai biglietti restano"
+
+msgid "Changes the name of the selected event"
+msgstr "Cambia il nome dell’evento selezionato"
+
+msgid "Click the cover of the event to dissolve first."
+msgstr "Prima clicca la copertina dell’evento da sciogliere."
+
+msgid "Dissolve event"
+msgstr "Sciogli evento"
+
+msgid "Dissolve “{0}”? Its {1} photos go back to their normal folder; no photo is deleted."
+msgstr "Sciogliere «{0}»? Le sue {1} foto tornano nella loro cartella normale; nessuna foto si cancella."
+
+msgid "Event “{0}” dissolved: {1} photos back in their folder."
+msgstr "Evento «{0}» sciolto: {1} foto tornate nella loro cartella."
+
+msgid "Makes one event of the selected rows (select them with ⌘ or Shift), with the name of the first one"
+msgstr "Fa un solo evento delle righe selezionate (selezionale con ⌘ o Maiuscole), col nome della prima"
+
+msgid "Merge {0} events"
+msgstr "Unisci {0} eventi"
+
+msgid "No ticket chosen yet: use “Events from tickets…”."
+msgstr "Nessun biglietto scelto finora: usa «Eventi dai biglietti…»."
+
+msgid "Reads again every ticket chosen so far and makes their events again; the other events stay"
+msgstr "Rilegge tutti i biglietti scelti finora e rifà i loro eventi; gli altri eventi restano"
+
+msgid "Recompute from tickets"
+msgstr "Ricalcola dai biglietti"
+
+msgid "Recompute smart events"
+msgstr "Ricalcola eventi intelligenti"
+
+msgid "Rename"
+msgstr "Rinomina"
+
+msgid "Takes the event chosen in the album away from all its photos: they go back to their normal folder, no photo is deleted"
+msgstr "Toglie l’evento scelto nell’album da tutte le sue foto: tornano nella loro cartella normale, nessuna foto si cancella"
+
+msgid "Tick / untick"
+msgstr "Spunta / togli spunta"
+
+msgid "Ticks the selected rows, or unticks them if they are all ticked"
+msgstr "Spunta le righe selezionate, o toglie la spunta se sono già tutte spuntate"
+
+msgid "merged: {0}"
+msgstr "uniti: {0}"
