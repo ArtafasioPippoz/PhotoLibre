@@ -1231,25 +1231,11 @@ class MainWindow(QMainWindow):
                       self.recheck_note,
                       sidebar.button(_("Model and settings…"), self.open_model_dialog,
                                      quiet=True))
-        self.level_spin = QSpinBox()
-        self.level_spin.setRange(1, 99)
-        self.level_spin.setValue(self.quality["bad"])
-        self.level_spin.setPrefix(_("below "))
-        self.level_spin.setToolTip(_("The same threshold as the Filters page and Preferences"))
-        self.level_spin.valueChanged.connect(self.bad_spin.setValue)
-        self.bad_spin.valueChanged.connect(self._level_changed)
-        self.low_note = _label("", muted="true")
-        self.low_note.setWordWrap(True)
         panel.section(
             _("Remove"),
             sidebar.tool("trash", colour, _("Remove discarded photos…"),
                          _("All the photos rated “Discard”"), self.remove_discarded,
-                         _("Removes all the photos rated “Discard”"), danger=True),
-            sidebar.tool("quality", colour, _("Remove low quality…"),
-                         _("Below the level; those rated “Good” stay"), self.remove_low,
-                         _("Removes the photos with a quality score below the level; "
-                           "those rated “Good” stay"), danger=True),
-            self.level_spin, self.low_note)
+                         _("Removes all the photos rated “Discard”"), danger=True))
         self.absent_note = _label("", muted="true")
         self.absent_note.setWordWrap(True)
         panel.section(
@@ -2686,12 +2672,6 @@ class MainWindow(QMainWindow):
         self.catalog.set_rating(ids, rating)
         self.update_rows(ids)
 
-    def _level_changed(self, value: int) -> None:
-        self.level_spin.blockSignals(True)
-        self.level_spin.setValue(value)
-        self.level_spin.blockSignals(False)
-        self._show_removal_count()
-
     # ---------- eventi ----------
     def set_event(self) -> None:
         """Gli eventi: assegnarne uno alle foto selezionate, toglierlo, crearne o
@@ -3023,12 +3003,6 @@ class MainWindow(QMainWindow):
             self.catalog, False, True, self.removal.get("similar", False), False, 0,
             rows=rows)
 
-    def _low(self, rows=None) -> dict[int, str]:
-        """Le foto sotto la soglia di qualità, tranne quelle «belle»."""
-        found = repository.candidates(self.catalog, False, False, False, True,
-                                      self.quality["bad"], rows=rows)
-        return {row_id: reason for row_id, reason in found.items() if reason == "qualità"}
-
     @staticmethod
     def _reasons_text(reasons: dict[int, str]) -> str:
         count = Counter(reasons.values())
@@ -3039,10 +3013,9 @@ class MainWindow(QMainWindow):
             if count[key])
 
     def _show_removal_count(self) -> None:
-        """Le note sotto «Elimina doppioni» e «Rimuovi bassa qualità»."""
+        """La nota sotto «Elimina doppioni»."""
         if not self.catalog:
             self.dup_note.setText(_("Nothing to remove with these choices."))
-            self.low_note.setText("")
             return
         # Solo un'informazione, aggiornata a ogni voto: basta la tabella, senza rileggere.
         rows = list(self._rows.values())
@@ -3050,8 +3023,6 @@ class MainWindow(QMainWindow):
         self.dup_note.setText(
             _("Proposed: {0} ({1}).").format(len(found), self._reasons_text(found))
             if found else self._why_nothing(rows))
-        low = self._low(rows)
-        self.low_note.setText(_("Below {0}: {1} photos.").format(self.quality["bad"], len(low)))
 
     def remove_duplicates(self) -> None:
         if self._job_running() or not self._src():
@@ -3069,17 +3040,6 @@ class MainWindow(QMainWindow):
             found = self._proposed()
         if not found:
             self.status.setText(self._why_nothing())
-            return
-        self._remove(found)
-
-    def remove_low(self) -> None:
-        if self._job_running() or not self._src():
-            return
-        self._flush_viewer()
-        found = self._low()
-        if not found:
-            self.status.setText(_("No photo below {0}, or they are rated “Good”.").format(
-                self.quality["bad"]))
             return
         self._remove(found)
 

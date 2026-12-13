@@ -1797,8 +1797,6 @@ msgstr "Scatti quasi identici, che possono essere foto diverse."
 msgid "Photos with a quality score below the level."
 msgstr "Foto con un punteggio di qualità sotto il livello."
 
-msgid "below "
-msgstr "sotto "
 
 msgid "The same threshold as the Check page and Preferences"
 msgstr "La stessa soglia della pagina Controlla e delle Preferenze"
@@ -2752,20 +2750,12 @@ msgstr "Dopo l’analisi esegue «Etichetta con AI» sulle foto senza etichette:
 msgid "Environment and number of people"
 msgstr "Ambiente e numero di persone"
 
-msgid "The same threshold as the Filters page and Preferences"
-msgstr "La stessa soglia della pagina Filtri e delle Preferenze"
 
 msgid "All the photos rated “Discard”"
 msgstr "Tutte le foto con il voto «Scarta»"
 
-msgid "Remove low quality…"
-msgstr "Rimuovi bassa qualità…"
 
-msgid "Below the level; those rated “Good” stay"
-msgstr "Sotto la soglia; quelle «Bella» restano"
 
-msgid "Removes the photos with a quality score below the level; those rated “Good” stay"
-msgstr "Rimuove le foto con la qualità sotto la soglia; quelle con il voto «Bella» restano"
 
 msgid "Files missing or empty: copied again or removed"
 msgstr "File mancanti o vuoti: ricopiati o rimossi"
@@ -2990,11 +2980,7 @@ msgstr "Eventi impostati: {0}, su {1} foto."
 msgid "Group {0}: the photo to keep has changed."
 msgstr "Gruppo {0}: la foto da tenere è cambiata."
 
-msgid "Below {0}: {1} photos."
-msgstr "Sotto {0}: {1} foto."
 
-msgid "No photo below {0}, or they are rated “Good”."
-msgstr "Nessuna foto sotto {0}, o hanno il voto «Bella»."
 
 msgid "No duplicates left. There are {0} similar shots: tick “Also similar shots” to remove them too."
 msgstr "Non restano doppioni. Ci sono {0} scatti simili: spunta «Anche gli scatti simili» per rimuovere anche quelli."

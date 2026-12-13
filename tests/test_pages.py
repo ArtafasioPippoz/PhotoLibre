@@ -65,7 +65,7 @@ class PagesTest(unittest.TestCase):
         with Window() as window:
             expect = {
                 "folder": ["Export…", "Convert selected…", "Remove selected…"],
-                "ai": ["Analyze images", "Remove discarded photos…", "Remove low quality…",
+                "ai": ["Analyze images", "Remove discarded photos…",
                        "Fix missing photos…", "Tag with AI", "Find faces",
                        "Re-check unassigned faces…",
                        # la rotazione, in fondo ad Analizza
@@ -118,7 +118,7 @@ class PagesTest(unittest.TestCase):
 
     def test_removing_commands_are_red(self) -> None:
         # «Clear tags» e «Delete face data…» stanno in Preferenze > Privacy.
-        red = {"Remove discarded photos…", "Remove low quality…",
+        red = {"Remove discarded photos…",
                "Delete duplicates…",
                "Remove selected…"}
         with Window() as window:
@@ -131,13 +131,6 @@ class PagesTest(unittest.TestCase):
                 sheet = themes.stylesheet("automatic", dark)
                 self.assertIn('QPushButton[danger="true"]', sheet)
                 self.assertIn("#ff6961" if dark else "#d70015", sheet)
-
-    def test_threshold_shared_between_analyze_and_filters(self) -> None:
-        with Window() as window:
-            window.level_spin.setValue(33)
-            self.assertEqual(window.bad_spin.value(), 33)
-            window.bad_spin.setValue(41)
-            self.assertEqual(window.level_spin.value(), 41)
 
 
 class AnalyzeTest(unittest.TestCase):
