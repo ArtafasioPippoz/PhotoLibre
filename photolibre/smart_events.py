@@ -226,6 +226,10 @@ def _unique_names(proposals: list[dict], taken: set[str]) -> None:
 
 def why(p: dict) -> str:
     """Da dove viene il nome, in parole: «concerto 62% · Milano · cartella»."""
+    if p.get("artist"):  # dal biglietto
+        hour = f"{p['show']:%H:%M}"
+        return (_("ticket: {0}").format(p["ticket"]) if p["ticket"] else _("ticket")) \
+            + f" · {hour}"
     labels = {key: name for key, name, _unused in KINDS}
     parts = []
     if p["kind"]:
@@ -242,6 +246,10 @@ def why(p: dict) -> str:
 def search_url(p: dict) -> str | None:
     """La ricerca da aprire nel browser per un concerto o un evento pubblico: tipo,
     città e giorno. None se manca la città (senza, la ricerca non trova niente)."""
+    if p.get("artist"):  # dal biglietto: chi suonava si sa, si cerca la scaletta
+        day = p["show"].strftime("%d/%m/%Y")
+        query = f"{p['artist']} {p['city'] or ''} {day} setlist".replace("  ", " ")
+        return "https://duckduckgo.com/?" + urllib.parse.urlencode({"q": query})
     if p["kind"] not in SEARCHABLE or not p["city"]:
         return None
     labels = {key: name for key, name, _unused in KINDS}

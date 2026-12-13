@@ -245,6 +245,19 @@ def geocode(photos: list[Photo]) -> None:
 # Piano di destinazione
 # ----------------------------------------------------------------------
 
+def looks_like_screenshot(row) -> bool:
+    """Una schermata del telefono: senza fotocamera nei dati EXIF, e PNG o lunga e
+    stretta come uno schermo (1080×2400). Non è una foto dell'evento."""
+    keys = row.keys() if hasattr(row, "keys") else row
+    if "camera_model" not in keys or row["camera_model"]:
+        return False
+    if str(row["file_name"] if "file_name" in keys else "").lower().endswith(".png"):
+        return True
+    width = row["width"] if "width" in keys else None
+    height = row["height"] if "height" in keys else None
+    return bool(width and height and max(width, height) / min(width, height) >= 1.9)
+
+
 def _safe(text: str) -> str:
     return re.sub(r"[^\w\-]+", "_", text, flags=re.UNICODE).strip("_")
 

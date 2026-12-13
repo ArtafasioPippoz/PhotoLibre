@@ -11,6 +11,8 @@ torchvision==0.29.2
 open_clip_torch==4.2.2
 ultralytics==8.4.220
 certifi
+# Biglietti in PDF (eventi dai biglietti)
+pypdf==7.3.1
 # Traduttore offline della ricerca (Helsinki-NLP opus-mt-it-en)
 transformers==5.27.1
 sentencepiece==0.2.3

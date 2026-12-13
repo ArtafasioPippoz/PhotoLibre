@@ -3887,3 +3887,81 @@ msgstr "{0} a {1}"
 
 msgid "{0} photos are not analyzed yet: their kind of event is not recognized (run “Analyze images”)."
 msgstr "{0} foto non sono ancora analizzate: per loro il tipo di evento non si riconosce (usa «Analizza immagini»)."
+
+msgid "Album"
+msgstr "Album"
+
+msgid "Automatic cover"
+msgstr "Copertina automatica"
+
+msgid "Choose the tickets"
+msgstr "Scegli i biglietti"
+
+msgid "Click a cover to see only that event, click again to see all. Right click: choose the cover."
+msgstr "Clicca una copertina per vedere solo quell’evento, clicca di nuovo per vederli tutti. Tasto destro: scegli la copertina."
+
+msgid "Cover from an image or a ticket…"
+msgstr "Copertina da un’immagine o da un biglietto…"
+
+msgid "Cover from the ticket"
+msgstr "Copertina dal biglietto"
+
+msgid "Cover of “{0}”"
+msgstr "Copertina di «{0}»"
+
+msgid "Events from tickets"
+msgstr "Eventi dai biglietti"
+
+msgid "Events from tickets…"
+msgstr "Eventi dai biglietti…"
+
+msgid "Images and tickets (*.jpg *.jpeg *.png *.heic *.webp *.pdf)"
+msgstr "Immagini e biglietti (*.jpg *.jpeg *.png *.heic *.webp *.pdf)"
+
+msgid "No picture of the event in this PDF."
+msgstr "In questo PDF non c’è un’immagine dell’evento."
+
+msgid "No ticket read in these files."
+msgstr "In questi file non si legge nessun biglietto."
+
+msgid "PDF tickets (*.pdf)"
+msgstr "Biglietti PDF (*.pdf)"
+
+msgid "Reading the tickets…"
+msgstr "Lettura dei biglietti…"
+
+msgid "Reads PDF tickets (TicketOne, also the “My events” page saved as PDF) and finds the photos taken that evening"
+msgstr "Legge i biglietti PDF (TicketOne, anche la pagina «I miei eventi» salvata in PDF) e trova le foto scattate quella sera"
+
+msgid "Select one photo of this event first"
+msgstr "Prima seleziona una foto di questo evento"
+
+msgid "The PDF stays on this computer: the photos of that evening get the name of the artist and the poster becomes the cover."
+msgstr "Il PDF resta su questo computer: le foto di quella sera prendono il nome dell’artista e la locandina diventa la copertina."
+
+msgid "These files could not be read:"
+msgstr "Questi file non si leggono:"
+
+msgid "TicketOne PDF: artist, place and poster"
+msgstr "PDF TicketOne: artista, luogo e locandina"
+
+msgid "Tickets"
+msgstr "Biglietti"
+
+msgid "Tickets:"
+msgstr "Biglietti:"
+
+msgid "Use the selected photo as cover"
+msgstr "Usa la foto selezionata come copertina"
+
+msgid "ticket: {0}"
+msgstr "biglietto: {0}"
+
+msgid "{0} tickets read, but no photo with the camera date taken on those evenings."
+msgstr "{0} biglietti letti, ma nessuna foto con la data della fotocamera scattata in quelle sere."
+
+msgid "{0} tickets read; these have photos taken that evening (from two hours before the start to six hours after). The poster, when the ticket has one, becomes the cover. Double-click a name to change it, untick the ones you do not want."
+msgstr "{0} biglietti letti; questi hanno foto scattate quella sera (da due ore prima dell’inizio a sei ore dopo). La locandina, se il biglietto ce l’ha, diventa la copertina. Fai doppio clic su un nome per cambiarlo, togli la spunta a quelli che non vuoi."
+
+msgid "ticket"
+msgstr "biglietto"

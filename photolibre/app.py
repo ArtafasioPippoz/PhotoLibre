@@ -38,6 +38,7 @@ from photolibre.geometry_dialog import GeometryDialog
 from photolibre.duplicates_view import DuplicatesView
 from photolibre.events_dialog import ASSIGN as ASSIGN_EVENT, DELETE as DELETE_EVENT
 from photolibre.events_dialog import EventsDialog, SetEventDialog
+from photolibre.event_covers import EventCovers
 from photolibre.smart_events_dialog import SmartEventsDialog
 from photolibre import discarded_dialog, gallery
 from photolibre.discarded_dialog import DiscardedDialog
@@ -49,7 +50,7 @@ from photolibre.people_panel import PeoplePanel
 from photolibre.preferences import PreferencesDialog
 from photolibre.viewer import PhotoViewer
 from photolibre import about, background, cloud, i18n, repository, upscale
-from photolibre import smart_events, thumbs, tools, visual
+from photolibre import smart_events, thumbs, tickets, tools, visual
 from photolibre.i18n import _
 
 NO_ORIGINALS = (_("No originals in this Photos library (thumbnails are skipped): with iCloud "
@@ -1402,6 +1403,12 @@ class MainWindow(QMainWindow):
             self.set_event,
             _("Gives the selected photos an event name and moves them to its folder"),
             primary=True))
+        # L'album: una copertina per evento; il clic filtra la vista (event_covers.py).
+        self.event_covers = EventCovers(self)
+        note = _label(_("Click a cover to see only that event, click again to see all. "
+                        "Right click: choose the cover."), muted="true")
+        note.setWordWrap(True)
+        panel.section(_("Album"), self.event_covers, note)
         note = _label(_("With photos selected only those, otherwise every photo without an "
                         "event. You see the names before they are set."), muted="true")
         note.setWordWrap(True)
@@ -1411,6 +1418,14 @@ class MainWindow(QMainWindow):
             _("Groups the photos taken together and names each group from what they show "
               "(concert, birthday, sea…), the place, the original folder and who is there. "
               "Needs “Analyze images”; works on this computer")), note)
+        note = _label(_("The PDF stays on this computer: the photos of that evening get the "
+                        "name of the artist and the poster becomes the cover."), muted="true")
+        note.setWordWrap(True)
+        panel.section(_("Tickets"), sidebar.tool(
+            "download", colour, _("Events from tickets…"),
+            _("TicketOne PDF: artist, place and poster"), self.events_from_tickets,
+            _("Reads PDF tickets (TicketOne, also the “My events” page saved as PDF) and "
+              "finds the photos taken that evening")), note)
         note = _label(_("Dates are removed from folder names; camera and phone folders are "
                         "skipped."), muted="true")
         note.setWordWrap(True)
@@ -2816,6 +2831,66 @@ class MainWindow(QMainWindow):
 
         self._start_job(_("Smart events…"), _("Smart events:"), work, finished)
 
+    def events_from_tickets(self) -> None:
+        """Gli eventi dai biglietti in PDF (tickets.py): le foto di quella sera prendono
+        il nome dell'artista, la locandina diventa la copertina."""
+        if self._job_running() or not self._src():
+            return
+        window = prefs.get("window")
+        files, _filter = QFileDialog.getOpenFileNames(
+            self, _("Choose the tickets"), window.get("tickets_folder", str(Path.home())),
+            _("PDF tickets (*.pdf)"))
+        if not files:
+            return
+        prefs.update("window", {**window, "tickets_folder": str(Path(files[0]).parent)})
+        root = self._root()
+
+        def work(catalog, tick):
+            found, unreadable = [], []
+            for n, path in enumerate(files):
+                tick(n, len(files) + 1, Path(path).name)
+                try:
+                    found += tickets.read(Path(path))
+                except Exception:
+                    unreadable.append(Path(path).name)
+            rows = catalog.rows(root, light=True)
+            proposals = tickets.propose(found, rows, set(repository.events(catalog)))
+            return {"proposals": proposals, "found": len(found), "unreadable": unreadable,
+                    "photos": {r["id"]: (r["src_path"], r["rotation"] or 0) for r in rows}}
+
+        def finished(result, stopped, error) -> None:
+            if error:
+                QMessageBox.critical(self, _("Tickets"), str(error))
+                return
+            if stopped or result is None:
+                return
+            if result["unreadable"]:
+                QMessageBox.warning(self, _("Tickets"), "\n".join(
+                    [_("These files could not be read:"), *result["unreadable"][:10]]))
+            if not result["proposals"]:
+                self.status.setText(
+                    _("No ticket read in these files.") if not result["found"] else
+                    _("{0} tickets read, but no photo with the camera date taken on those "
+                      "evenings.").format(result["found"]))
+                return
+            dialog = SmartEventsDialog(
+                result["proposals"], result["photos"], self, _("Events from tickets"),
+                _("{0} tickets read; these have photos taken that evening (from two hours "
+                  "before the start to six hours after). The poster, when the ticket has "
+                  "one, becomes the cover. Double-click a name to change it, untick the "
+                  "ones you do not want.").format(result["found"]))
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            chosen = dialog.chosen_proposals()
+            self._apply_events([(name, p["ids"]) for name, p in chosen])
+            for name, p in chosen:
+                if p.get("poster") is not None:
+                    repository.set_cover(self.catalog, name, image=p["poster"])
+            if any(p.get("poster") is not None for _name, p in chosen):
+                self.event_covers.refresh()
+
+        self._start_job(_("Reading the tickets…"), _("Tickets:"), work, finished)
+
     def _apply_events(self, chosen: list[tuple[str, list[int]]]) -> None:
         """Dà a ogni gruppo di foto il suo evento (e la cartella), con l'avanzamento."""
         total = sum(len(group) for _name, group in chosen)
@@ -3348,6 +3423,8 @@ class MainWindow(QMainWindow):
         entries = [(f"{name or _('No event')}  ({n})", name)
                    for name, n in sorted(found.items(), key=lambda i: i[0].casefold())]
         self._fill(self.event_box, _("All events"), entries)
+        if hasattr(self, "event_covers"):
+            self.event_covers.refresh()
 
     def _fill_people(self) -> None:
         """La lista del filtro per persona: nomi e gruppi presenti in questa sorgente."""

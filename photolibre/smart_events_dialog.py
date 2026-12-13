@@ -30,18 +30,19 @@ class SmartEventsDialog(QDialog):
     """`proposals` da smart_events.propose; `photos`: id -> (percorso, rotazione)."""
 
     def __init__(self, proposals: list[dict], photos: dict[int, tuple[str, int]],
-                 parent=None) -> None:
+                 parent=None, title: str = "", text: str = "") -> None:
         super().__init__(parent)
-        self.setWindowTitle(_("Smart events"))
+        self.setWindowTitle(title or _("Smart events"))
         self.resize(900, 620)
         self.proposals = proposals
         self.photos = photos
         column = QVBoxLayout(self)
-        note = QLabel(_("Photos taken together (the same day, or several days in the same "
-                        "place away from home) are one event. The name comes from what "
-                        "the photos show, the place, the original folder and, for a "
-                        "birthday, who is there. Double-click a name to change it, untick "
-                        "the ones you do not want."))
+        note = QLabel(text or _(
+            "Photos taken together (the same day, or several days in the same "
+            "place away from home) are one event. The name comes from what "
+            "the photos show, the place, the original folder and, for a "
+            "birthday, who is there. Double-click a name to change it, untick "
+            "the ones you do not want."))
         note.setWordWrap(True)
         column.addWidget(note)
         self.table = QTableWidget(len(proposals), 5)
@@ -109,6 +110,17 @@ class SmartEventsDialog(QDialog):
                 item.widget().setParent(None)
         if not 0 <= row < len(self.proposals):
             return
+        poster = self.proposals[row].get("poster")
+        if poster is not None:  # la locandina del biglietto: sarà la copertina
+            label = QLabel()
+            label.setFixedSize(THUMB, THUMB)
+            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            label.setToolTip(_("Cover from the ticket"))
+            label.setPixmap(QPixmap.fromImage(thumbs.to_qimage(poster.copy())).scaled(
+                THUMB, THUMB, Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation))
+            label.setStyleSheet("border: 2px solid palette(highlight);")
+            self.strip_row.addWidget(label)
         ids = self.proposals[row]["ids"]
         step = max(1, len(ids) // SHOWN)
         for photo_id in ids[::step][:SHOWN]:
@@ -131,12 +143,16 @@ class SmartEventsDialog(QDialog):
 
     def chosen(self) -> list[tuple[str, list[int]]]:
         """(evento, foto) delle righe spuntate con un nome."""
+        return [(name, p["ids"]) for name, p in self.chosen_proposals()]
+
+    def chosen_proposals(self) -> list[tuple[str, dict]]:
+        """(evento, proposta) delle righe spuntate con un nome."""
         result = []
         for r, p in enumerate(self.proposals):
             item = self.table.item(r, 0)
             name = item.text().strip()
             if item.checkState() == Qt.CheckState.Checked and name:
-                result.append((name, p["ids"]))
+                result.append((name, p))
         return result
 
     def _update(self) -> None:

@@ -1,0 +1,227 @@
+"""Biglietti in PDF e copertine degli eventi.
+
+    .venv/bin/python -m unittest tests.test_tickets
+"""
+import datetime as dt
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PIL import Image  # noqa: E402
+
+from photolibre import core, repository, smart_events, tickets  # noqa: E402
+
+# Il testo come lo estrae pypdf da un biglietto stampa@casa (dati inventati).
+TICKET = """Il tuo biglietto
+Numero ordine:
+37,95 EUR
+Data ordine: 27.05.2025 18:48
+I Ladri di Mele
+Arena Verde  Brescia
+Data: 13 Agosto 2026 Ore: 20:30
+Posto Unico
+"""
+
+# La pagina «I miei eventi» salvata in PDF: un evento futuro con luogo, uno annullato
+# (ripetuto poi tra i passati senza dirlo), due passati, uno dei quali due volte.
+MY_EVENTS = """I miei ordini
+Gli Aironi
+domenica, 18/04/2027, 21:00
+1 Biglietto
+Metodo di consegna:stampa@casa
+Numero d'ordine: 1303605892
+Teatro Nuovo
+MILANO
+tra 126 giorni
+Banda Larga
+lunedì, 09/05/2022, 21:00
+Stato:
+ Annullato
+Coro Alpino
+domenica, 06/07/2025, 21:30
+Stato:
+ Annullato
+Banda Larga
+lunedì, 09/05/2022, 21:00
+Banda Larga
+lunedì, 09/05/2022, 21:00
+Coro Alpino
+domenica, 06/07/2025, 21:30
+Quartetto Blu
+martedì, 07/11/2023, 20:30
+"""
+
+
+class TextTest(unittest.TestCase):
+    def test_print_at_home_ticket(self) -> None:
+        [event] = tickets.from_text(TICKET)
+        self.assertEqual((event["artist"], event["venue"], event["city"], event["start"]),
+                         ("I Ladri di Mele", "Arena Verde", "Brescia",
+                          dt.datetime(2026, 8, 13, 20, 30)))
+
+    def test_my_events_page_without_cancelled(self) -> None:
+        found = [(e["artist"], e["venue"], e["city"], e["start"].date().isoformat())
+                 for e in tickets.from_text(MY_EVENTS)]
+        self.assertEqual(found, [
+            ("Gli Aironi", "Teatro Nuovo", "Milano", "2027-04-18"),
+            # annullato una volta e comprato due: ne resta uno
+            ("Banda Larga", "", "", "2022-05-09"),
+            ("Quartetto Blu", "", "", "2023-11-07"),
+        ])
+
+    def test_photos_of_the_evening(self) -> None:
+        rows = [{"id": i, "date_taken": when, "date_source": source}
+                for i, (when, source) in enumerate([
+                    ("2026-08-13 17:00:00", "EXIF"),      # troppo presto
+                    ("2026-08-13 19:15:00", "EXIF"),      # la coda
+                    ("2026-08-13 22:40:00", "EXIF"),
+                    ("2026-08-14 01:30:00", "EXIF"),      # dopo il bis
+                    ("2026-08-13 21:00:00", "creazione file"),  # data del file: no
+                    ("2026-08-14 03:00:00", "EXIF")], 1)]
+        self.assertEqual(tickets.photos_of(rows, dt.datetime(2026, 8, 13, 20, 30)), [2, 3, 4])
+        # una schermata del telefono quella sera non è una foto del concerto
+        screenshot = {"id": 9, "date_taken": "2026-08-13 21:10:00", "date_source": "EXIF",
+                      "camera_model": None, "file_name": "a.jpg", "width": 1080, "height": 2400}
+        photo = {**screenshot, "id": 10, "camera_model": "iPhone 15"}
+        self.assertEqual(tickets.photos_of([screenshot, photo],
+                                           dt.datetime(2026, 8, 13, 20, 30)), [10])
+        poster = Image.new("RGB", (50, 50), "red")
+        # lo stesso concerto anche dalla pagina «I miei eventi», senza locandina: uno solo
+        [p] = tickets.propose([{"artist": "I Ladri di Mele", "venue": "", "city": "",
+                                "start": dt.datetime(2026, 8, 13, 20, 30), "poster": None,
+                                "file": "/x/miei.pdf"},
+                               {"artist": "I Ladri di Mele", "venue": "Arena Verde",
+                                "city": "Brescia", "start": dt.datetime(2026, 8, 13, 20, 30),
+                                "poster": poster, "file": "/x/t.pdf"}], rows,
+                              {"i ladri di mele"})
+        self.assertEqual(p["name"], "I Ladri di Mele 2026")  # il nome c'è già
+        self.assertEqual(p["ids"], [2, 3, 4])
+        self.assertIs(p["poster"], poster)
+        self.assertEqual(smart_events.why(p), "ticket: Arena Verde, Brescia · 20:30")
+        self.assertIn("Ladri+di+Mele+Brescia+13%2F08%2F2026+setlist",
+                      smart_events.search_url(p))
+
+
+class FakePage:
+    """Quanto poster() usa di una pagina pypdf: le immagini e dove sono disegnate."""
+
+    class Picture:
+        def __init__(self, name, image):
+            self.name, self.image = name, image
+
+    def __init__(self, placed):
+        self.placed = placed  # (nome, immagine, x, y, larghezza, altezza)
+        self.images = [self.Picture(f"{n}.png", im) for n, im, *_rest in placed]
+
+    def extract_text(self, visitor_operand_before):
+        for name, _image, x, y, w, h in self.placed:
+            visitor_operand_before(b"Do", [f"/{name}"], [w, 0, 0, h, x, y], None)
+        return ""
+
+
+class PosterTest(unittest.TestCase):
+    def test_poster_rebuilt_from_tiles(self) -> None:
+        """Una locandina divisa in quattro riquadri si rimette insieme; lo sfondo chiaro,
+        la striscia del codice a barre e un'immagine lontana restano fuori."""
+        tile = lambda colour: Image.new("RGB", (200, 200), colour)  # noqa: E731
+        page = FakePage([
+            ("bg", Image.new("RGB", (400, 200), (250, 250, 250)), 0, 600, 400, 200),
+            ("bar", Image.new("RGB", (600, 90), "black"), 20, 760, 240, 36),
+            ("logo", Image.new("RGB", (150, 150), "gray"), 0, 355, 187, 187),
+            ("a", tile("red"), 275, 234, 150, 150), ("b", tile("green"), 425, 234, 150, 150),
+            ("c", tile("blue"), 275, 84, 150, 150), ("d", tile("purple"), 425, 84, 150, 150)])
+        poster = tickets.poster(page)
+        self.assertEqual(poster.size, (400, 400))
+        self.assertEqual([poster.getpixel(p) for p in [(100, 100), (300, 100), (100, 300)]],
+                         [(255, 0, 0), (0, 128, 0), (0, 0, 255)])
+
+
+class CoverTest(unittest.TestCase):
+    def test_best_photo_chosen_and_ticket_cover(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            catalog = core.Catalog(Path(tmp) / "repository.sqlite")
+            ids = []
+            for n, (quality, rating) in enumerate([(90, None), (60, None), (95, core.RATE_DISCARD),
+                                                   (50, None)]):
+                ids.append(catalog.conn.execute(
+                    "INSERT INTO photos (src_path, src_dir, file_name, date_taken, event, "
+                    "quality, rating) VALUES (?, '/x', ?, ?, 'Festa', ?, ?)",
+                    (f"/x/{n}.jpg", f"{n}.jpg", f"2024-05-0{n + 1} 10:00:00", quality,
+                     rating)).lastrowid)
+            catalog.conn.commit()
+            # senza persone vince la qualità (la scartata non conta)
+            self.assertEqual(repository.best_photo(catalog, "Festa"), ids[0])
+            # due persone conosciute battono 30 punti di qualità; una sconosciuta no
+            anna, bruno = catalog.add_person("Anna"), catalog.add_person("Bruno")
+            nobody = catalog.conn.execute("INSERT INTO people (name) VALUES (NULL)").lastrowid
+            for person in (anna, bruno):
+                catalog.conn.execute("INSERT INTO faces (photo_id, score, side, person_id) "
+                                     "VALUES (?, 0.9, 80, ?)", (ids[1], person))
+            for _n in range(3):
+                catalog.conn.execute("INSERT INTO faces (photo_id, score, side, person_id) "
+                                     "VALUES (?, 0.9, 80, ?)", (ids[3], nobody))
+            catalog.conn.commit()
+            covers = repository.event_covers(catalog)
+            self.assertEqual(covers["Festa"]["photo"], ids[1])
+            self.assertEqual(repository.best_photo(catalog, "Festa"), ids[1])
+            # scelta a mano
+            repository.set_cover(catalog, "Festa", photo_id=ids[3])
+            self.assertEqual(repository.event_covers(catalog)["Festa"]["photo"], ids[3])
+            # la locandina vince, e si cancella tornando all'automatica
+            repository.set_cover(catalog, "Festa", image=Image.new("RGB", (40, 40), "red"))
+            path = repository.event_covers(catalog)["Festa"]["file"]
+            self.assertTrue(path.exists())
+            repository.set_cover(catalog, "Festa")
+            self.assertFalse(path.exists())
+            self.assertEqual(repository.event_covers(catalog)["Festa"]["photo"], ids[1])
+
+    def test_album_in_the_window(self) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        from photolibre import prefs, thumbs
+        from photolibre.event_covers import EventCovers
+        QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            saved, prefs.PATH = prefs.PATH, Path(tmp) / "user.json"
+            cache, thumbs.disk.folder = thumbs.disk.folder, Path(tmp) / "cache"
+            try:
+                catalog = core.Catalog(Path(tmp) / "repository.sqlite")
+                for n, event in enumerate(["Mare", "Mare", "Neve"]):
+                    path = Path(tmp) / f"{n}.jpg"
+                    Image.new("RGB", (80, 60), "blue").save(path)
+                    catalog.conn.execute(
+                        "INSERT INTO photos (src_path, src_dir, file_name, event) "
+                        "VALUES (?, ?, ?, ?)", (str(path), tmp, path.name, event))
+                catalog.conn.commit()
+                repository.set_cover(catalog, "Neve", image=Image.new("RGB", (60, 90), "white"))
+
+                from PySide6.QtWidgets import QComboBox
+
+                class Main:  # quanto serve della finestra principale
+                    pass
+                main = Main()
+                main.catalog = catalog
+                main.event_box = QComboBox()
+                main.event_box.addItem("tutti", None)
+                main.event_box.addItem("Mare", "Mare")
+                main.event_box.addItem("Neve", "Neve")
+                album = EventCovers(main)
+                album.refresh()
+                self.assertEqual([album.item(r).text().split("\n")[0]
+                                  for r in range(album.count())], ["Mare", "Neve"])
+                self.assertFalse(album.item(1).icon().isNull())  # la locandina subito
+                album._chosen(album.item(0))
+                self.assertEqual(main.event_box.currentData(), "Mare")
+                album._chosen(album.item(0))  # di nuovo: tutti
+                self.assertIsNone(main.event_box.currentData())
+            finally:
+                prefs.PATH, thumbs.disk.folder = saved, cache
+
+
+if __name__ == "__main__":
+    unittest.main()

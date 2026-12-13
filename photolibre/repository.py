@@ -464,6 +464,15 @@ def _event_table(catalog: core.Catalog) -> None:
     Un evento esiste anche senza foto. Gli eventi già scritti nelle foto vi entrano."""
     with catalog.conn:
         catalog.conn.execute(_EVENTS_TABLE)
+        # La copertina: una foto scelta a mano, o un'immagine (la locandina di un biglietto).
+        known = {r[1] for r in catalog.conn.execute("PRAGMA table_info(events)")}
+        for column, kind in (("cover_id", "INTEGER"), ("cover_file", "TEXT")):
+            if column not in known:
+                catalog.conn.execute(f"ALTER TABLE events ADD COLUMN {column} {kind}")
+        # Le copertine leggono le foto per evento e chi c'è: senza indici sono secondi.
+        catalog.conn.execute("CREATE INDEX IF NOT EXISTS photos_event ON photos(event)")
+        catalog.conn.execute("CREATE INDEX IF NOT EXISTS faces_cover "
+                             "ON faces(person_id, photo_id, ignored)")
         catalog.conn.execute(
             "INSERT OR IGNORE INTO events (name, created_at) "
             "SELECT DISTINCT event, datetime('now') FROM photos WHERE event <> ''")
@@ -490,6 +499,104 @@ def add_event(catalog: core.Catalog, name: str) -> str:
     return catalog.conn.execute("SELECT name FROM events WHERE name = ?", (name,)).fetchone()[0]
 
 
+# Il punteggio della copertina: la qualità, più chi conosci, più il voto.
+COVER_KNOWN = 20   # per ogni persona con un nome (fino a 3)
+COVER_GOOD = 30    # voto «Bella»
+
+
+COVER_SCREENSHOT = 100  # una schermata del telefono non fa da copertina
+
+
+def _cover_points(row, known: int) -> int:
+    return ((row["quality"] if row["quality"] is not None else 50)
+            + COVER_KNOWN * min(known, 3)
+            + (COVER_GOOD if row["rating"] == core.RATE_GOOD else 0)
+            - (COVER_SCREENSHOT if core.looks_like_screenshot(row) else 0))
+
+
+def _known_faces(catalog: core.Catalog) -> dict[int, int]:
+    """Foto -> quante persone con un nome ci sono."""
+    return {r[0]: r[1] for r in catalog.conn.execute(
+        """SELECT f.photo_id, COUNT(DISTINCT f.person_id) FROM faces f
+           JOIN people pe ON pe.id = f.person_id
+           WHERE f.ignored = 0 AND pe.discarded = 0 AND pe.name IS NOT NULL AND pe.name <> ''
+           GROUP BY f.photo_id""")}
+
+
+def best_photo(catalog: core.Catalog, name: str) -> int | None:
+    """La foto migliore dell'evento: qualità alta, persone conosciute, voto «Bella».
+    Le foto scartate non contano."""
+    known = _known_faces(catalog)
+    best, score = None, None
+    for row in catalog.conn.execute(
+            "SELECT id, quality, rating, camera_model, file_name, width, height FROM photos "
+            "WHERE event = ? "
+            "AND COALESCE(rating, '') <> ? ORDER BY date_taken, id", (name, core.RATE_DISCARD)):
+        points = _cover_points(row, known.get(row["id"], 0))
+        if score is None or points > score:
+            best, score = row["id"], points
+    return best
+
+
+def event_covers(catalog: core.Catalog) -> dict[str, dict]:
+    """La copertina di ogni evento con foto, in una lettura sola: nome -> {"file":
+    percorso} per un'immagine salvata (la locandina), oppure {"photo": id, "path",
+    "rotation"}: la foto scelta a mano, se ha ancora l'evento, altrimenti la migliore."""
+    _event_table(catalog)
+    chosen = {r["name"].casefold(): (r["cover_id"], r["cover_file"]) for r in
+              catalog.conn.execute("SELECT name, cover_id, cover_file FROM events")}
+    known = _known_faces(catalog)
+    best: dict[str, tuple] = {}
+    picked: dict[str, dict] = {}
+    for row in catalog.conn.execute(
+            "SELECT id, event, quality, rating, src_path, rotation, camera_model, file_name, "
+            "width, height FROM photos WHERE event <> '' ORDER BY date_taken, id"):
+        name = row["event"]
+        photo = {"photo": row["id"], "path": row["src_path"], "rotation": row["rotation"] or 0}
+        cover_id, _file = chosen.get(name.casefold(), (None, None))
+        if cover_id == row["id"]:
+            picked[name] = photo
+        if row["rating"] == core.RATE_DISCARD:
+            continue
+        points = _cover_points(row, known.get(row["id"], 0))
+        if name not in best or points > best[name][0]:
+            best[name] = (points, photo)
+    covers = {}
+    for name in set(best) | set(picked):
+        _id, cover_file = chosen.get(name.casefold(), (None, None))
+        path = cover_folder(catalog) / cover_file if cover_file else None
+        if path is not None and path.exists():
+            covers[name] = {"file": path}
+        else:
+            covers[name] = picked.get(name) or best[name][1]
+    return covers
+
+
+def cover_folder(catalog: core.Catalog) -> Path:
+    return Path(catalog.db_path).parent / "covers"
+
+
+def set_cover(catalog: core.Catalog, name: str, photo_id: int | None = None,
+              image=None) -> None:
+    """La copertina dell'evento: una sua foto, oppure un'immagine (PIL) che si salva
+    nella libreria. Senza niente si torna alla scelta automatica."""
+    name = add_event(catalog, name)
+    cover_file = None
+    if image is not None:
+        folder = cover_folder(catalog)
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"{core._safe(name) or 'evento'}.jpg"
+        image.convert("RGB").save(target, quality=92)
+        cover_file = target.name
+    with catalog.conn:
+        old = catalog.conn.execute("SELECT cover_file FROM events WHERE name = ?",
+                                   (name,)).fetchone()[0]
+        if old and old != cover_file:
+            (cover_folder(catalog) / old).unlink(missing_ok=True)
+        catalog.conn.execute("UPDATE events SET cover_id = ?, cover_file = ? WHERE name = ?",
+                             (photo_id, cover_file, name))
+
+
 def delete_event(catalog: core.Catalog, name: str, progress: Progress = None) -> dict:
     """Toglie l'evento da tutte le sue foto (tornano nella cartella senza evento) e lo
     cancella dall'elenco. Se qualche foto non si sposta, l'evento resta."""
@@ -499,6 +606,10 @@ def delete_event(catalog: core.Catalog, name: str, progress: Progress = None) ->
     left = catalog.conn.execute("SELECT COUNT(*) FROM photos WHERE event = ?",
                                 (name,)).fetchone()[0]
     if not left:
+        cover = catalog.conn.execute("SELECT cover_file FROM events WHERE name = ?",
+                                     (name,)).fetchone()
+        if cover and cover[0]:
+            (cover_folder(catalog) / cover[0]).unlink(missing_ok=True)
         with catalog.conn:
             catalog.conn.execute("DELETE FROM events WHERE name = ?", (name,))
     count["deleted"] = not left
