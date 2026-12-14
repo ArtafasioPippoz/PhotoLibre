@@ -314,7 +314,7 @@ class PreferencesDialog(QDialog):
         self.min_face_spin.setToolTip(
             _("The smallest face kept, as a share of the photo's shorter side.\nHigher: "
               "ignores small faces in the background. 0 keeps every face the detector "
-              "finds. Default 2 %. Applies when you search faces again."))
+              "finds. Default 9 %. Applies when you search faces again."))
         form.addRow(_("Find faces from"), self.detect_spin)
         form.addRow(_("Minimum face size"), self.min_face_spin)
         form.addRow(_muted(_("In the People panel the thresholds can be changed for a while, "

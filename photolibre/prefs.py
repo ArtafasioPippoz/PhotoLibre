@@ -51,7 +51,7 @@ DEFAULTS: dict[str, dict] = {
     "conversion": {"jpeg_quality": 92, "extract_frames": False},
     # Volti, in percentuale: "match" per riconoscere una persona, "detect" per trovare un volto,
     # "min_size" il lato minimo del volto rispetto al lato corto della foto.
-    "faces": {"match": 50, "detect": 70, "min_size": 2},
+    "faces": {"match": 50, "detect": 70, "min_size": 9},
     # Che cosa propone la pulizia, e dove vanno i file tolti: "mode" è "library" (cestino
     # della libreria), "system" (Cestino del sistema) o "delete" (cancellati). Vuoto: lo
     # decide il vecchio "trash" (sì = cestino della libreria, no = cancellati).

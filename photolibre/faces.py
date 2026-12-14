@@ -23,7 +23,7 @@ MIN_SCORE = 0.7     # sicurezza minima del rilevatore
 MIN_SIDE = 24       # volti più piccoli (nella foto intera) non si confrontano bene
 # Lato minimo del volto in percentuale del lato corto della foto: scarta le facce di
 # pochi pixel sullo sfondo, qualunque sia la risoluzione della foto.
-MIN_PERCENT = 2.0
+MIN_PERCENT = 9.0
 OVERLAP = 0.4
 THUMB = 112
 

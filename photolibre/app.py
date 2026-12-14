@@ -1287,7 +1287,8 @@ class MainWindow(QMainWindow):
             box.setPrefix(prefix)
             box.setSuffix(" %")
             box.setToolTip(tip)
-            # Qui il valore vale fino alla chiusura: quello salvato sta nelle Preferenze.
+            # Si salva subito in user.json, come dalle Preferenze.
+            box.valueChanged.connect(lambda value, k=key: self._save_face_pref(k, value))
             return box
 
         self.match_spin = spin(
@@ -1303,7 +1304,7 @@ class MainWindow(QMainWindow):
             "min_size", 0, 20, _("faces larger than "),
             _("The smallest face kept, as a share of the photo's shorter side.\nHigher: "
               "ignores small faces in the background. 0 keeps every face the detector "
-              "finds. Default 2 %. Applies when you search faces again."))
+              "finds. Default 9 %. Applies when you search faces again."))
         # L'elenco delle persone e le correzioni (people_panel.py): la persona scelta
         # filtra la vista principale.
         people = self.people_panel = PeoplePanel(self)
@@ -1313,14 +1314,17 @@ class MainWindow(QMainWindow):
         panel.section(_("Chosen person"), people.name_box, people.birthday_edit,
                       (people.discard_btn, people.review_btn), people.reject_btn,
                       people.quick_title, people.quick_box)
-        temporary = _label(_("Changes made here last until PhotoLibre is closed. The saved "
-                             "values are in Preferences › People."), muted="true")
-        temporary.setWordWrap(True)
         panel.section(_("Recognition thresholds"), self.match_spin, self.detect_spin,
-                      self.min_face_spin, temporary, sidebar.button(_("Preferences…"),
+                      self.min_face_spin, sidebar.button(_("Preferences…"),
                                                 lambda: self.open_preferences("people"),
                                                 quiet=True))
         return panel
+
+    def _save_face_pref(self, key: str, value: int) -> None:
+        """Una soglia dei volti cambiata nel pannello Persone: vale da subito e resta."""
+        if self.face_prefs.get(key) != value:
+            self.face_prefs[key] = value
+            prefs.update("faces", {key: value})
 
     def _show_face_counts(self) -> None:
         if not self.catalog:

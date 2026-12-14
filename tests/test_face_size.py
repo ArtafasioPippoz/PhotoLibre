@@ -43,8 +43,8 @@ class FaceSizeTest(unittest.TestCase):
 
     def test_default(self):
         from photolibre import prefs
-        self.assertEqual(prefs.DEFAULTS["faces"]["min_size"], 2)
-        self.assertEqual(faces.MIN_PERCENT, 2.0)
+        self.assertEqual(prefs.DEFAULTS["faces"]["min_size"], 9)
+        self.assertEqual(faces.MIN_PERCENT, 9.0)
 
 
 if __name__ == "__main__":

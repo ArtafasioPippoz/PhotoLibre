@@ -265,9 +265,10 @@ class PeopleTest(unittest.TestCase):
         import numpy as np
         from photolibre import core
         with Window() as window, tempfile.TemporaryDirectory() as tmp:
-            # Nel pannello la soglia cambia solo per ora: quella salvata è nelle Preferenze.
+            # Anche nel pannello la soglia si salva subito, come nelle Preferenze.
             window.match_spin.setValue(40)
-            self.assertEqual(prefs.get("faces")["match"], 50)
+            self.assertEqual(prefs.get("faces")["match"], 40)
+            window.match_spin.setValue(50)
             from photolibre import tagging
             from photolibre.preferences import PreferencesDialog
             before = {"appearance": prefs.get("appearance"), "technical": False,
@@ -279,7 +280,7 @@ class PeopleTest(unittest.TestCase):
             self.assertEqual(dialog.match_spin.value(), 50)
             dialog.match_spin.setValue(45)
             dialog.detect_spin.setValue(60)
-            self.assertEqual(dialog.min_face_spin.value(), 2)
+            self.assertEqual(dialog.min_face_spin.value(), 9)
             dialog.min_face_spin.setValue(5)
             after = dialog.values()
             self.assertEqual(after["faces"], {"match": 45, "detect": 60, "min_size": 5})
@@ -287,8 +288,8 @@ class PeopleTest(unittest.TestCase):
             self.assertEqual(prefs.get("faces"), {"match": 45, "detect": 60, "min_size": 5})
             self.assertEqual((window.match_spin.value(), window.detect_spin.value(),
                               window.min_face_spin.value()), (45, 60, 5))
-            window.match_spin.setValue(40)  # di nuovo solo per ora
-            self.assertEqual(prefs.get("faces")["match"], 45)
+            window.match_spin.setValue(40)  # dal pannello: salvata anche lei
+            self.assertEqual(prefs.get("faces")["match"], 40)
             catalog = core.Catalog(Path(tmp) / "c.sqlite")
             rng = np.random.default_rng(1)
             base = rng.normal(size=128).astype(np.float32)
@@ -1029,6 +1030,17 @@ class EnhanceTest(unittest.TestCase):
         self.assertTrue(upscale.fits(2000, 1500, 4))
         self.assertFalse(upscale.fits(4032, 3024, 4))
         self.assertTrue(upscale.fits(4000, 3000, 2))
+
+
+class FaceThresholdTest(unittest.TestCase):
+    def test_panel_thresholds_are_saved(self) -> None:
+        with Window() as window:
+            self.assertEqual(window.min_face_spin.value(), 9)  # il predefinito
+            window.min_face_spin.setValue(12)
+            window.match_spin.setValue(45)
+            saved = prefs.load()["faces"]
+            self.assertEqual((saved["min_size"], saved["match"]), (12, 45))
+            self.assertEqual(prefs.get("faces")["min_size"], 12)
 
 
 class RenameEventTest(unittest.TestCase):
