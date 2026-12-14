@@ -6,7 +6,9 @@ alla prima richiesta. I pesi mancanti si scaricano al primo uso.
 from __future__ import annotations
 
 import copy
+import gc
 import json
+import sys
 from pathlib import Path
 
 import pillow_heif
@@ -176,6 +178,20 @@ def _open_rgb(path: Path, side: int | None = None) -> Image.Image:
 def _device() -> str:
     import torch
     return "mps" if torch.backends.mps.is_available() else "cpu"
+
+
+def release_models() -> None:
+    """Toglie dalla memoria i modelli caricati (CLIP da solo vale circa 2 GB): al
+    prossimo uso si ricaricano, in qualche secondo. Solo con nessun lavoro in corso."""
+    _cache.clear()
+    for name, attribute in (("faces", "_models"), ("upscale", "_net"), ("translate", "_loaded")):
+        module = sys.modules.get(f"photolibre.{name}")  # non importati: nulla da togliere
+        if module is not None:
+            setattr(module, attribute, None)
+    gc.collect()
+    torch = sys.modules.get("torch")
+    if torch is not None and torch.backends.mps.is_available():
+        torch.mps.empty_cache()
 
 
 # ----------------------------------------------------------------------

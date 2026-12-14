@@ -6,9 +6,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from photolibre import __version__, i18n, sidebar
+from photolibre.dialogs import PhotoDialog
 from photolibre.i18n import _
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -49,15 +50,13 @@ def license_info() -> tuple[str, str]:
     return name, copyright_line
 
 
-class AboutDialog(QDialog):
+class AboutDialog(PhotoDialog):
     """Nome, descrizione, versione, licenza e il pulsante del manuale."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(_("About PhotoLibre"))
-        self.setMinimumWidth(380)
-        column = QVBoxLayout(self)
-        column.setContentsMargins(24, 22, 24, 18)
+        super().__init__(parent, _("About PhotoLibre"), size=None, minimum_width=380)
+        self.root_layout.setContentsMargins(24, 22, 24, 18)  # più arioso: è un biglietto
+        column = self.body
         column.setSpacing(10)
 
         head = QHBoxLayout()
@@ -96,18 +95,12 @@ class AboutDialog(QDialog):
             self.license_label.setWordWrap(True)
             column.addWidget(self.license_label)
 
-        buttons = QHBoxLayout()
-        self.manual_btn = sidebar.button(_("Open the manual"), self._open_manual,
-                                         _("The easy user manual, in your browser"),
-                                         primary=True)
-        self.manual_btn.setEnabled(manual_path() is not None)
-        buttons.addWidget(self.manual_btn)
-        buttons.addStretch(1)
-        close = sidebar.button(_("Close"), self.accept)
-        close.setDefault(True)
-        buttons.addWidget(close)
         column.addSpacing(6)
-        column.addLayout(buttons)
+        self.manual_btn = self.add_button(_("Open the manual"), self._open_manual,
+                                          tooltip=_("The easy user manual, in your browser"),
+                                          left=True)
+        self.manual_btn.setEnabled(manual_path() is not None)
+        self.add_close()
 
     def _open_manual(self) -> None:
         open_manual()

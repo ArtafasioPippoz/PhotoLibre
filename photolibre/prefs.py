@@ -32,12 +32,6 @@ def data_folder(home: Path | None = None) -> Path:
     return old if old.is_dir() and not new.is_dir() else new
 
 
-def default_catalog() -> Path:
-    folder = data_folder()
-    old = folder / "photosorter.sqlite"
-    return old if old.exists() else folder / "photolibre.sqlite"
-
-
 PATH = data_folder() / "user.json"
 
 # Sezioni con i loro valori predefiniti. "window" e "ai" li gestiscono app e tagging.

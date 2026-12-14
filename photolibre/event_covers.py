@@ -129,11 +129,6 @@ class EventCovers(QListWidget):
         if index <= 0:
             self.clearSelection()
 
-    def current_event(self) -> str | None:
-        """L'evento della copertina scelta, se ce n'è una sola."""
-        items = self.selectedItems()
-        return items[0].data(ROLE) if len(items) == 1 else None
-
     def chosen_events(self) -> list[str]:
         """Gli eventi delle copertine scelte, nell'ordine dell'album."""
         return [self.item(r).data(ROLE) for r in range(self.count())

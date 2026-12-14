@@ -9,12 +9,13 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
+    QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel,
     QListWidget, QListWidgetItem, QPlainTextEdit, QScrollArea, QSpinBox, QStackedWidget,
     QTabWidget, QVBoxLayout, QWidget,
 )
 
 from photolibre import i18n, labels, prefs, sidebar, tagging, themes, thumbs, translate
+from photolibre.dialogs import PhotoDialog
 from photolibre.i18n import _
 
 # chiave -> (titolo, icona, colore del riquadro, frase)
@@ -73,7 +74,7 @@ def _muted(text: str) -> QLabel:
     return label
 
 
-class PreferencesDialog(QDialog):
+class PreferencesDialog(PhotoDialog):
     show_guide = Signal()  # subito, senza aspettare «Salva»
     delete_faces = Signal()  # idem: cancella i dati dei volti dal catalogo
     clear_tags = Signal()    # idem: cancella scena, ambiente e persone dal catalogo
@@ -83,16 +84,11 @@ class PreferencesDialog(QDialog):
     def __init__(self, parent: QWidget | None, current: dict, page: str = "appearance") -> None:
         """current: {"appearance", "technical", "guide", "quality", "conversion", "ai",
         "cache", "editing", "faces"}."""
-        super().__init__(parent)
-        self.setWindowTitle(_("Preferences"))
-        self.resize(760, 560)
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(16, 16, 16, 16)
-        outer.setSpacing(12)
+        super().__init__(parent, _("Preferences"), size="medium")
+        self.root_layout.setSpacing(12)
         row = QHBoxLayout()
         row.setSpacing(16)
-        outer.addLayout(row, 1)
+        self.body.addLayout(row, 1)
 
         self.navigator = QListWidget()
         self.navigator.setObjectName("settingsSidebar")
@@ -115,21 +111,9 @@ class PreferencesDialog(QDialog):
         self._build_privacy()
         self._build_storage()
 
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Save
-            | QDialogButtonBox.StandardButton.Cancel
-            | QDialogButtonBox.StandardButton.RestoreDefaults)
-        for kind, text in ((QDialogButtonBox.StandardButton.Save, _("Save")),
-                           (QDialogButtonBox.StandardButton.Cancel, _("Cancel")),
-                           (QDialogButtonBox.StandardButton.RestoreDefaults,
-                            _("Defaults for this page"))):
-            buttons.button(kind).setText(text)
-        buttons.button(QDialogButtonBox.StandardButton.Save).setProperty("primary", True)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(
-            self.restore_page)
-        outer.addWidget(buttons)
+        self.add_button(_("Defaults for this page"), self.restore_page, left=True)
+        self.add_cancel()
+        self.add_ok(_("Save"))
 
         self._show(current)
         self.navigator.setCurrentRow(list(PAGES).index(page))

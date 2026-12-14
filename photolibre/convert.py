@@ -17,26 +17,6 @@ from photolibre.i18n import _
 
 pillow_heif.register_heif_opener()
 
-HEIC_EXTS = {".heic", ".heif"}
-JPEG_EXTS = {".jpg", ".jpeg"}
-# Cosa convertire in JPEG durante la copia.
-COPY_FORMATS = {
-    "originale": _("Same as the original"),
-    "heic": _("HEIC to JPEG"),
-    "jpeg": _("Everything to JPEG"),
-}
-
-
-def converts(extension: str, copy_format: str) -> bool:
-    """Se un file con questa estensione va convertito con il formato scelto."""
-    extension = extension.lower()
-    if copy_format == "heic":
-        return extension in HEIC_EXTS
-    if copy_format == "jpeg":
-        return extension not in JPEG_EXTS
-    return False
-
-
 def frame_count(path: Path) -> int:
     """Quante immagini contiene il file (HEIC a raffica, MPO, TIFF a più pagine)."""
     with Image.open(path) as im:

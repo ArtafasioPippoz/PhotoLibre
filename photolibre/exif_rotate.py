@@ -5,15 +5,12 @@ manca lo si aggiunge lasciando al loro posto tutti gli altri dati EXIF.
 """
 from __future__ import annotations
 
-import os
 import struct
 from pathlib import Path
 
 from photolibre.i18n import _
 
 ORIENTATION = 0x0112
-JPEG_EXTS = {".jpg", ".jpeg"}
-
 # Orientation -> (specchiata, gradi orari applicati per mostrarla), e ritorno.
 _DECODE = {1: (False, 0), 6: (False, 90), 3: (False, 180), 8: (False, 270),
            2: (True, 0), 7: (True, 90), 4: (True, 180), 5: (True, 270)}
@@ -139,12 +136,3 @@ def strip_thumbnail(path: Path) -> None:
     path.write_bytes(data[:start] + _app1(bytes(tiff)) + data[start + 2 + length:])
 
 
-def rotate_jpeg(path: Path, degrees: int) -> None:
-    """Ruota di `degrees` orari il file indicato, conservando le date del file."""
-    path = Path(path)
-    if path.suffix.lower() not in JPEG_EXTS:
-        raise ValueError(_("rotation not supported for {0} files").format(path.suffix))
-    stat = path.stat()
-    new = _rotated(path.read_bytes(), degrees)
-    path.write_bytes(new)
-    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))

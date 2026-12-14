@@ -3,19 +3,20 @@ from __future__ import annotations
 
 from collections import Counter
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMessageBox,
-    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
+    QHBoxLayout, QLabel, QLineEdit, QPushButton, QTableWidgetItem,
 )
 
+from photolibre import dialogs
+from photolibre.dialogs import PhotoDialog
 from photolibre.i18n import _
 
 
 ASSIGN, REMOVE, DELETE = "assign", "remove", "delete"
 
 
-class SetEventDialog(QDialog):
+class SetEventDialog(PhotoDialog):
     """Gli eventi della libreria e che cosa farne con le foto scelte.
 
     Si sceglie un evento dall'elenco o se ne scrive uno nuovo, poi: «Assegna» lo dà alle
@@ -25,15 +26,12 @@ class SetEventDialog(QDialog):
     def __init__(self, current: list[str], existing: dict[str, int], parent=None) -> None:
         """current: l'evento di ogni foto scelta ("" se non ne ha; vuota se nessuna foto
         è scelta); existing: nome -> quante foto della libreria lo hanno."""
-        super().__init__(parent)
-        self.setWindowTitle(_("Events"))
-        self.resize(520, 480)
+        super().__init__(parent, _("Events"), size=QSize(520, 480))
         self.count = len(current)
         self.had_event = any(current)
         self.existing = existing
         self.action: str | None = None
         self.created: list[str] = []  # creati con «Crea»: restano anche annullando
-        column = QVBoxLayout(self)
 
         now = Counter(current)
         if not current:
@@ -44,16 +42,11 @@ class SetEventDialog(QDialog):
         else:
             text = _("Current events: {0}").format(", ".join(
                 f"{name or _('no event')} ({number})" for name, number in now.most_common()))
-        title = QLabel(_("{0} photos selected").format(self.count))
-        font = title.font()
-        font.setBold(True)
-        title.setFont(font)
-        column.addWidget(title)
+        selection = self.add_card(_("{0} photos selected").format(self.count)).layout()
         self.current_label = QLabel(text)
         self.current_label.setWordWrap(True)
-        column.addWidget(self.current_label)
+        selection.addWidget(self.current_label)
 
-        column.addWidget(QLabel(_("New event:")))
         line = QHBoxLayout()
         self.name_edit = QLineEdit()
         self.name_edit.setPlaceholderText(_("Name, e.g. concert, birthday…"))
@@ -64,46 +57,25 @@ class SetEventDialog(QDialog):
         self.create_button.setAutoDefault(False)
         self.create_button.clicked.connect(self._create)
         line.addWidget(self.create_button)
-        column.addLayout(line)
+        self.add_card(_("New event")).layout().addLayout(line)
 
+        library = self.add_card(_("Events in the library"), stretch=1).layout()
         self.list_label = QLabel()
-        column.addWidget(self.list_label)
-        table = self.table = QTableWidget(0, 2)
-        table.setObjectName("dataTable")
-        table.setAlternatingRowColors(True)
-        table.setHorizontalHeaderLabels([_("Event"), _("Photos")])
-        table.verticalHeader().setVisible(False)
-        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        header = table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        column.addWidget(table, 1)
+        self.list_label.setProperty("muted", True)
+        library.addWidget(self.list_label)
+        table = self.table = dialogs.data_table([_("Event"), _("Photos")])
+        library.addWidget(table, 1)
         self._fill_table()
 
-        row = QHBoxLayout()
-        self.delete_button = QPushButton(_("Delete event"))
-        self.delete_button.setToolTip(_("Removes the event from all its photos and from the list"))
-        self.delete_button.setProperty("danger", True)
-        self.delete_button.clicked.connect(self._delete)
-        row.addWidget(self.delete_button)
-        row.addStretch(1)
-        self.remove_button = QPushButton(_("Remove event"))
-        self.remove_button.setToolTip(_("Takes the event away from the selected photos"))
-        self.remove_button.clicked.connect(lambda: self._finish(REMOVE))
-        row.addWidget(self.remove_button)
-        cancel = QPushButton(_("Cancel"))
-        cancel.clicked.connect(self.reject)
-        row.addWidget(cancel)
-        self.assign_button = QPushButton(_("Assign"))
-        self.assign_button.setProperty("primary", True)
-        self.assign_button.clicked.connect(lambda: self._finish(ASSIGN))
-        row.addWidget(self.assign_button)
-        for button in (self.delete_button, self.remove_button, cancel, self.create_button):
-            button.setAutoDefault(False)
-        self.assign_button.setDefault(True)
-        column.addLayout(row)
+        self.delete_button = self.add_button(
+            _("Delete event"), self._delete, danger=True, left=True,
+            tooltip=_("Removes the event from all its photos and from the list"))
+        self.remove_button = self.add_button(
+            _("Remove event"), lambda: self._finish(REMOVE),
+            tooltip=_("Takes the event away from the selected photos"))
+        self.add_cancel()
+        self.assign_button = self.add_button(_("Assign"), lambda: self._finish(ASSIGN),
+                                             primary=True)
 
         table.itemSelectionChanged.connect(self._picked)
         table.cellDoubleClicked.connect(lambda _r, _c: self._finish(ASSIGN))
@@ -129,8 +101,8 @@ class SetEventDialog(QDialog):
             count = QTableWidgetItem(str(number))
             count.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.table.setItem(r, 1, count)
-        self.list_label.setText(_("Events in the library:") if self.existing
-                                else _("No event in the library yet."))
+        self.list_label.setText("" if self.existing else _("No event in the library yet."))
+        self.list_label.setVisible(not self.existing)
 
     def _select(self, name: str) -> None:
         for r in range(self.table.rowCount()):
@@ -184,20 +156,11 @@ class SetEventDialog(QDialog):
     def _delete(self) -> None:
         name = self.name()
         photos = self.existing.get(name, 0)
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle(_("Delete event"))
-        box.setText(_("Delete the event “{0}”?").format(name))
-        box.setInformativeText(
-            _("{0} photos lose the event and go back to their folder without it. "
-              "The photos are not deleted.").format(photos) if photos
-            else _("No photo has this event."))
-        yes = box.addButton(_("Delete event"), QMessageBox.ButtonRole.DestructiveRole)
-        yes.setProperty("danger", True)
-        no = box.addButton(_("Cancel"), QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(no)
-        box.setEscapeButton(no)
-        box.exec()
-        if box.clickedButton() is yes:
+        if dialogs.confirm(
+                self, _("Delete event"), _("Delete the event “{0}”?").format(name),
+                _("Delete event"),
+                _("{0} photos lose the event and go back to their folder without it. "
+                  "The photos are not deleted.").format(photos) if photos
+                else _("No photo has this event."), destructive=True):
             self._finish(DELETE)
 

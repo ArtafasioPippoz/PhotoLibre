@@ -12,9 +12,11 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtWidgets import QApplication, QCheckBox, QMessageBox, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton  # noqa: E402
 
 from photolibre import prefs  # noqa: E402
+from photolibre.compare_dialog import CompareDialog  # noqa: E402
+from PySide6.QtWidgets import QInputDialog, QLabel  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
@@ -318,8 +320,8 @@ class PeopleTest(unittest.TestCase):
             self.assertTrue(0.40 < similarity < 0.50, similarity)
             self.assertEqual(core.face_counts(catalog), (1, 1))
             self.assertEqual(core.group_faces(catalog)[0], 0)  # 50 %: non riconosciuto
-            self.assertEqual(core.recheck_faces(catalog, 0.40, False)[0], 1)
-            self.assertEqual(core.recheck_faces(catalog, 0.40, True)[0], 2)  # più l'ignorato
+            self.assertEqual(core.recheck_faces(catalog, 0.40, False)[3], 1)
+            self.assertEqual(core.recheck_faces(catalog, 0.40, True)[3], 2)  # più l'ignorato
             self.assertEqual(core.face_counts(catalog), (0, 0))
             catalog.close()
 
@@ -375,6 +377,59 @@ class ReviewPersonTest(unittest.TestCase):
                 "SELECT id, person_id FROM faces")}
             self.assertEqual(owner[looks_like_anna], anna)
             self.assertEqual(owner[nobody], group)
+            catalog.close()
+
+
+class RedetectFacesTest(unittest.TestCase):
+    """«Ricontrolla i volti» e «Rivedi persona» (gruppo senza nome) cercano di nuovo i volti
+    con le impostazioni attuali: un volto ora troppo piccolo sparisce, se non ha un nome."""
+
+    def test_new_minimum_size_applies_and_names_stay(self) -> None:
+        import numpy as np
+        from PIL import Image
+        from photolibre import core, faces, repository
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "camera"
+            source.mkdir()
+            Image.new("RGB", (100, 100), (90, 0, 0)).save(source / "P1.jpg")
+            catalog = repository.open_repository(Path(tmp) / "Library")
+            repository.import_photos(catalog, source, "anno", "{n}", "anno")
+            row = catalog.conn.execute("SELECT * FROM photos").fetchone()
+            state = f"{row['size_bytes']}:{row['rotation'] or 0}"
+            catalog.conn.execute("UPDATE photos SET faces_state=? WHERE id=?", (state, row["id"]))
+            vector = np.ones(128, np.float32) / np.sqrt(128)
+            # tre volti: grande senza persona, piccolo senza persona, piccolo con nome
+            boxes = {"big": (0.1, 0.1, 0.3, 0.3), "small": (0.6, 0.1, 0.05, 0.05),
+                     "anna": (0.6, 0.6, 0.05, 0.05)}
+            anna = catalog.add_person("Anna")
+            for key, (x, y, w, h) in boxes.items():
+                catalog.conn.execute(
+                    "INSERT INTO faces (photo_id, x, y, w, h, score, side, vector, person_id, "
+                    "confirmed) VALUES (?,?,?,?,?,0.9,?,?,?,?)",
+                    (row["id"], x, y, w, h, w * 100, vector.tobytes(),
+                     anna if key == "anna" else None, 1 if key == "anna" else 0))
+            catalog.conn.commit()
+
+            def find(image):  # il rilevatore finto: rispetta la dimensione minima di adesso
+                return [faces.Face((x, y, w, h), 0.9, w * 100, vector)
+                        for x, y, w, h in boxes.values() if w * 100 >= faces.MIN_PERCENT]
+
+            saved = faces.MIN_PERCENT
+            try:
+                faces.set_min_percent(9)
+                with mock.patch.object(faces, "find", find), \
+                        mock.patch.object(faces, "_load", lambda: None):
+                    done, found, failed, _assigned, _groups = core.recheck_faces(
+                        catalog, 0.4, False)
+            finally:
+                faces.set_min_percent(saved)
+            self.assertEqual((done, found, failed), (1, 1, 0))
+            left = catalog.conn.execute(
+                "SELECT w, person_id FROM faces WHERE photo_id=? ORDER BY w", (row["id"],)
+            ).fetchall()
+            # il piccolo senza persona è sparito; Anna resta, anche se ora è troppo piccola
+            self.assertEqual([(round(r["w"], 2), r["person_id"]) for r in left],
+                             [(0.05, anna), (0.3, None)])
             catalog.close()
 
 
@@ -528,9 +583,7 @@ class PeoplePanelTest(unittest.TestCase):
             self.assertEqual(window.visible_ids(), [photo[5]])
 
             # Scartare e recuperare: le scartate si vedono a parte, e filtrano la vista.
-            with mock.patch("photolibre.people_panel.QMessageBox.question",
-                            return_value=QMessageBox.StandardButton.Yes):
-                people.discard_btn.click()
+            people.discard_btn.click()  # nessuna domanda
             self.assertNotIn(bruno, [p["id"] for p in catalog.people()])
             people.show_discarded.setChecked(True)
             self.assertEqual(people.people.count(), 1)
@@ -582,7 +635,6 @@ class PeoplePanelTest(unittest.TestCase):
     def test_mosaic_marks_the_faces_of_the_chosen_person(self) -> None:
         import numpy as np
         from PIL import Image
-        from PySide6.QtCore import Qt
         from PySide6.QtGui import QColor, QPixmap
         from PySide6.QtTest import QTest
         from photolibre import repository
@@ -845,7 +897,7 @@ class EnhanceTest(unittest.TestCase):
         import time
         from unittest import mock
         from PySide6.QtWidgets import QDialog
-        from photolibre import app as app_module, geometry_dialog
+        from photolibre import geometry_dialog
         with Window() as window, tempfile.TemporaryDirectory() as tmp:
             ids = self._library(window, tmp)
             photos = [(window.catalog.row(i)["src_path"], 0) for i in ids.values()]
@@ -873,7 +925,7 @@ class EnhanceTest(unittest.TestCase):
                                    return_value=QDialog.DialogCode.Accepted), \
                     mock.patch.object(geometry_dialog.GeometryDialog, "values",
                                       return_value=(3.0, 0.0, 0.0)), \
-                    mock.patch.object(app_module.CompareDialog, "exec",
+                    mock.patch.object(CompareDialog, "exec",
                                       lambda dialog: compared.append(len(dialog.pairs))):
                 window.adjust_geometry()
                 deadline = time.time() + 20
@@ -983,7 +1035,6 @@ class EnhanceTest(unittest.TestCase):
 
     def test_before_after_keeps_selection_and_discards(self) -> None:
         from photolibre import repository
-        import photolibre.app as app_module
         with Window() as window, tempfile.TemporaryDirectory() as tmp:
             ids = self._library(window, tmp)
             result = repository.correct_into_library(window.catalog, [ids["single"]], "enhance")
@@ -998,12 +1049,12 @@ class EnhanceTest(unittest.TestCase):
                 dialog._discard()  # il risultato non piace
                 return 0
 
-            saved = app_module.CompareDialog.exec
-            app_module.CompareDialog.exec = run
+            saved = CompareDialog.exec
+            CompareDialog.exec = run
             try:
                 window._after_derived("Auto enhance", result["pairs"])
             finally:
-                app_module.CompareDialog.exec = saved
+                CompareDialog.exec = saved
             self.assertEqual(shown, [[(before, after)]])
             self.assertIsNone(window.catalog.row(after))
             self.assertEqual(set(window.selected_ids()), {before})  # resta selezionata
@@ -1046,7 +1097,6 @@ class FaceThresholdTest(unittest.TestCase):
 class RenameEventTest(unittest.TestCase):
     def test_rename_from_the_right_click(self) -> None:
         from photolibre import repository
-        import photolibre.app as app_module
         with Window() as window, tempfile.TemporaryDirectory() as tmp:
             ids = EnhanceTest._library(self, window, tmp)
             catalog = window.catalog
@@ -1055,7 +1105,7 @@ class RenameEventTest(unittest.TestCase):
             window._select_ids({ids["single"]})
             texts = [a.text() for a in window.row_menu().actions()]
             self.assertIn("Rename event “Gita 2024”…", texts)
-            with mock.patch.object(app_module.QInputDialog, "getText",
+            with mock.patch.object(QInputDialog, "getText",
                                    return_value=("Lago 2024", True)):
                 window.rename_event("Gita 2024")
             self.assertEqual(catalog.row(ids["single"])["event"], "Lago 2024")
@@ -1102,7 +1152,6 @@ class PlaceTest(unittest.TestCase):
     def test_only_photos_without_place_change(self) -> None:
         from photolibre import places, repository
         from photolibre.place_dialog import PlaceDialog
-        import photolibre.app as app_module
         with Window() as window, tempfile.TemporaryDirectory() as tmp:
             ids = EnhanceTest._library(self, window, tmp)
             catalog = window.catalog
@@ -1116,18 +1165,17 @@ class PlaceTest(unittest.TestCase):
 
             def run(dialog: PlaceDialog) -> int:
                 self.assertIn("1 already have a place", dialog.findChildren(
-                    app_module.QLabel)[0].text())
+                    QLabel)[0].text())
                 dialog.edit.setText("San Gimign")
-                self.assertTrue(dialog.buttons.button(
-                    dialog.buttons.StandardButton.Ok).isEnabled())
+                self.assertTrue(dialog.ok_btn.isEnabled())
                 return PlaceDialog.DialogCode.Accepted
 
-            saved = app_module.PlaceDialog.exec
-            app_module.PlaceDialog.exec = run
+            saved = PlaceDialog.exec
+            PlaceDialog.exec = run
             try:
                 window.set_place()
             finally:
-                app_module.PlaceDialog.exec = saved
+                PlaceDialog.exec = saved
             self.assertEqual(catalog.row(ids["BURST"])["city"], "San Gimignano")
             self.assertEqual(catalog.row(ids["single"])["city"], "Paris")  # non toccata
             self.assertEqual(set(window.selected_ids()), set(ids.values()))

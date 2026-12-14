@@ -366,10 +366,6 @@ class _Row(dict):
         return self.get(key)
 
 
-def discarded_count(catalog: core.Catalog) -> int:
-    return catalog.conn.execute("SELECT COUNT(*) FROM discarded").fetchone()[0]
-
-
 def set_aside(catalog: core.Catalog, files: list[str | Path],
               progress: Progress = None) -> dict:
     """Copia i file nella cartella di quarantena della libreria, senza metterli nel
@@ -530,21 +526,6 @@ def _known_faces(catalog: core.Catalog) -> dict[int, int]:
            CROSS JOIN faces f ON f.person_id = pe.id
            WHERE f.ignored = 0 AND pe.discarded = 0 AND pe.name IS NOT NULL AND pe.name <> ''
            GROUP BY f.photo_id""")}
-
-
-def best_photo(catalog: core.Catalog, name: str) -> int | None:
-    """La foto migliore dell'evento: qualità alta, persone conosciute, voto «Bella».
-    Le foto scartate non contano."""
-    known = _known_faces(catalog)
-    best, score = None, None
-    for row in catalog.conn.execute(
-            "SELECT id, quality, rating, camera_model, file_name, width, height FROM photos "
-            "WHERE event = ? "
-            "AND COALESCE(rating, '') <> ? ORDER BY date_taken, id", (name, core.RATE_DISCARD)):
-        points = _cover_points(row, known.get(row["id"], 0))
-        if score is None or points > score:
-            best, score = row["id"], points
-    return best
 
 
 def event_covers(catalog: core.Catalog) -> dict[str, dict]:
@@ -868,45 +849,6 @@ def _move_photo(catalog: core.Catalog, root: Path, row, folder: str, event: str)
             path.parent.rmdir()  # solo se è rimasta vuota
         except OSError:
             pass
-
-
-def side_event_folders(catalog: core.Catalog) -> dict[int, str]:
-    """Le foto in cartelle d'evento fatte accanto all'anno (2025-Concerto): id -> la
-    cartella dentro l'anno dove vanno (2025/Concerto)."""
-    root = root_of(catalog)
-    found = {}
-    for row in catalog.conn.execute(
-            "SELECT id, src_path, event FROM photos WHERE event IS NOT NULL AND event <> ''"):
-        try:
-            folder = Path(row["src_path"]).parent.relative_to(root).as_posix()
-        except ValueError:
-            continue
-        nested = core.nested_event_folder(folder, row["event"])
-        if nested:
-            found[row["id"]] = nested
-    return found
-
-
-def nest_event_folders(catalog: core.Catalog, progress: Progress = None) -> dict:
-    """Porta le cartelle d'evento accanto all'anno dentro l'anno: 2025-Concerto ->
-    2025/Concerto. Ritorna i conteggi moved, failed e i primi errori."""
-    root = root_of(catalog)
-    moves = side_event_folders(catalog)
-    count = {"moved": 0, "failed": 0, "errors": []}
-    for i, (row_id, folder) in enumerate(moves.items(), 1):
-        row = catalog.row(row_id)
-        if row is None:
-            continue
-        if progress and progress(i, len(moves), row["file_name"]) is False:
-            break
-        try:
-            _move_photo(catalog, root, row, folder, row["event"])
-            count["moved"] += 1
-        except Exception as exc:
-            count["failed"] += 1
-            if len(count["errors"]) < 5:
-                count["errors"].append(f"{row['file_name']}: {exc}")
-    return count
 
 
 # ----------------------------------------------------------------------

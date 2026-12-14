@@ -9,10 +9,11 @@ from PIL import Image, ImageOps
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
+    QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout,
 )
 
 from photolibre import sidebar, tools
+from photolibre.dialogs import PhotoDialog
 from photolibre.i18n import _
 
 SIDE = (460, 440)  # ognuna delle due immagini: il dialogo sta in 1280x720
@@ -33,17 +34,16 @@ def picture(path: str, rotation: int = 0) -> QPixmap:
         return QPixmap()
 
 
-class CompareDialog(QDialog):
+class CompareDialog(PhotoDialog):
     """pairs: [(riga originale, riga nuova)] del catalogo."""
 
     discard = Signal(int)  # id della riga nuova da togliere
 
     def __init__(self, title: str, pairs: list, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(_("{0}: before and after").format(title))
+        super().__init__(parent, _("{0}: before and after").format(title), size=None)
         self.pairs = list(pairs)
         self.index = 0
-        column = QVBoxLayout(self)
+        column = self.body
         images = QHBoxLayout()
         self.before, self.after = QLabel(), QLabel()
         self.before_caption, self.after_caption = QLabel(), QLabel()
@@ -61,25 +61,15 @@ class CompareDialog(QDialog):
             side.addWidget(caption)
             images.addLayout(side)
         column.addLayout(images)
-        buttons = QHBoxLayout()
-        self.back = sidebar.glyph(QPushButton(_("Previous")), "chevron_left")
+        self.back = sidebar.glyph(self.add_button(_("Previous"), left=True), "chevron_left")
         self.back.clicked.connect(lambda: self.show_pair(self.index - 1))
-        self.position = QLabel()
-        self.forward = sidebar.glyph(QPushButton(_("Next")), "chevron_right", trailing=True)
+        self.position = self.add_left(QLabel())
+        self.forward = sidebar.glyph(self.add_button(_("Next"), left=True), "chevron_right",
+                                     trailing=True)
         self.forward.clicked.connect(lambda: self.show_pair(self.index + 1))
-        self.discard_btn = QPushButton(_("Delete this result"))
-        self.discard_btn.setProperty("danger", True)
-        self.discard_btn.setToolTip(_("Deletes the new file; the original stays"))
-        self.discard_btn.clicked.connect(self._discard)
-        close = QPushButton(_("Keep and close"))
-        close.setProperty("primary", True)
-        close.clicked.connect(self.accept)
-        for widget in (self.back, self.position, self.forward):
-            buttons.addWidget(widget)
-        buttons.addStretch(1)
-        buttons.addWidget(self.discard_btn)
-        buttons.addWidget(close)
-        column.addLayout(buttons)
+        self.discard_btn = self.add_button(_("Delete this result"), self._discard, danger=True,
+                                           tooltip=_("Deletes the new file; the original stays"))
+        self.add_ok(_("Keep and close"))
         self.show_pair(0)
 
     def show_pair(self, index: int) -> None:

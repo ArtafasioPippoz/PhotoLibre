@@ -95,7 +95,7 @@ class DiscardedTest(unittest.TestCase):
     def test_undo_forgets_the_discard(self) -> None:
         batch = repository.batches(self.catalog)[0]["batch"]
         repository.undo(self.catalog, batch)
-        self.assertEqual(repository.discarded_count(self.catalog), 0)
+        self.assertEqual(self.catalog.conn.execute("SELECT COUNT(*) FROM discarded").fetchone()[0], 0)
 
     def test_old_removals_are_filled_in(self) -> None:
         with self.catalog.conn:

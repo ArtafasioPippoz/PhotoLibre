@@ -109,7 +109,7 @@ ICONS: dict[str, str] = {
     "chat": f'<path d="M4 19.5l1.3-3.9A8.5 8.5 0 1 1 8.4 19z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8a4 4 0 0 1-1.8-1.8l.8-1-1-2z" fill="{GREEN}" stroke="{GREEN}" stroke-width="1"/>',
     "history": f'<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 3.5v4.5h4.5" stroke="{BLUE}" stroke-width="2.2"/><path d="M12 7.5V12l3 2" stroke="{BLUE}"/>',
     # un riquadro piccolo che diventa grande
-    "info": f'<circle cx="12" cy="12" r="9"/><path d="M12 10.5v6.5" stroke-width="2.2"/><path d="M12 7.2v.1" stroke-width="2.8"/>',
+    "info": '<circle cx="12" cy="12" r="9"/><path d="M12 10.5v6.5" stroke-width="2.2"/><path d="M12 7.2v.1" stroke-width="2.8"/>',
     "remove_selected": f'<rect x="2.5" y="3.5" width="12.5" height="10.5" rx="2"/><path d="M2.5 11.5l3.5-3.5 3 3 1.8-1.8 2.7 2.7"/><circle cx="18" cy="18" r="4.3" stroke="{RED}"/><path d="M16.2 18h3.6" stroke="{RED}" stroke-width="2"/>',
     "sweep_discarded": f'<g stroke="{RED}"><path d="M20.5 3.5l-7 7" stroke-width="2.2"/><path d="M10 9l5 5-2.2 6.5C9.4 20 6 17.6 3.5 14.2z" fill="{RED}" fill-opacity=".18"/><path d="M7.2 16.6l2.4-2.4M10.2 19.2l2-2.2"/></g>',
     "sort_up": f'<path d="M7 20V5M3.5 8.5L7 5l3.5 3.5" stroke="{BLUE}" stroke-width="2"/><path d="M13 7h4M13 12h6M13 17h8"/>',

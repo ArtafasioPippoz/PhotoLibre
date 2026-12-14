@@ -36,9 +36,6 @@ msgstr " Errori: {0}."
 msgid " Extra images extracted: {0}."
 msgstr " Immagini aggiuntive estratte: {0}."
 
-msgid " For photos already tagged: Tag with AI → Run AI on all again."
-msgstr " Per le foto già etichettate: Etichetta con AI → Riapplica AI a tutte."
-
 msgid " Multi-image files not extracted: {0}."
 msgstr " File multipli non estratti: {0}."
 
@@ -131,9 +128,6 @@ msgstr "Risoluzione di analisi"
 
 msgid "Analysis, duplicates and bad photos"
 msgstr "Analisi, doppioni e foto brutte"
-
-msgid "Analyze all again"
-msgstr "Rianalizza tutte"
 
 msgid "Analyze images"
 msgstr "Analizza immagini"
@@ -245,9 +239,6 @@ msgstr "Catalogo"
 
 msgid "Check"
 msgstr "Controlla"
-
-msgid "Check all again"
-msgstr "Ricontrolla tutte"
 
 msgid "Check the faces before naming: naming confirms all of them."
 msgstr "Controlla i volti prima di dare il nome: con il nome sono tutti confermati."
@@ -1230,9 +1221,6 @@ msgstr "proposte di rotazione"
 msgid "Rotation updated for {0} photos. Applies to the next copies."
 msgstr "Rotazione aggiornata per {0} foto. Vale per le prossime copie."
 
-msgid "Run AI on all again"
-msgstr "Riapplica AI a tutte"
-
 msgid "Same as the original"
 msgstr "Come l'originale"
 
@@ -1359,21 +1347,6 @@ msgstr "Anche i simili ({0})"
 msgid "Similar shots from"
 msgstr "Scatti simili dal"
 
-msgid "Skip analyzed ones"
-msgstr "Salta già analizzate"
-
-msgid "Skip checked ones"
-msgstr "Salta già controllate"
-
-msgid "Skip tagged ones"
-msgstr "Salta già etichettate"
-
-msgid "Skip those already done, or redo every tag?"
-msgstr "Vuoi saltare quelle già fatte o rifare tutte le etichette?"
-
-msgid "Skip those already done, or redo everything?"
-msgstr "Vuoi saltare quelle già fatte o rifare tutto?"
-
 msgid "Skipped {0}: {1}"
 msgstr "Saltata {0}: {1}"
 
@@ -1404,17 +1377,8 @@ msgstr "Interrompi"
 msgid "Stopped after {0} of {1} photos, saved and grouped. “New ones only” resumes with the rest. {2}"
 msgstr "Interrotta dopo {0} foto su {1}, salvate e raggruppate. «Solo le nuove» riprende dalle altre. {2}"
 
-msgid "Stopped after {0} of {1} photos, saved: {2} suggestions. “Skip checked ones” resumes with the rest."
-msgstr "Interrotto dopo {0} foto su {1}, salvate: {2} proposte. «Salta già controllate» riprende dalle altre."
-
 msgid "Stopped, the files already converted remain. {0}"
 msgstr "Interrotta, i file già convertiti restano. {0}"
-
-msgid "Stopped: tags of {0} of {1} photos saved. “Skip tagged ones” resumes with the rest."
-msgstr "Interrotto: salvate le etichette di {0} foto su {1}. «Salta già etichettate» riprende dalle altre."
-
-msgid "Stopped: {0} of {1} photos saved. “Skip analyzed ones” resumes with the rest."
-msgstr "Interrotta: salvate {0} foto su {1}. «Salta già analizzate» riprende dalle altre."
 
 msgid "Straighten (tenths of a degree)"
 msgstr "Raddrizza (decimi di grado)"
@@ -1646,15 +1610,6 @@ msgstr "{0}  ·  {1} foto  (n. {2})"
 
 msgid "{0} of {1}"
 msgstr "{0} di {1}"
-
-msgid "{0} of {1} photos are already analyzed."
-msgstr "{0} foto su {1} sono già analizzate."
-
-msgid "{0} of {1} photos are already checked."
-msgstr "{0} foto su {1} sono già controllate."
-
-msgid "{0} of {1} photos are already tagged."
-msgstr "{0} foto su {1} sono già etichettate."
 
 msgid "{0} of {1} photos are not analyzed yet."
 msgstr "{0} foto su {1} non sono ancora analizzate."
@@ -2788,9 +2743,6 @@ msgstr "Controlla di nuovo"
 msgid "Re-check unassigned faces…"
 msgstr "Ricontrolla i volti senza persona…"
 
-msgid "Tries again the faces without a person"
-msgstr "Riprova i volti senza persona"
-
 msgid "Without a person: {0}. Ignored: {1}."
 msgstr "Senza persona: {0}. Ignorati: {1}."
 
@@ -2805,15 +2757,6 @@ msgstr "Solo senza persona ({0})"
 
 msgid "Also ignored ones ({0})"
 msgstr "Anche quelli ignorati ({0})"
-
-msgid "Try again {0} faces without a person with the threshold {1} %?"
-msgstr "Riprovare {0} volti senza persona con la soglia {1} %?"
-
-msgid "Names and faces you confirmed are not touched. Ignored faces, if you include them, are no longer ignored."
-msgstr "I nomi e i volti che hai confermato non cambiano. I volti ignorati, se li includi, non sono più ignorati."
-
-msgid "Assigned to named people: {0}. Unnamed groups: {1}."
-msgstr "Assegnati a persone con nome: {0}. Gruppi senza nome: {1}."
 
 msgid "Grouping faces…"
 msgstr "Raggruppo i volti…"
@@ -3018,14 +2961,8 @@ msgstr "Evento «{0}» cancellato, tolto da {1} foto."
 msgid "Event “{0}” not deleted: some photos could not be moved."
 msgstr "Evento «{0}» non cancellato: alcune foto non si sono potute spostare."
 
-msgid "Events in the library:"
-msgstr "Eventi della libreria:"
-
 msgid "Name, e.g. concert, birthday…"
 msgstr "Nome, per esempio concerto, compleanno…"
-
-msgid "New event:"
-msgstr "Nuovo evento:"
 
 msgid "No photo has this event."
 msgstr "Nessuna foto ha questo evento."
@@ -3259,9 +3196,6 @@ msgstr "Premi «Analizza immagini»: qualità, impronte e dati per la ricerca. N
 
 msgid "Check the photos before naming: naming confirms all the faces."
 msgstr "Controlla le foto prima di dare il nome: con il nome tutti i volti sono confermati."
-
-msgid "Checks this person again with the recognition threshold. Named: selects the photos whose faces are no longer recognized. Unnamed: moves the faces found to the right person and selects the photos of the others."
-msgstr "Ricontrolla questa persona con la soglia di riconoscimento. Con nome: seleziona le foto i cui volti non sono più riconosciuti. Senza nome: sposta i volti trovati alla persona giusta e seleziona le foto degli altri."
 
 msgid "Choose a person to see only their photos."
 msgstr "Scegli una persona per vedere solo le sue foto."
@@ -3674,9 +3608,6 @@ msgstr "Il volto più piccolo che si tiene, in percentuale del lato corto della 
 
 msgid "Type a name and press Return: it applies to every face of the person. A name already used merges the two people."
 msgstr "Scrivi un nome e premi Invio: vale per tutti i volti della persona. Un nome già usato unisce le due persone."
-
-msgid "Tries again the faces without a person, and if you want the ignored ones, with the recognition threshold of the People page"
-msgstr "Riprova i volti senza persona, e se vuoi quelli ignorati, con la soglia di riconoscimento della pagina Persone"
 
 msgid "Removes this person's faces from the photos selected in the view; they will not be given back to it"
 msgstr "Toglie i volti di questa persona dalle foto selezionate nella vista; non le verranno ridati"
@@ -4227,6 +4158,16 @@ msgstr "Festività"
 msgid "The date gives the name: Christmas, New Year's Eve, Easter, Ferragosto"
 msgstr "La data dà il nome: Natale, Capodanno, Pasqua, Ferragosto"
 
+
+
+
+
+
+
+
+msgid "Show more"
+msgstr "Mostra altre"
+
 msgid "Event “{0}” renamed “{1}”."
 msgstr "Evento «{0}» rinominato «{1}»."
 
@@ -4254,6 +4195,18 @@ msgstr "«{0}» esiste già: unire «{1}» a questo evento?"
 msgid "“{0}” merged into “{1}”."
 msgstr "«{0}» unito a «{1}»."
 
+msgid " “Tag with AI” will redo the tags of every photo."
+msgstr " «Etichetta con AI» rifarà le etichette di tutte le foto."
+
+msgid "All {0} photos already have AI tags."
+msgstr "Tutte le {0} foto hanno già le etichette AI."
+
+msgid "Stopped: tags of {0} of {1} photos saved. “Tag with AI” resumes with the rest."
+msgstr "Interrotta: salvate le etichette di {0} foto su {1}. «Etichetta con AI» riprende dalle altre."
+
+msgid "Stopped: {0} of {1} photos saved. “Analyze images” resumes with the rest."
+msgstr "Interrotta: salvate {0} foto su {1}. «Analizza immagini» riprende dalle altre."
+
 msgid "The smallest face kept, as a share of the photo's shorter side.\nHigher: ignores small faces in the background. 0 keeps every face the detector finds. Default 9 %. Applies when you search faces again."
 msgstr "Il volto più piccolo che si tiene, in percentuale del lato corto della foto.\nPiù alto: ignora i volti piccoli sullo sfondo. Con 0 si tengono tutti i volti trovati. Predefinito 9 %. Vale quando cerchi di nuovo i volti."
 
@@ -4274,3 +4227,48 @@ msgstr "Le foto selezionate non hanno un evento."
 
 msgid "{0} photos removed from “{1}”."
 msgstr "{0} foto tolte da «{1}»."
+
+msgid "All {0} photos are already checked."
+msgstr "Tutte le {0} foto sono già controllate."
+
+msgid "Correction"
+msgstr "Correzione"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "What to copy"
+msgstr "Che cosa copiare"
+
+msgid "Where"
+msgstr "Dove"
+
+msgid "Stopped after {0} of {1} photos, saved: {2} suggestions. “Check rotations” resumes with the rest."
+msgstr "Interrotto dopo {0} foto su {1}, salvate: {2} proposte. «Controlla rotazioni» riprende dalle altre."
+
+msgid "Events in the library"
+msgstr "Eventi della libreria"
+
+msgid "New event"
+msgstr "Nuovo evento"
+
+msgid "Also search again the photos with ignored faces?"
+msgstr "Cercare di nuovo anche nelle foto con volti ignorati?"
+
+msgid "Ignored faces, if you include them, are no longer ignored."
+msgstr "I volti ignorati, se li includi, non sono più ignorati."
+
+msgid "No face of this group is left with the current settings."
+msgstr "Con le impostazioni attuali non resta nessun volto di questo gruppo."
+
+msgid "Photos searched again: {0}, faces: {1}. Assigned to named people: {2}. Unnamed groups: {3}."
+msgstr "Foto ricercate: {0}, volti: {1}. Assegnati a persone con nome: {2}. Gruppi senza nome: {3}."
+
+msgid "Searches again the photos with faces without a person"
+msgstr "Cerca di nuovo nelle foto con volti senza persona"
+
+msgid "Searches the faces again, from scratch, in the photos that have faces without a person (and if you want with ignored ones), with the current smallest size, detection and recognition thresholds. Names and confirmed faces stay"
+msgstr "Cerca di nuovo i volti, da capo, nelle foto che hanno volti senza persona (e se vuoi in quelle con volti ignorati), con la dimensione minima e le soglie di rilevamento e riconoscimento attuali. I nomi e i volti confermati restano"
+
+msgid "Checks this person again with the recognition threshold. Named: selects the photos whose faces are no longer recognized. Unnamed: searches its faces again with the current settings (smallest size, detection), moves the faces found to the right person and selects the photos of the others."
+msgstr "Ricontrolla questa persona con la soglia di riconoscimento. Con un nome: seleziona le foto i cui volti non sono più riconosciuti. Senza nome: cerca di nuovo i suoi volti con le impostazioni attuali (dimensione minima, rilevamento), sposta i volti trovati alla persona giusta e seleziona le foto degli altri."

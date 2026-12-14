@@ -1,24 +1,21 @@
 """Scegliere il luogo delle foto senza GPS: solo località che esistono."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QLabel, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout,
-)
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import QLabel, QLineEdit, QListWidget, QListWidgetItem
 
 from photolibre import places
+from photolibre.dialogs import PhotoDialog
 from photolibre.i18n import _
 
 
-class PlaceDialog(QDialog):
+class PlaceDialog(PhotoDialog):
     """Si scrive il nome, si sceglie la località giusta nell'elenco (con regione e paese)."""
 
     def __init__(self, count: int, skipped: int, prefer: dict[str, int], parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(_("Set place"))
-        self.resize(520, 440)
+        super().__init__(parent, _("Set place"), size=QSize(520, 440))
         self.prefer = prefer
-        column = QVBoxLayout(self)
+        column = self.body
         text = _("Place of the {0} selected photos without one.").format(count)
         if skipped:
             text += " " + _("{0} already have a place and are not changed.").format(skipped)
@@ -37,11 +34,8 @@ class PlaceDialog(QDialog):
         self.hint.setProperty("muted", True)
         self.hint.setWordWrap(True)
         column.addWidget(self.hint)
-        self.buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-        column.addWidget(self.buttons)
+        self.add_cancel()
+        self.ok_btn = self.add_ok()
         self._update()
 
     def _search(self, text: str) -> None:
@@ -66,5 +60,5 @@ class PlaceDialog(QDialog):
         return item.data(Qt.ItemDataRole.UserRole) if item and item.isSelected() else None
 
     def _update(self) -> None:
-        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
+        self.ok_btn.setEnabled(
             self.chosen() is not None)

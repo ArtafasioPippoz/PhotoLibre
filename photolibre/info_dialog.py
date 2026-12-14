@@ -4,12 +4,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QDialogButtonBox, QHeaderView, QLabel, QLineEdit, QTableWidget,
-    QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
+    QApplication, QLabel, QLineEdit, QTableWidget, QTableWidgetItem, QTabWidget, QWidget,
 )
 
+from photolibre import dialogs
+from photolibre.dialogs import PhotoDialog
 from photolibre.i18n import _
 
 #: Campi lunghi o interni che non dicono niente a chi guarda.
@@ -59,14 +60,13 @@ def file_exif(path: Path) -> list[tuple[str, str]]:
     return found
 
 
-class InfoDialog(QDialog):
+class InfoDialog(PhotoDialog):
     """Due schede: i campi del database della foto e i suoi dati EXIF, con un filtro."""
 
     def __init__(self, row, path: Path, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(_("Information: {0}").format(row["file_name"] or path.name))
-        self.resize(620, 640)
-        layout = QVBoxLayout(self)
+        super().__init__(parent, _("Information: {0}").format(row["file_name"] or path.name),
+                         size=QSize(620, 640))
+        layout = self.body
         where = QLabel(str(path))
         where.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         where.setWordWrap(True)
@@ -99,22 +99,13 @@ class InfoDialog(QDialog):
         self.note.setWordWrap(True)
         self.note.setVisible(bool(note))
         layout.addWidget(self.note)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        copy = buttons.addButton(_("Copy all"), QDialogButtonBox.ButtonRole.ActionRole)
-        copy.clicked.connect(self._copy)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        self.add_button(_("Copy all"), self._copy, left=True)
+        self.add_close()
 
     def _table(self, pairs: list[tuple[str, str]]) -> QTableWidget:
-        table = QTableWidget(len(pairs), 2)
-        table.setHorizontalHeaderLabels([_("Field"), _("Value")])
-        table.verticalHeader().setVisible(False)
-        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        table.setAlternatingRowColors(True)
+        table = dialogs.data_table([_("Field"), _("Value")], stretch=1, rows=len(pairs),
+                                   single=False)
         table.setWordWrap(False)
-        header = table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setStretchLastSection(True)
         for n, (name, value) in enumerate(pairs):
             table.setItem(n, 0, QTableWidgetItem(name))
             item = QTableWidgetItem(value)

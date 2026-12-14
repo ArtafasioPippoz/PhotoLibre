@@ -13,8 +13,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QFileInfo
-from PySide6.QtWidgets import QFileDialog, QFileIconProvider, QMenu, QMessageBox, QWidget
+from PySide6.QtWidgets import QFileDialog, QFileIconProvider, QMenu, QWidget
 from photolibre.i18n import _
+from photolibre import dialogs
 
 SYSTEM = platform.system()
 MANY = 20  # oltre questo numero di file si chiede conferma
@@ -81,7 +82,7 @@ def open_files(parent: QWidget, paths: list[str], app: str | None = None) -> boo
     """Apre i file dopo i controlli: esistono, non sono troppi, non rovinano librerie."""
     missing = [p for p in paths if not Path(p).is_file()]
     if missing:
-        QMessageBox.warning(parent, _("Open with"), _("File not found (disk unplugged?):\n")
+        dialogs.warn(parent, _("Open with"), _("File not found (disk unplugged?):\n")
                             + "\n".join(missing[:5]))
         return False
     warnings = []
@@ -91,9 +92,8 @@ def open_files(parent: QWidget, paths: list[str], app: str | None = None) -> boo
         warnings.append(_("The file is inside a Photos library: if the program changes it, "
                             "the library may be damaged."))
     if warnings:
-        answer = QMessageBox.question(parent, _("Open with"), "\n\n".join(warnings)
-                                      + _("\n\nOpen anyway?"))
-        if answer != QMessageBox.StandardButton.Yes:
+        if not dialogs.confirm(parent, _("Open with"), "\n\n".join(warnings)
+                               + _("\n\nOpen anyway?"), _("Open")):
             return False
     try:
         launch(paths, app)
@@ -101,7 +101,7 @@ def open_files(parent: QWidget, paths: list[str], app: str | None = None) -> boo
         detail = getattr(exc, "stderr", b"")
         if isinstance(detail, bytes):
             detail = detail.decode(errors="replace")
-        QMessageBox.warning(parent, _("Open with"), _("Cannot open:\n{0}").format(detail or exc))
+        dialogs.warn(parent, _("Open with"), _("Cannot open:\n{0}").format(detail or exc))
         return False
     return True
 

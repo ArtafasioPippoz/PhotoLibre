@@ -9,7 +9,6 @@ posizione sulla pagina.
 from __future__ import annotations
 
 import datetime as dt
-import io
 import re
 from pathlib import Path
 
@@ -67,8 +66,6 @@ def _artist(lines: list[str], n: int, above: list[str]) -> str:
     """L'artista: la prima riga dopo il sigillo fiscale (TktID) e prima del luogo. Si
     saltano il nome di chi ha comprato (scritto anche nei dati dell'ordine), gli orari
     («Apertura porte ore 18.15») e gli indirizzi; dopo l'artista può venire il tour."""
-    start = next((k for k in range(n - 1, max(-1, n - 9), -1)
-                  if re.search(r"TktID|Sigillo|CODE:", lines[k])), None)
     return _candidates(lines, n, above)[0]
 
 
@@ -385,14 +382,6 @@ def photos_of(rows, start: dt.datetime, timed: bool = True) -> list[int]:
         if first <= taken <= last:
             found.append(row["id"])
     return found
-
-
-def poster_bytes(picture: Image.Image | None) -> bytes | None:
-    if picture is None:
-        return None
-    data = io.BytesIO()
-    picture.save(data, "JPEG", quality=90)
-    return data.getvalue()
 
 
 _SMALL_WORDS = {"e", "ed", "and", "di", "de", "del", "of", "the", "in", "a", "con", "with",

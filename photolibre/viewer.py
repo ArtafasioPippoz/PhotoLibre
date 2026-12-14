@@ -18,12 +18,13 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QGraphicsItem, QGraphicsPixmapItem, QGraphicsRectItem,
     QGraphicsScene, QGraphicsSimpleTextItem, QGraphicsView, QInputDialog,
-    QHBoxLayout, QLabel, QMenu, QMessageBox, QRubberBand, QSlider, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QMenu, QRubberBand, QSlider, QVBoxLayout, QWidget,
 )
 
 from photolibre import adjust, labels, openwith, sidebar
 from photolibre import tools
 from photolibre.i18n import _
+from photolibre import dialogs
 
 PREVIEW_SIDE = 1600
 PANEL_WIDTH = 300
@@ -648,21 +649,15 @@ class PhotoViewer(QWidget):
         self.save()
         ids = [i for i in self.main.selected_ids() if i != self.photo_id]
         if not ids:
-            QMessageBox.information(
+            dialogs.inform(
                 self, _("Apply to selected"),
                 _("Select in the table the photos to copy the adjustments to."))
             return
-        box = QMessageBox(self)
-        box.setWindowTitle(_("Apply to selected"))
-        box.setText(_("Copy these adjustments to {0} photos?").format(len(ids)))
-        box.setInformativeText(
-            _("They replace light, color, detail and effect of those photos. Each one keeps "
-                "its crop, straightening and mirroring."))
-        go = box.addButton(_("Apply"), QMessageBox.ButtonRole.AcceptRole)
-        cancel = box.addButton(_("Cancel"), QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(cancel)
-        box.exec()
-        if box.clickedButton() != go:
+        if not dialogs.confirm(
+                self, _("Apply to selected"),
+                _("Copy these adjustments to {0} photos?").format(len(ids)), _("Apply"),
+                _("They replace light, color, detail and effect of those photos. Each one "
+                  "keeps its crop, straightening and mirroring.")):
             return
         for row_id in ids:
             row = self.main.catalog.row(row_id)
@@ -827,12 +822,6 @@ class PhotoViewer(QWidget):
                 self.view.set_image(image, full_width)
                 self.histogram.set_counts(counts)
         self._next_render()
-
-    def wait_render(self) -> None:
-        """Aspetta che il disegno sia aggiornato (usata dalle prove)."""
-        while self._busy:
-            self.pool.waitForDone(50)
-            QApplication.processEvents()
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self.save()

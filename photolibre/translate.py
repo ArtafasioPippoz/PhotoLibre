@@ -11,7 +11,6 @@ import shutil
 import threading
 import warnings
 from functools import lru_cache
-from pathlib import Path
 
 from photolibre.tagging import MODELS
 

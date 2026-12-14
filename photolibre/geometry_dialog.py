@@ -9,11 +9,13 @@ from PIL import Image, ImageOps
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel,
+    QCheckBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel,
     QPushButton, QSlider, QVBoxLayout,
 )
 
-from photolibre import tools
+from photolibre import sidebar, tools
+from photolibre.cards import TitledCard
+from photolibre.dialogs import PhotoDialog
 from photolibre.i18n import _
 
 PREVIEW = (640, 460)  # il dialogo sta in 1280x720
@@ -36,11 +38,10 @@ def load(path: str, rotation: int = 0) -> Image.Image:
     return im
 
 
-class GeometryDialog(QDialog):
+class GeometryDialog(PhotoDialog):
     def __init__(self, photos: list[tuple[str, int]], parent=None) -> None:
         """photos: [(percorso, rotazione)], almeno una."""
-        super().__init__(parent)
-        self.setWindowTitle(_("Rotate and perspective"))
+        super().__init__(parent, _("Rotate and perspective"), size=None)
         self.photos = list(photos)
         self.index = 0
         self.image = load(*self.photos[0])
@@ -49,16 +50,17 @@ class GeometryDialog(QDialog):
         self.timer = QTimer(self, singleShot=True, interval=30)
         self.timer.timeout.connect(self._render)
 
-        row = QHBoxLayout(self)
+        row = QHBoxLayout()
+        self.body.addLayout(row)
         left = QVBoxLayout()
         self.preview = QLabel()
         self.preview.setFixedSize(*PREVIEW)
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         left.addWidget(self.preview)
         browse = QHBoxLayout()
-        self.previous = QPushButton(_("Previous"))
+        self.previous = sidebar.glyph(QPushButton(_("Previous")), "chevron_left")
         self.previous.clicked.connect(lambda: self.show_photo(self.index - 1))
-        self.next = QPushButton(_("Next"))
+        self.next = sidebar.glyph(QPushButton(_("Next")), "chevron_right", trailing=True)
         self.next.clicked.connect(lambda: self.show_photo(self.index + 1))
         self.counter = QLabel()
         self.counter.setProperty("muted", True)
@@ -70,6 +72,9 @@ class GeometryDialog(QDialog):
         row.addLayout(left)
 
         side = QVBoxLayout()
+        card = TitledCard(self, _("Correction"))
+        side.addWidget(card)
+        controls = card.card.layout()
         grid = QGridLayout()
         names = {"roll": (_("Rotate"), _("Turns the photo in its plane (the horizon)")),
                  "pitch": (_("Tilt"), _("Vertical perspective: buildings photographed "
@@ -96,7 +101,7 @@ class GeometryDialog(QDialog):
             grid.addWidget(spin, line * 2, 1)
             grid.addWidget(slider, line * 2 + 1, 0, 1, 2)
             self.sliders[key], self.spins[key] = slider, spin
-        side.addLayout(grid)
+        controls.addLayout(grid)
 
         self.crop = QCheckBox(_("Crop the empty corners"))
         self.crop.setChecked(True)
@@ -104,8 +109,8 @@ class GeometryDialog(QDialog):
         self.show_grid = QCheckBox(_("Show grid"))
         self.show_grid.setChecked(True)
         self.show_grid.toggled.connect(self.timer.start)
-        side.addWidget(self.crop)
-        side.addWidget(self.show_grid)
+        controls.addWidget(self.crop)
+        controls.addWidget(self.show_grid)
 
         buttons = QHBoxLayout()
         auto = QPushButton(_("Automatic"))
@@ -116,22 +121,17 @@ class GeometryDialog(QDialog):
         reset.clicked.connect(lambda: self.set_values(0, 0, 0))
         buttons.addWidget(auto)
         buttons.addWidget(reset)
-        side.addLayout(buttons)
+        controls.addLayout(buttons)
         self.note = QLabel()
         self.note.setProperty("muted", True)
         self.note.setWordWrap(True)
         side.addWidget(self.note)
         side.addStretch(1)
-
-        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
-        self.save = box.addButton(_("Save as new photo") if len(self.photos) == 1 else
-                                  _("Save {0} new photos").format(len(self.photos)),
-                                  QDialogButtonBox.ButtonRole.AcceptRole)
-        self.save.setProperty("primary", True)
-        box.accepted.connect(self.accept)
-        box.rejected.connect(self.reject)
-        side.addWidget(box)
         row.addLayout(side)
+
+        self.add_cancel()
+        self.save = self.add_ok(_("Save as new photo") if len(self.photos) == 1 else
+                                _("Save {0} new photos").format(len(self.photos)))
         self.show_photo(0)
 
     def show_photo(self, index: int) -> None:

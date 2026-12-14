@@ -3,15 +3,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileDialog,
-                               QFormLayout, QHBoxLayout, QLineEdit, QPushButton,
-                               QRadioButton, QVBoxLayout)
+from PySide6.QtWidgets import (QCheckBox, QFileDialog, QFormLayout, QHBoxLayout, QLineEdit,
+                               QPushButton, QRadioButton)
 
 from photolibre import repository
+from photolibre.dialogs import PhotoDialog
 from photolibre.i18n import _
 
 
-class ExportDialog(QDialog):
+class ExportDialog(PhotoDialog):
     """Cosa copiare (tutta la libreria o le foto selezionate), dove e con che nome.
 
     Il nome della cartella nuova è quello della libreria («Keep original name»),
@@ -20,10 +20,9 @@ class ExportDialog(QDialog):
 
     def __init__(self, root: Path, selected: int, destination: str = "",
                  parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(_("Export"))
+        super().__init__(parent, _("Export"), size=None, minimum_width=460)
         self.root = Path(root)
-        layout = QVBoxLayout(self)
+        layout = self.add_card(_("What to copy")).layout()
 
         self.all_radio = QRadioButton(_("Whole library, with its database"))
         self.selected_radio = QRadioButton(
@@ -34,6 +33,7 @@ class ExportDialog(QDialog):
         layout.addWidget(self.selected_radio)
 
         form = QFormLayout()
+        self.add_card(_("Where")).layout().addLayout(form)
         self.dest_edit = QLineEdit(destination)
         self.dest_edit.setPlaceholderText(_("Folder where the copy goes"))
         browse = QPushButton("…")
@@ -52,18 +52,12 @@ class ExportDialog(QDialog):
         self.keep_check.toggled.connect(self._keep_toggled)
         form.addRow(_("Rename as…"), self.name_edit)
         form.addRow("", self.keep_check)
-        layout.addLayout(form)
 
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
-        self.export_btn = buttons.addButton(_("Export"),
-                                            QDialogButtonBox.ButtonRole.AcceptRole)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        self.add_cancel()
+        self.export_btn = self.add_ok(_("Export"))
         for edit in (self.dest_edit, self.name_edit):
             edit.textChanged.connect(self._update)
         self._update()
-        self.setMinimumWidth(460)
 
     def _browse(self) -> None:
         start = self.dest_edit.text() if Path(self.dest_edit.text()).is_dir() else str(Path.home())

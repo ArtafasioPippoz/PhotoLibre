@@ -238,7 +238,7 @@ class CoverTest(unittest.TestCase):
                      rating)).lastrowid)
             catalog.conn.commit()
             # senza persone vince la qualità (la scartata non conta)
-            self.assertEqual(repository.best_photo(catalog, "Festa"), ids[0])
+            self.assertEqual(repository.event_covers(catalog)["Festa"]["photo"], ids[0])
             # due persone conosciute battono 30 punti di qualità; una sconosciuta no
             anna, bruno = catalog.add_person("Anna"), catalog.add_person("Bruno")
             nobody = catalog.conn.execute("INSERT INTO people (name) VALUES (NULL)").lastrowid
@@ -251,7 +251,6 @@ class CoverTest(unittest.TestCase):
             catalog.conn.commit()
             covers = repository.event_covers(catalog)
             self.assertEqual(covers["Festa"]["photo"], ids[1])
-            self.assertEqual(repository.best_photo(catalog, "Festa"), ids[1])
             # scelta a mano
             repository.set_cover(catalog, "Festa", photo_id=ids[3])
             self.assertEqual(repository.event_covers(catalog)["Festa"]["photo"], ids[3])

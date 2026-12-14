@@ -8,7 +8,6 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 import re
 import sqlite3
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, NamedTuple
@@ -36,7 +35,6 @@ RATINGS = (RATE_GOOD, RATE_REVIEW, RATE_DISCARD)
 
 # Motivi di esclusione dalla copia.
 EXCLUDE_DUPLICATE = "doppione"
-EXCLUDE_QUALITY = "qualità"
 EXCLUDE_MANUAL = "a mano"
 
 LAYOUTS = {
@@ -522,19 +520,6 @@ class Catalog:
         )
         self.conn.commit()
 
-    def set_plan(self, row_id: int, folder: str, new_name: str) -> None:
-        self.conn.execute(
-            "UPDATE photos SET dest_folder=?, new_name=?, status='pianificata' "
-            "WHERE id=? AND status IN ('analizzata','pianificata')",
-            (folder, new_name, row_id),
-        )
-
-    def set_copied(self, row_id: int, dest_path: Path) -> None:
-        self.conn.execute(
-            "UPDATE photos SET dest_path=?, status='copiata', processed_at=? WHERE id=?",
-            (str(dest_path), dt.datetime.now().isoformat(timespec="seconds"), row_id),
-        )
-
     def set_tags(self, row_id: int, t: dict) -> None:
         self.conn.execute(
             "UPDATE photos SET scene=?, scene_group=?, persons=?, scene_top=? WHERE id=?",
@@ -561,13 +546,6 @@ class Catalog:
                               [(rating, row_id) for row_id in row_ids])
         self.conn.commit()
 
-    def clear_plan(self, row_ids: list[int]) -> None:
-        """Toglie nome e cartella di copia alle foto che non si copieranno."""
-        self.conn.executemany(
-            "UPDATE photos SET dest_folder=NULL, new_name=NULL, status='analizzata' "
-            "WHERE id=? AND status='pianificata'", [(row_id,) for row_id in row_ids])
-        self.conn.commit()
-
     def rows_by_id(self, row_ids) -> dict[int, sqlite3.Row]:
         """Le righe con quei numeri, lette a blocchi."""
         ids, found = list(row_ids), {}
@@ -585,9 +563,6 @@ class Catalog:
         """Salva le regolazioni di una foto (nessuna: la voce si svuota)."""
         self.conn.execute("UPDATE photos SET edits=? WHERE id=?",
                           (adjust.dumps(edits), row_id))
-
-    def set_error(self, row_id: int, message: str) -> None:
-        self.conn.execute("UPDATE photos SET status=? WHERE id=?", (f"errore: {message}"[:200], row_id))
 
     def visual(self) -> dict[int, sqlite3.Row]:
         """Dati visivi per id (senza embedding: si leggono con embeddings()). Si leggono
@@ -629,16 +604,6 @@ class Catalog:
                ON CONFLICT(photo_id) DO UPDATE SET sha256=excluded.sha256,
                    sha_size=excluded.sha_size""",
             (row["id"], digest, row["size_bytes"]))
-
-    def set_excluded(self, row_ids: list[int], reason: str | None) -> None:
-        """Esclude le foto dalla copia (reason) oppure le include di nuovo (None)."""
-        self.conn.executemany("UPDATE photos SET excluded=? WHERE id=?",
-                              [(reason, row_id) for row_id in row_ids])
-        if reason:  # via il piano di copia, che non vale più
-            self.conn.executemany(
-                "UPDATE photos SET dest_folder=NULL, new_name=NULL, status='analizzata' "
-                "WHERE id=? AND status='pianificata'", [(row_id,) for row_id in row_ids])
-        self.conn.commit()
 
     def set_duplicates(self, row_ids: list[int],
                        found: list[tuple[int, int, str, bool]]) -> int:
@@ -694,19 +659,26 @@ class Catalog:
             self.conn.executemany("UPDATE photos SET dup_kind=?, dup_keep=? WHERE id=?", updates)
 
     # ---------- volti e persone ----------
-    def set_faces(self, row, found: list) -> None:
+    def set_faces(self, row, found: list, keep_named: bool = False) -> None:
         """Sostituisce i volti di una foto. Un volto ritrovato nello stesso punto
-        conserva persona e correzioni."""
-        old = self.conn.execute("SELECT * FROM faces WHERE photo_id=?", (row["id"],)).fetchall()
+        conserva persona e correzioni. Con `keep_named` restano anche i volti di una
+        persona con nome o confermati che la ricerca nuova non trova più (per esempio
+        perché ora sono sotto la dimensione minima): ciò che l'utente ha deciso resta."""
+        old = self.conn.execute(
+            "SELECT f.*, p.name FROM faces f LEFT JOIN people p ON p.id=f.person_id "
+            "WHERE f.photo_id=?", (row["id"],)).fetchall()
         same_rotation = (row["faces_state"] or "").endswith(f":{row['rotation'] or 0}")
         self.conn.execute("DELETE FROM faces WHERE photo_id=?", (row["id"],))
+        used: set[int] = set()
         for face in found:
             x, y, w, h = face.box
             keep = None
             if same_rotation:
-                keep = next((o for o in old
-                             if abs(o["x"] + o["w"] / 2 - x - w / 2) < w / 4
+                keep = next((o for o in old if o["id"] not in used
+                             and abs(o["x"] + o["w"] / 2 - x - w / 2) < w / 4
                              and abs(o["y"] + o["h"] / 2 - y - h / 2) < h / 4), None)
+            if keep is not None:
+                used.add(keep["id"])
             self.conn.execute(
                 """INSERT INTO faces (photo_id, x, y, w, h, score, side, vector, thumb,
                        person_id, confirmed, ignored, rejected)
@@ -715,8 +687,18 @@ class Catalog:
                  face.thumb,
                  keep["person_id"] if keep else None, keep["confirmed"] if keep else 0,
                  keep["ignored"] if keep else 0, keep["rejected"] if keep else None))
+        kept = [o for o in old if keep_named and same_rotation and o["id"] not in used
+                and (o["confirmed"] or o["name"])]
+        for o in kept:
+            self.conn.execute(
+                """INSERT INTO faces (photo_id, x, y, w, h, score, side, vector, thumb,
+                       person_id, confirmed, ignored, rejected)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (row["id"], o["x"], o["y"], o["w"], o["h"], o["score"], o["side"], o["vector"],
+                 o["thumb"], o["person_id"], o["confirmed"], o["ignored"], o["rejected"]))
         self.conn.execute("UPDATE photos SET face_count=?, faces_state=? WHERE id=?",
-                          (len(found), f"{row['size_bytes']}:{row['rotation'] or 0}", row["id"]))
+                          (len(found) + len(kept), f"{row['size_bytes']}:{row['rotation'] or 0}",
+                           row["id"]))
 
     def faces_of(self, photo_id: int) -> list[sqlite3.Row]:
         return self.conn.execute(
@@ -891,13 +873,6 @@ class Catalog:
         self._drop_empty_people()
         self.conn.commit()
 
-    def forget_person(self, person_id: int) -> None:
-        """Toglie nome e assegnazioni; i volti tornano da raggruppare."""
-        self.conn.execute("UPDATE faces SET person_id=NULL, confirmed=0 WHERE person_id=?",
-                          (person_id,))
-        self.conn.execute("DELETE FROM people WHERE id=?", (person_id,))
-        self.conn.commit()
-
     def _drop_empty_people(self) -> None:
         self.conn.execute(
             "DELETE FROM people WHERE id NOT IN "
@@ -943,54 +918,6 @@ def find_images(src: Path, progress: Callable[[int, int, str], bool | None] | No
                 and not (own and p.resolve().is_relative_to(own))):
             found.append(p)
     return sorted(found)
-
-
-def analyze(src: Path, catalog: Catalog,
-            progress: Callable[[int, int, str], bool | None] | None = None) -> int:
-    """Legge le foto e le salva a blocchi. Se progress ritorna False si ferma, e in
-    qualunque modo finisca quanto letto fino a quel momento resta nel catalogo."""
-    files = find_images(src)
-    photos: list[Photo] = []
-    saved = 0
-    last = time.monotonic()
-
-    def flush() -> None:
-        nonlocal saved, last
-        geocode(photos)
-        with catalog.conn:  # il blocco intero o niente
-            for photo in photos:
-                catalog.save_photo(photo, src)
-        saved += len(photos)
-        photos.clear()
-        last = time.monotonic()
-
-    try:
-        for i, path in enumerate(files, 1):
-            if progress and progress(i, len(files), path.name) is False:
-                break
-            try:
-                photos.append(read_photo(path))
-            except Exception as exc:  # file non leggibile: lo saltiamo e lo segnaliamo
-                print(_("Skipped {0}: {1}").format(path, exc))
-            if len(photos) >= 100 or time.monotonic() - last >= 5:
-                flush()
-    finally:
-        flush()
-    return saved
-
-
-def ugly_reason(row, bad_quality: int) -> str | None:
-    """Perché una foto conta come brutta: "scartata", "qualità" oppure None.
-
-    Decide prima il voto dell'utente: scartata è brutta, bella non lo è mai. Senza
-    uno di questi due voti vale il punteggio (sotto la soglia del rosso).
-    """
-    if row["rating"] == RATE_DISCARD:
-        return "scartata"
-    if (row["rating"] != RATE_GOOD and row["quality"] is not None
-            and row["quality"] < bad_quality):
-        return "qualità"
-    return None
 
 
 class Include(NamedTuple):
@@ -1394,24 +1321,6 @@ def _translate_query(query) -> None:
         query.english = english
 
 
-def duplicate_candidates(catalog: Catalog, src: Path, include_similar: bool) -> list[int]:
-    """Le copie in più che si possono escludere. La foto da tenere del loro gruppo deve
-    stare in questa sorgente ed essere inclusa, così ne resta sempre una da copiare."""
-    rows = catalog.rows(src)
-    kept = {r["dup_group"] for r in rows
-            if r["dup_keep"] and not r["excluded"] and r["rating"] != RATE_DISCARD}
-    return [r["id"] for r in rows
-            if r["dup_group"] in kept and not r["dup_keep"] and not r["excluded"]
-            and r["rating"] != RATE_GOOD
-            and (include_similar or r["dup_kind"] != "simile")]
-
-
-def quality_candidates(catalog: Catalog, src: Path, below: int) -> list[int]:
-    """Le foto ancora incluse con qualità sotto la soglia (quelle non analizzate restano)."""
-    return [r["id"] for r in catalog.rows(src)
-            if not r["excluded"] and r["quality"] is not None and r["quality"] < below]
-
-
 def emptied_groups(catalog: Catalog, src: Path, row_ids: list[int]) -> int:
     """Quanti gruppi di doppioni resterebbero senza nessuna foto escludendo queste."""
     leaving = set(row_ids)
@@ -1440,12 +1349,23 @@ def find_faces(catalog: Catalog, src: Path, only_missing: bool,
                progress: Callable[[int, int, str], bool | None] | None = None
                ) -> tuple[int, int, int]:
     """Cerca i volti nelle foto della sorgente. Ritorna (foto, volti, errori)."""
-    from PIL import ImageOps
-
     from photolibre import faces  # import pesante: solo quando serve
 
     faces._load()  # senza modelli meglio saperlo subito
     rows = [r for r in _worth(catalog.rows(src)) if not only_missing or _needs_faces(r)]
+    # «Nomi e correzioni restano comunque»: anche un volto con nome ora sotto la dimensione
+    # minima (se la foto non è cambiata).
+    return _detect_faces(catalog, rows, progress, keep_named=True)
+
+
+def _detect_faces(catalog: Catalog, rows: list, progress=None,
+                  keep_named: bool = False) -> tuple[int, int, int]:
+    """Cerca i volti nelle foto `rows`, con le impostazioni attuali di faces (dimensione
+    minima e sicurezza). Ritorna (foto, volti, errori)."""
+    from PIL import ImageOps
+
+    from photolibre import faces
+
     done = found = failed = 0
     for i, row in enumerate(rows, 1):
         if progress and progress(i, len(rows), row["file_name"]) is False:
@@ -1457,7 +1377,7 @@ def find_faces(catalog: Catalog, src: Path, only_missing: bool,
                 image = image.rotate(-row["rotation"], expand=True)
             result = faces.find(image)
             with catalog.conn:  # ogni foto salvata subito, per intero
-                catalog.set_faces(row, result)
+                catalog.set_faces(row, result, keep_named)
             done += 1
             found += len(result)
         except Exception as exc:
@@ -1489,13 +1409,57 @@ def face_counts(catalog: Catalog) -> tuple[int, int]:
     return free, ignored
 
 
-def recheck_faces(catalog: Catalog, threshold: float, with_ignored: bool) -> tuple[int, int]:
-    """Riprova i volti non assegnati (e, se richiesto, quelli ignorati) con la soglia
-    data. Ritorna come group_faces."""
-    with catalog.conn:
+def _free_face_photos(catalog: Catalog, with_ignored: bool = False,
+                      person_id: int | None = None) -> list:
+    """Le foto (righe) con volti ancora da decidere: senza persona o in un gruppo senza
+    nome non confermati; con `with_ignored` anche quelle con volti ignorati; con
+    `person_id` solo le foto di quella persona."""
+    if person_id is not None:
+        where, args = "f.person_id = ? AND f.ignored = 0", (person_id,)
+    else:
+        where = ("(f.ignored = 0 AND (f.person_id IS NULL OR (p.name IS NULL AND "
+                 "p.discarded = 0 AND f.confirmed = 0)))")
         if with_ignored:
+            where += " OR f.ignored = 1"
+        args = ()
+    ids = [r[0] for r in catalog.conn.execute(
+        f"SELECT DISTINCT f.photo_id FROM faces f LEFT JOIN people p ON p.id = f.person_id "
+        f"WHERE {where}", args)]
+    rows = [catalog.row(i) for i in ids]
+    return [r for r in rows if r is not None and Path(r["src_path"]).exists()]
+
+
+def recheck_faces(catalog: Catalog, threshold: float, with_ignored: bool,
+                  progress=None) -> tuple[int, int, int, int, int]:
+    """Cerca di nuovo, da capo e con le impostazioni attuali (dimensione minima,
+    sicurezza), i volti delle foto che ne hanno di ancora da decidere (e, se richiesto,
+    di ignorati, che smettono di esserlo); poi li raggruppa con la soglia data. I volti
+    con un nome o confermati restano. Ritorna (foto, volti, errori, assegnati, gruppi)."""
+    from photolibre import faces
+
+    rows = _free_face_photos(catalog, with_ignored)
+    if rows:
+        faces._load()  # senza modelli meglio saperlo subito
+    if with_ignored:
+        with catalog.conn:
             catalog.conn.execute("UPDATE faces SET ignored=0 WHERE ignored=1")
-        return _group_faces(catalog, threshold)
+    done, found, failed = _detect_faces(catalog, rows, progress, keep_named=True)
+    assigned, groups = group_faces(catalog, threshold)
+    return done, found, failed, assigned, groups
+
+
+def redetect_person(catalog: Catalog, person_id: int, progress=None) -> tuple[int, int, int]:
+    """Cerca di nuovo i volti nelle foto di una persona, con le impostazioni attuali.
+    Ritorna (foto, volti, errori)."""
+    from photolibre import faces
+
+    rows = _free_face_photos(catalog, person_id=person_id)
+    if rows:
+        faces._load()
+    result = _detect_faces(catalog, rows, progress, keep_named=True)
+    with catalog.conn:
+        catalog._drop_empty_people()  # un gruppo i cui volti ora sono troppo piccoli
+    return result
 
 
 def review_person(catalog: Catalog, person_id: int, threshold: float) -> dict:

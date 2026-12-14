@@ -5,31 +5,31 @@ from __future__ import annotations
 from pathlib import Path
 
 from PIL import Image, ImageOps
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QTableWidget,
-    QTableWidgetItem, QVBoxLayout,
+    QHBoxLayout, QLabel, QPushButton, QTableWidgetItem,
 )
 
 from photolibre.i18n import _
+from photolibre import dialogs
+from photolibre.dialogs import PhotoDialog
 
 SKIP, ASIDE, REVIEW, IMPORT = "skip", "aside", "review", "import"
 
 
-class DiscardedDialog(QDialog):
+class DiscardedDialog(PhotoDialog):
     """Un QDialog e non un QMessageBox: su macOS quello taglia i testi lunghi quando i
     pulsanti sono molti. `picked` sono le foto da importare scelte una a una (tolte
     dalla tabella); `choice` dice che fare delle altre (SKIP se si chiude)."""
 
     def __init__(self, found: list[dict], folder: str, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(_("Photos already discarded"))
-        self.resize(720, 420)  # sta in un portatile da 1280x720
+        # 720×420 sta in un portatile da 1280×720
+        super().__init__(parent, _("Photos already discarded"), size=QSize(720, 420))
         self.choice = SKIP
         self.picked: list[str] = []
         self.paths = [item["path"] for item in found]  # quelle ancora in tabella
-        column = QVBoxLayout(self)
+        column = self.body
         title = QLabel(_("{0} photos to import had already been discarded. "
                          "What to do with them?").format(len(found)))
         title.setWordWrap(True)
@@ -38,18 +38,9 @@ class DiscardedDialog(QDialog):
         title.setFont(font)
         column.addWidget(title)
 
-        table = self.table = QTableWidget(len(found), 3)
-        table.setObjectName("dataTable")  # a righe alternate, come l'elenco principale
-        table.setAlternatingRowColors(True)
-        table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        table.setHorizontalHeaderLabels(
-            [_("File"), _("Discarded on"), _("Name in the library")])
-        table.verticalHeader().setVisible(False)
-        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        header = table.horizontalHeader()
-        for i in range(2):
-            header.setSectionResizeMode(i, QHeaderView.ResizeMode.ResizeToContents)
-        header.setStretchLastSection(True)
+        table = self.table = dialogs.data_table(
+            [_("File"), _("Discarded on"), _("Name in the library")], stretch=2,
+            rows=len(found), single=False)
         for r, item in enumerate(found):
             for c, text in enumerate((Path(item["path"]).name,
                                       item["discarded_at"] or "?", item["file_name"])):
@@ -75,7 +66,6 @@ class DiscardedDialog(QDialog):
         table.selectRow(0)
         self._selection_changed()
 
-        row = QHBoxLayout()
         self.buttons: dict[str, QPushButton] = {}
         for choice, text, tip in (
                 (IMPORT, _("Add to library"), _("Import them like the others")),
@@ -84,19 +74,10 @@ class DiscardedDialog(QDialog):
                  _("Copy them into the library folder “{0}”, outside the catalog").format(folder)),
                 (SKIP, _("Don't import"),
                  _("Leave them out: the files in the source folder are not touched"))):
-            button = QPushButton(text)
-            button.setToolTip(tip)
-            button.setAutoDefault(False)
-            button.clicked.connect(lambda _checked=False, c=choice: self._choose(c))
-            self.buttons[choice] = button
-            row.addWidget(button)
-            if choice == IMPORT:  # il pericoloso sta da solo, lontano dagli altri
-                button.setProperty("destructive", True)
-                row.addStretch(1)
-        self.buttons[SKIP].setProperty("primary", True)
-        self.buttons[SKIP].setAutoDefault(True)
-        self.buttons[SKIP].setDefault(True)
-        column.addLayout(row)
+            # il pericoloso sta da solo, a sinistra, lontano dagli altri
+            self.buttons[choice] = self.add_button(
+                text, lambda _checked=False, c=choice: self._choose(c), tooltip=tip,
+                destructive=choice == IMPORT, left=choice == IMPORT, primary=choice == SKIP)
 
     def _selected_rows(self) -> list[int]:
         return sorted(index.row() for index in self.table.selectionModel().selectedRows())
@@ -117,17 +98,17 @@ class DiscardedDialog(QDialog):
             with Image.open(path) as source:
                 image = ImageOps.exif_transpose(source).convert("RGBA")
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, _("View"), str(exc))
+            dialogs.warn(self, _("View"), str(exc))
             return
         image.thumbnail((900, 600))
         pixels = QImage(image.tobytes(), image.width, image.height, 4 * image.width,
                         QImage.Format.Format_RGBA8888)
-        window = QDialog(self)
-        window.setWindowTitle(path.name)
+        window = PhotoDialog(self, path.name, size=None)
         label = QLabel()
         label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         label.setPixmap(QPixmap.fromImage(pixels))  # copia i pixel
-        QVBoxLayout(window).addWidget(label)
+        window.body.addWidget(label)
+        window.add_close()
         window.exec()
         window.deleteLater()
 
@@ -148,15 +129,6 @@ class DiscardedDialog(QDialog):
         self.accept()
 
     def _confirm_import(self) -> bool:
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle(_("Import discarded photos"))
-        box.setText(_("Really import photos you had discarded?"))
-        yes = box.addButton(_("Yes, import them"), QMessageBox.ButtonRole.DestructiveRole)
-        yes.setProperty("destructive", True)
-        no = box.addButton(_("Cancel"), QMessageBox.ButtonRole.RejectRole)
-        no.setProperty("primary", True)
-        box.setDefaultButton(no)
-        box.setEscapeButton(no)
-        box.exec()
-        return box.clickedButton() is yes
+        return dialogs.confirm(self, _("Import discarded photos"),
+                               _("Really import photos you had discarded?"),
+                               _("Yes, import them"), destructive=True)

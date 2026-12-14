@@ -7,12 +7,13 @@ from __future__ import annotations
 from PySide6.QtCore import QUrl, Qt
 from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton,
+    QHBoxLayout, QHeaderView, QLabel, QMenu, QPushButton,
     QScrollArea,
-    QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QTableWidget, QTableWidgetItem, QWidget,
 )
 
-from photolibre import smart_events, thumbs
+from photolibre import dialogs, smart_events, thumbs
+from photolibre.dialogs import PhotoDialog
 from photolibre.i18n import _
 
 THUMB = 96
@@ -30,17 +31,15 @@ def _when(p: dict) -> str:
     return f"{start:%Y-%m-%d} → {end:%Y-%m-%d}"
 
 
-class SmartEventsDialog(QDialog):
+class SmartEventsDialog(PhotoDialog):
     """`proposals` da smart_events.propose; `photos`: id -> (percorso, rotazione)."""
 
     def __init__(self, proposals: list[dict], photos: dict[int, tuple[str, int]],
                  parent=None, title: str = "", text: str = "") -> None:
-        super().__init__(parent)
-        self.setWindowTitle(title or _("Smart events"))
-        self.resize(900, 620)
+        super().__init__(parent, title or _("Smart events"), size="large")
         self.proposals = proposals
         self.photos = photos
-        column = QVBoxLayout(self)
+        column = self.body
         note = QLabel(text or _(
             "Photos taken together (the same day, or several days in the same "
             "place away from home) are one event. The name comes from what "
@@ -69,19 +68,12 @@ class SmartEventsDialog(QDialog):
         bar.addStretch(1)
         column.addLayout(bar)
 
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(
-            [_("Event"), _("When"), _("Photos"), _("Why this name"), ""])
-        self.table.verticalHeader().setVisible(False)
-        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QTableWidget.SelectionMode.ExtendedSelection)
+        self.table = dialogs.data_table(
+            [_("Event"), _("When"), _("Photos"), _("Why this name"), ""], stretch=3,
+            single=False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.DoubleClicked
                                    | QTableWidget.EditTrigger.EditKeyPressed)
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
-        for c in (1, 2, 4):
-            header.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Interactive)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._menu)
         self._fill()
@@ -103,11 +95,8 @@ class SmartEventsDialog(QDialog):
         scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         column.addWidget(scroll)
 
-        self.buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        self.buttons.accepted.connect(self.accept)
-        self.buttons.rejected.connect(self.reject)
-        column.addWidget(self.buttons)
+        self.add_cancel()
+        self.ok_btn = self.add_ok()
         self._update()
         self._buttons()
         if proposals:
@@ -272,6 +261,6 @@ class SmartEventsDialog(QDialog):
     def _update(self) -> None:
         chosen = self.chosen()
         photos = sum(len(ids) for _name, ids in chosen)
-        ok = self.buttons.button(QDialogButtonBox.StandardButton.Ok)
+        ok = self.ok_btn
         ok.setText(_("Set {0} events on {1} photos").format(len(chosen), photos))
         ok.setEnabled(photos > 0)

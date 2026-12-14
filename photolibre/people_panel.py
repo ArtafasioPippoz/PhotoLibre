@@ -10,11 +10,12 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QCompleter, QFileDialog, QGridLayout, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QSizePolicy, QToolButton, QWidget,
+    QLineEdit, QListWidget, QListWidgetItem, QSizePolicy, QToolButton, QWidget,
 )
 
 from photolibre import birthdays, core, prefs, sidebar
 from photolibre.i18n import _
+from photolibre import dialogs
 
 ROLE = Qt.ItemDataRole.UserRole
 QUICK = 10        # persone con nome nella barra "Sposta a", con i tasti 1…9, 0
@@ -104,7 +105,8 @@ class PeoplePanel:
         self.review_btn = sidebar.button(
             _("Review person"), self.review_person,
             _("Checks this person again with the recognition threshold. Named: selects the "
-              "photos whose faces are no longer recognized. Unnamed: moves the faces found "
+              "photos whose faces are no longer recognized. Unnamed: searches its faces again "
+              "with the current settings (smallest size, detection), moves the faces found "
               "to the right person and selects the photos of the others."))
         self.reject_btn = sidebar.button(
             _("Not this person"), self.reject,
@@ -192,7 +194,6 @@ class PeoplePanel:
         self._buttons()
 
     def _note(self) -> None:
-        name = self._current_name()
         if not self.main.catalog:
             text = ""
         elif not self.people.count() and self.show_discarded.isChecked():
@@ -403,7 +404,7 @@ class PeoplePanel:
         try:
             contacts = birthdays.read_file(Path(path))
         except OSError as exc:
-            QMessageBox.warning(self.people, _("Birthdays from contacts"), str(exc))
+            dialogs.warn(self.people, _("Birthdays from contacts"), str(exc))
             return
         named = {p["id"]: p["name"] for p in catalog.people() if p["name"]}
         found = birthdays.match(contacts, named)
@@ -418,7 +419,7 @@ class PeoplePanel:
         if missing:
             lines += ["", _("Still without a birthday (write it in the field under the "
                             "name): {0}").format(", ".join(missing[:20]))]
-        QMessageBox.information(self.people, _("Birthdays from contacts"), "\n".join(lines))
+        dialogs.inform(self.people, _("Birthdays from contacts"), "\n".join(lines))
         self._buttons()
 
     def discard(self) -> None:
@@ -440,10 +441,38 @@ class PeoplePanel:
 
     def review_person(self) -> None:
         """Rivede la persona scelta con la soglia di riconoscimento; nella vista restano
-        selezionate le foto da controllare."""
+        selezionate le foto da controllare. Un gruppo senza nome si rifà da capo: prima i
+        volti delle sue foto si cercano di nuovo con le impostazioni attuali (dimensione
+        minima, sicurezza), poi si rivede."""
         person = self.current_person()
         if person is None or self.show_discarded.isChecked():
             return
+        main = self.main
+        named = any(p["id"] == person and p["name"] for p in main.catalog.people())
+        if named or main._job_running():
+            self._review(person)
+            return
+        apply_settings = main._face_settings()
+
+        def work(catalog, tick):
+            apply_settings()
+            return core.redetect_person(catalog, person, tick)
+
+        def finished(_result, _stopped, error) -> None:
+            if error:
+                dialogs.error(main, _("Faces"), str(error))
+                return
+            if any(p["id"] == person for p in main.catalog.people()):
+                self._changed(person)
+                self._review(person)
+            else:
+                main.people_changed()
+                self.note.setText(_("No face of this group is left with the current "
+                                    "settings."))
+
+        main._start_job(_("Loading models…"), _("Faces in"), work, finished)
+
+    def _review(self, person: int) -> None:
         catalog = self.main.catalog
         names = {p["id"]: p["name"] for p in catalog.people()}
         before = names.get(person)
@@ -469,6 +498,3 @@ class PeoplePanel:
                      else _("No face is left without a person."))
         self.note.setText(text)
 
-    def _confirm(self, text: str) -> bool:
-        return (QMessageBox.question(self.main, _("People"), text)
-                == QMessageBox.StandardButton.Yes)

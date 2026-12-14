@@ -23,6 +23,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from photolibre import core, prefs, repository, thumbs  # noqa: E402
+from photolibre.compare_dialog import CompareDialog  # noqa: E402
 
 APP = QApplication.instance() or QApplication([])
 
@@ -242,7 +243,7 @@ class EditReplaceTest(unittest.TestCase):
             for result in (repository.EDIT_REPLACE, repository.EDIT_NEW):
                 prefs.update("editing", {"result": result})
                 window.table.selectAll()
-                with mock.patch.object(app_module.CompareDialog, "exec", return_value=0):
+                with mock.patch.object(CompareDialog, "exec", return_value=0):
                     window.correct("enhance")
                     while window._job is not None:
                         APP.processEvents()
