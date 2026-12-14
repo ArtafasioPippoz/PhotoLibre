@@ -1406,7 +1406,13 @@ class MainWindow(QMainWindow):
             _("Takes the events chosen in the album (one, or more with ⌘ or Shift) away "
               "from all their photos: they go back to their normal folder, no photo is "
               "deleted"), quiet=True)
-        panel.section(_("Album"), self.event_covers, self.dissolve_button)
+        # «Cerca evento»: sopra le copertine, per trovarne una tra tante.
+        self.event_search = QLineEdit()
+        self.event_search.setPlaceholderText(_("Search event"))
+        self.event_search.setClearButtonEnabled(True)
+        self.event_search.setToolTip(_("Shows only the events with these words in the name"))
+        self.event_search.textChanged.connect(self.event_covers.search)
+        panel.section(_("Album"), self.event_search, self.event_covers, self.dissolve_button)
         # Da cosa dedurre gli eventi intelligenti: caselle che restano nelle preferenze.
         window = prefs.load().get("window", {})
         # Si ricordano le caselle tolte: una fonte nuova nasce spuntata.
@@ -2927,6 +2933,38 @@ class MainWindow(QMainWindow):
                 ", ".join(kept))
         self.status.setText(message)
 
+    def remove_from_event(self) -> None:
+        """Toglie l'evento alle foto selezionate (dal menu del tasto destro): tornano
+        nella cartella dell'anno. Un evento rimasto senza foto sparisce dall'album."""
+        if self._job_running() or not self._src():
+            return
+        ids = [i for i in self.selected_ids() if self._events.get(i)]
+        if not ids:
+            self.status.setText(_("The selected photos have no event."))
+            return
+        names = {self._events[i] for i in ids}
+        self._close_viewer()
+        progress, tick = self._progress(_("Moving photos…"), len(ids), _("Moving"))
+        try:
+            result = repository.set_event(self.catalog, ids, "", tick)
+            counts = repository.events(self.catalog)
+            for name in names:
+                if not counts.get(name):
+                    repository.delete_event(self.catalog, name)  # senza più foto
+        except Exception as exc:
+            QMessageBox.critical(self, _("Events"), str(exc))
+            return
+        finally:
+            self._finish(progress)
+            self.refresh_table()
+            self.event_covers.refresh()
+        self._select_ids(set(ids))
+        message = _("{0} photos removed from “{1}”.").format(
+            result["changed"], ", ".join(sorted(names)))
+        if result["failed"]:
+            message += _(" Errors: {0}.").format(result["failed"])
+        self.status.setText(message)
+
     def rename_event(self, name: str | None = None) -> None:
         """Cambia il nome di un evento (dal menu del tasto destro): le foto passano alla
         cartella col nome nuovo; con il nome di un altro evento, i due si uniscono."""
@@ -3772,6 +3810,10 @@ class MainWindow(QMainWindow):
                 [event_name] = events
                 menu.addAction(_("Rename event “{0}”…").format(event_name),
                                lambda: self.rename_event(event_name))
+            if events:
+                menu.addAction(_("Remove from event “{0}”").format(next(iter(events)))
+                               if len(events) == 1 else _("Remove from events"),
+                               self.remove_from_event)
             cover = menu.addAction(_("Use as event cover"), self.use_as_cover)
             event = self._events.get(self.photos.photo_id(row), "")
             cover.setEnabled(len(rows) == 1 and bool(event))

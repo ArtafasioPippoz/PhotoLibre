@@ -4,6 +4,7 @@ Cliccando una copertina la vista mostra solo quell'evento; il menu del tasto des
 cambia la copertina."""
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt
@@ -25,6 +26,12 @@ def _square(image: QImage) -> QPixmap:
     image = image.copy((image.width() - side) // 2, (image.height() - side) // 2, side, side)
     return QPixmap.fromImage(image.scaled(SIDE, SIDE, Qt.AspectRatioMode.IgnoreAspectRatio,
                                           Qt.TransformationMode.SmoothTransformation))
+
+
+def _plain(text: str) -> str:
+    """Il testo da confrontare: minuscolo e senza accenti («Città» trova «citta»)."""
+    text = unicodedata.normalize("NFKD", text or "").casefold()
+    return "".join(c for c in text if not unicodedata.combining(c))
 
 
 class EventCovers(QListWidget):
@@ -50,6 +57,7 @@ class EventCovers(QListWidget):
         self.loader = thumbs.Loader(threads=2, parent=self)
         self.loader.ready.connect(self._ready)
         self._waiting: dict[tuple, list[QListWidgetItem]] = {}
+        self._search = ""  # «Cerca evento»: mostra solo le copertine che lo contengono
 
     # ----------------------------------------------------------------
     def refresh(self) -> None:
@@ -75,6 +83,21 @@ class EventCovers(QListWidget):
             if name == wanted:
                 item.setSelected(True)
         self.blockSignals(False)
+        self.search(self._search)
+
+    def search(self, text: str) -> int:
+        """Mostra solo gli eventi col testo nel nome (senza badare a maiuscole e accenti,
+        ogni parola in qualunque ordine). Ritorna quanti se ne vedono."""
+        self._search = text
+        words = _plain(text).split()
+        shown = 0
+        for row in range(self.count()):
+            item = self.item(row)
+            name = _plain(item.data(ROLE))
+            hidden = not all(word in name for word in words)
+            item.setHidden(hidden)
+            shown += not hidden
+        return shown
 
     def _cover(self, item: QListWidgetItem, cover: dict | None) -> None:
         if cover is None:

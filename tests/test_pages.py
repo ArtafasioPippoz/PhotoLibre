@@ -1062,6 +1062,32 @@ class RenameEventTest(unittest.TestCase):
             self.assertIn("Lago_2024", catalog.row(ids["single"])["src_path"])
             self.assertNotIn("Gita 2024", repository.events(catalog))
 
+    def test_search_event_and_remove_from_event(self) -> None:
+        from photolibre import repository
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            ids = EnhanceTest._library(self, window, tmp)
+            catalog = window.catalog
+            repository.set_event(catalog, [ids["single"]], "Gita in città 2024")
+            repository.set_event(catalog, [ids["BURST"]], "Mare 2024")
+            window.refresh_table()
+            window.event_covers.refresh()
+            covers = window.event_covers
+            visible = lambda: [covers.item(r).data(0x0100) for r in range(covers.count())
+                               if not covers.item(r).isHidden()]
+            window.event_search.setText("CITTA gita")  # maiuscole, accenti, ordine
+            self.assertEqual(visible(), ["Gita in città 2024"])
+            covers.refresh()  # la ricerca resta dopo un aggiornamento
+            self.assertEqual(visible(), ["Gita in città 2024"])
+            window.event_search.clear()
+            self.assertEqual(len(visible()), 2)
+            window._select_ids({ids["single"]})
+            texts = [a.text() for a in window.row_menu().actions()]
+            self.assertIn("Remove from event “Gita in città 2024”", texts)
+            window.remove_from_event()
+            self.assertIsNone(catalog.row(ids["single"])["event"])
+            self.assertNotIn("Gita in città 2024", repository.events(catalog))  # vuoto: via
+            self.assertEqual(visible(), ["Mare 2024"])
+
 
 class PlaceTest(unittest.TestCase):
     def test_find_only_real_places(self) -> None:

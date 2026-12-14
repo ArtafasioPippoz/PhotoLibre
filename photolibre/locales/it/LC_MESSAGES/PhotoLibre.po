@@ -4256,3 +4256,21 @@ msgstr "«{0}» unito a «{1}»."
 
 msgid "The smallest face kept, as a share of the photo's shorter side.\nHigher: ignores small faces in the background. 0 keeps every face the detector finds. Default 9 %. Applies when you search faces again."
 msgstr "Il volto più piccolo che si tiene, in percentuale del lato corto della foto.\nPiù alto: ignora i volti piccoli sullo sfondo. Con 0 si tengono tutti i volti trovati. Predefinito 9 %. Vale quando cerchi di nuovo i volti."
+
+msgid "Search event"
+msgstr "Cerca evento"
+
+msgid "Shows only the events with these words in the name"
+msgstr "Mostra solo gli eventi con queste parole nel nome"
+
+msgid "Remove from event “{0}”"
+msgstr "Rimuovi da evento «{0}»"
+
+msgid "Remove from events"
+msgstr "Rimuovi dagli eventi"
+
+msgid "The selected photos have no event."
+msgstr "Le foto selezionate non hanno un evento."
+
+msgid "{0} photos removed from “{1}”."
+msgstr "{0} foto tolte da «{1}»."
