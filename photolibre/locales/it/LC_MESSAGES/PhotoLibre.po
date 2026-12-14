@@ -4272,3 +4272,36 @@ msgstr "Cerca di nuovo i volti, da capo, nelle foto che hanno volti senza person
 
 msgid "Checks this person again with the recognition threshold. Named: selects the photos whose faces are no longer recognized. Unnamed: searches its faces again with the current settings (smallest size, detection), moves the faces found to the right person and selects the photos of the others."
 msgstr "Ricontrolla questa persona con la soglia di riconoscimento. Con un nome: seleziona le foto i cui volti non sono più riconosciuti. Senza nome: cerca di nuovo i suoi volti con le impostazioni attuali (dimensione minima, rilevamento), sposta i volti trovati alla persona giusta e seleziona le foto degli altri."
+
+msgid "The smallest face shown, as a share of the photo's shorter side.\nHigher: hides the small faces in the background, without deleting them. 0 shows every face the detector finds. Default 9 %."
+msgstr "Il volto più piccolo che si mostra, in percentuale del lato corto della foto.\nPiù alto: nasconde i volti piccoli sullo sfondo, senza cancellarli. Con 0 si mostrano tutti i volti trovati. Predefinito 9 %."
+
+msgid " {0} photos have no face found."
+msgstr " {0} foto non hanno volti trovati."
+
+msgid " {0} photos have several faces without a name: right-click one photo at a time to choose the face."
+msgstr " {0} foto hanno più volti senza nome: fai clic destro su una foto alla volta per scegliere il volto."
+
+msgid "Assign person"
+msgstr "Assegna persona"
+
+msgid "Assign person (no face found)"
+msgstr "Assegna persona (nessun volto trovato)"
+
+msgid "Assign person…"
+msgstr "Assegna persona…"
+
+msgid "Face {0} from the left: {1}"
+msgstr "Volto {0} da sinistra: {1}"
+
+msgid "Show person"
+msgstr "Mostra persona"
+
+msgid "This person is not among the photos shown."
+msgstr "Questa persona non è tra le foto mostrate."
+
+msgid "{0} assigned in {1} photos."
+msgstr "{0} assegnata in {1} foto."
+
+msgid "{0} photos"
+msgstr "{0} foto"

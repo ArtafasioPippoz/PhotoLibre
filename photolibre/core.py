@@ -398,6 +398,17 @@ def is_library_derivative(path: str | Path) -> bool:
 QUALITY_VERSION = 2
 
 
+# Lato minimo dei volti da mostrare, in percentuale del lato corto della foto: i volti
+# più piccoli restano nel catalogo ma non si vedono (vista shown_faces). Si cambia con
+# set_face_min_percent; vale per tutti i collegamenti, anche dei lavori in secondo piano.
+FACE_MIN_PERCENT = 0.0
+
+
+def set_face_min_percent(percent: float) -> None:
+    global FACE_MIN_PERCENT
+    FACE_MIN_PERCENT = float(percent)
+
+
 class Catalog:
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
@@ -456,6 +467,22 @@ class Catalog:
             except sqlite3.OperationalError:
                 pass
         self.conn.commit()
+        # I volti grandi almeno quanto la soglia: quelli che si mostrano, si contano e si
+        # raggruppano. Una foto senza misure mostra tutti i suoi volti.
+        self.conn.create_function("face_min_percent", 0, lambda: FACE_MIN_PERCENT)
+        self.conn.execute(
+            """CREATE TEMP VIEW IF NOT EXISTS shown_faces AS
+               SELECT f.* FROM main.faces f LEFT JOIN main.photos ph ON ph.id = f.photo_id
+               WHERE COALESCE(MIN(ph.width, ph.height), 0) <= 0
+                  OR f.side * 100 >= face_min_percent() * MIN(ph.width, ph.height)""")
+
+    def refresh_face_counts(self) -> None:
+        """Rifà la colonna Volti dopo un cambio della soglia: conta i volti visibili."""
+        with self.conn:
+            self.conn.execute(
+                """UPDATE photos SET face_count = (
+                       SELECT COUNT(*) FROM shown_faces s WHERE s.photo_id = photos.id)
+                   WHERE face_count IS NOT NULL""")
 
     def close(self) -> None:
         self.conn.close()
@@ -696,19 +723,20 @@ class Catalog:
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (row["id"], o["x"], o["y"], o["w"], o["h"], o["score"], o["side"], o["vector"],
                  o["thumb"], o["person_id"], o["confirmed"], o["ignored"], o["rejected"]))
-        self.conn.execute("UPDATE photos SET face_count=?, faces_state=? WHERE id=?",
-                          (len(found) + len(kept), f"{row['size_bytes']}:{row['rotation'] or 0}",
-                           row["id"]))
+        self.conn.execute(
+            "UPDATE photos SET face_count=(SELECT COUNT(*) FROM shown_faces WHERE photo_id=?), "
+            "faces_state=? WHERE id=?",
+            (row["id"], f"{row['size_bytes']}:{row['rotation'] or 0}", row["id"]))
 
     def faces_of(self, photo_id: int) -> list[sqlite3.Row]:
         return self.conn.execute(
-            "SELECT f.*, p.name FROM faces f LEFT JOIN people p ON p.id = f.person_id "
+            "SELECT f.*, p.name FROM shown_faces f LEFT JOIN people p ON p.id = f.person_id "
             "WHERE f.photo_id=? AND f.ignored=0 AND COALESCE(p.discarded, 0)=0 "
             "ORDER BY f.x", (photo_id,)).fetchall()
 
     def person_faces(self, person_id: int) -> list[sqlite3.Row]:
         return self.conn.execute(
-            "SELECT f.*, p.src_path, p.rotation, p.date_taken FROM faces f "
+            "SELECT f.*, p.src_path, p.rotation, p.date_taken FROM shown_faces f "
             "JOIN photos p ON p.id = f.photo_id "
             "WHERE f.person_id=? AND f.ignored=0 ORDER BY f.confirmed DESC, p.date_taken, f.id",
             (person_id,)).fetchall()
@@ -720,7 +748,7 @@ class Catalog:
         found: dict[int, tuple[int, list[tuple]]] = {}
         for r in self.conn.execute(
                 "SELECT f.photo_id, f.x, f.y, f.w, f.h, p.faces_state, p.size_bytes, "
-                "p.rotation FROM faces f JOIN photos p ON p.id = f.photo_id "
+                "p.rotation FROM shown_faces f JOIN photos p ON p.id = f.photo_id "
                 "WHERE f.person_id=? AND f.ignored=0 AND f.x IS NOT NULL", (person_id,)):
             rotation = r["rotation"] or 0
             if r["faces_state"] != f"{r['size_bytes']}:{rotation}":
@@ -739,7 +767,7 @@ class Catalog:
         rows = self.conn.execute(
             f"""WITH chosen AS (
                     SELECT f.person_id, f.photo_id, f.id, f.confirmed, p.date_taken
-                    FROM faces f JOIN photos p ON p.id = f.photo_id
+                    FROM shown_faces f JOIN photos p ON p.id = f.photo_id
                     WHERE f.person_id IS NOT NULL AND f.ignored=0{where}),
                 first AS (
                     SELECT person_id, id, ROW_NUMBER() OVER (
@@ -758,7 +786,7 @@ class Catalog:
         return self.conn.execute(
             """SELECT p.id, p.name, COUNT(f.id) AS faces,
                       COUNT(DISTINCT f.photo_id) AS photos
-               FROM people p JOIN faces f ON f.person_id = p.id AND f.ignored=0
+               FROM people p JOIN shown_faces f ON f.person_id = p.id AND f.ignored=0
                WHERE p.discarded=?
                GROUP BY p.id
                ORDER BY p.name IS NULL, p.name COLLATE NOCASE, faces DESC, p.id""",
@@ -790,7 +818,7 @@ class Catalog:
         """Per ogni foto le persone presenti: (id, nome)."""
         found: dict[int, list[tuple[int, str | None]]] = {}
         for photo, person, name in self.conn.execute(
-                """SELECT DISTINCT f.photo_id, p.id, p.name FROM faces f
+                """SELECT DISTINCT f.photo_id, p.id, p.name FROM shown_faces f
                    JOIN people p ON p.id = f.person_id
                    WHERE f.ignored=0 AND p.discarded=0
                    ORDER BY p.name COLLATE NOCASE, p.id"""):
@@ -1402,10 +1430,11 @@ def group_faces(catalog: Catalog, threshold: float | None = None) -> tuple[int, 
 def face_counts(catalog: Catalog) -> tuple[int, int]:
     """(volti senza persona o in gruppi senza nome non confermati, volti ignorati)."""
     free = catalog.conn.execute(
-        "SELECT COUNT(*) FROM faces f LEFT JOIN people p ON p.id=f.person_id "
+        "SELECT COUNT(*) FROM shown_faces f LEFT JOIN people p ON p.id=f.person_id "
         "WHERE f.ignored=0 AND (f.person_id IS NULL OR (p.name IS NULL AND p.discarded=0 "
         "AND f.confirmed=0))").fetchone()[0]
-    ignored = catalog.conn.execute("SELECT COUNT(*) FROM faces WHERE ignored=1").fetchone()[0]
+    ignored = catalog.conn.execute(
+        "SELECT COUNT(*) FROM shown_faces WHERE ignored=1").fetchone()[0]
     return free, ignored
 
 
@@ -1423,7 +1452,7 @@ def _free_face_photos(catalog: Catalog, with_ignored: bool = False,
             where += " OR f.ignored = 1"
         args = ()
     ids = [r[0] for r in catalog.conn.execute(
-        f"SELECT DISTINCT f.photo_id FROM faces f LEFT JOIN people p ON p.id = f.person_id "
+        f"SELECT DISTINCT f.photo_id FROM shown_faces f LEFT JOIN people p ON p.id = f.person_id "
         f"WHERE {where}", args)]
     rows = [catalog.row(i) for i in ids]
     return [r for r in rows if r is not None and Path(r["src_path"]).exists()]
@@ -1477,7 +1506,7 @@ def review_person(catalog: Catalog, person_id: int, threshold: float) -> dict:
     conn = catalog.conn
     me = conn.execute("SELECT name FROM people WHERE id=?", (person_id,)).fetchone()
     faces = conn.execute(
-        "SELECT id, photo_id, vector, confirmed, rejected FROM faces "
+        "SELECT id, photo_id, vector, confirmed, rejected FROM shown_faces "
         "WHERE person_id=? AND ignored=0 ORDER BY id", (person_id,)).fetchall()
     result = {"named": bool(me and me["name"]), "weak": [], "moved": {}, "left": []}
     if not faces:
@@ -1492,7 +1521,7 @@ def review_person(catalog: Catalog, person_id: int, threshold: float) -> dict:
         return result
     references: dict[int, list] = {}
     for person, blob in conn.execute(
-            "SELECT f.person_id, f.vector FROM faces f JOIN people p ON p.id=f.person_id "
+            "SELECT f.person_id, f.vector FROM shown_faces f JOIN people p ON p.id=f.person_id "
             "WHERE p.name IS NOT NULL AND p.discarded=0 AND f.confirmed=1 AND f.ignored=0"):
         references.setdefault(person, []).append(np.frombuffer(blob, np.float32))
     refused = [{int(x) for x in (f["rejected"] or "").split(",") if x} for f in faces]
@@ -1500,7 +1529,7 @@ def review_person(catalog: Catalog, person_id: int, threshold: float) -> dict:
                                refused, threshold)
     # Nella stessa foto una persona compare una volta sola.
     taken = {(r[0], r[1]) for r in conn.execute(
-        "SELECT photo_id, person_id FROM faces WHERE person_id IS NOT NULL")}
+        "SELECT photo_id, person_id FROM shown_faces WHERE person_id IS NOT NULL")}
     with conn:
         for face, person in zip(faces, found):
             if person is None or (face["photo_id"], person) in taken:
@@ -1522,10 +1551,11 @@ def _group_faces(catalog: Catalog, threshold: float | None = None) -> tuple[int,
     # I gruppi senza nome si sciolgono, salvo i volti spostati lì dall'utente.
     conn.execute("UPDATE faces SET person_id=NULL WHERE confirmed=0")
     catalog._drop_empty_people()
-    free = conn.execute("SELECT * FROM faces WHERE person_id IS NULL AND ignored=0").fetchall()
+    free = conn.execute(
+        "SELECT * FROM shown_faces WHERE person_id IS NULL AND ignored=0").fetchall()
     references: dict[int, list] = {}
     for person, blob in conn.execute(
-            "SELECT f.person_id, f.vector FROM faces f JOIN people p ON p.id=f.person_id "
+            "SELECT f.person_id, f.vector FROM shown_faces f JOIN people p ON p.id=f.person_id "
             # Anche le persone scartate: i loro volti nuovi non vanno riproposti.
             "WHERE (p.name IS NOT NULL OR p.discarded=1) AND f.confirmed=1"):
         references.setdefault(person, []).append(np.frombuffer(blob, np.float32))
@@ -1536,7 +1566,7 @@ def _group_faces(catalog: Catalog, threshold: float | None = None) -> tuple[int,
                                refused, people.MATCH if threshold is None else threshold)
     # Nella stessa foto una persona compare una volta sola.
     taken = {(r[0], r[1]) for r in conn.execute(
-        "SELECT photo_id, person_id FROM faces WHERE person_id IS NOT NULL")}
+        "SELECT photo_id, person_id FROM shown_faces WHERE person_id IS NOT NULL")}
     assigned = 0
     rest = []
     order = sorted(range(len(free)), key=lambda i: -free[i]["side"])

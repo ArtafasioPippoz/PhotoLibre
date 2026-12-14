@@ -192,6 +192,7 @@
 
 <h2 id="start">The window at a glance</h2>
 <ul>
+  <li><b>Title</b>: the folder of the open library and how many photos it holds.</li>
   <li><b>On the left</b> is the bar with the pages: <span class="page">Library</span>,
     <span class="page">Import</span>, <span class="page">Analyze</span>,
     <span class="page">Duplicates</span>, <span class="page">People</span>,
@@ -328,6 +329,15 @@
     changing the smallest face size or the thresholds, searches the faces again from scratch in
     the photos that have faces without a person, with the current settings, and groups them.
     Named and confirmed faces stay.</li>
+  <li><b>From the right-click on a photo</b>: <span class="btn">Show person</span> lists the
+    people in the photo (or the selected photos) and shows only the photos of the one you
+    choose. <span class="btn">Assign person</span> names a face: if the photo has more than
+    one, choose which (in order from the left, with the thumbnail). With several photos
+    selected the name goes only where there is a single face without a name; the others are
+    left, to do one at a time.</li>
+  <li><b>Smallest face size</b> ("faces larger than", default 9 %): faces smaller than that
+    share of the photo's shorter side are hidden at once, from people and counts, even when
+    they have a name. They are not deleted: lower the threshold and they come back.</li>
   <li><span class="btn">Review person</span> on an unnamed group does the same for its photos
     only, then moves the recognized faces to the right person.</li>
   <li><span class="btn">Show everyone</span> removes the person filter.</li>

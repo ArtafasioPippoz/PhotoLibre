@@ -99,6 +99,7 @@ class PhotoViews(WindowPart):
             self._show_cloud([])
             self._show_removal_count()
             self._update_badges([])
+            self._update_title()
             return
         rows = self.catalog.rows(root, light=True)  # senza l'EXIF completo, qui inutile
         self._rows = {r["id"]: r for r in rows}
@@ -112,6 +113,7 @@ class PhotoViews(WindowPart):
         self._who = self.catalog.photo_people()
         self._boxes_cache = (None, {})
         self._update_badges(rows)
+        self._update_title()
         self._fill_filters()
         self._fill_people()
         header = self.table.horizontalHeader()  # l'ordine scelto nell'intestazione
@@ -173,6 +175,7 @@ class PhotoViews(WindowPart):
         self.photos.append(rows)
         self.sidebar.set_badge("copy", "✓", "done",
                                _("{0} photos in the library").format(len(self._rows)))
+        self._update_title()
         self.apply_filter()
 
     def _paint_quality(self) -> None:
@@ -423,6 +426,7 @@ class PhotoViews(WindowPart):
             cover.setEnabled(len(rows) == 1 and bool(event))
             if len(rows) == 1 and event:
                 cover.setText(_("Use as cover of “{0}”").format(event))
+            self.add_people_menu(menu, rows)
             menu.addAction(_("Information…"), self.show_info)
             menu.addSeparator()
             undo_keys = QKeySequence(QKeySequence.StandardKey.Undo).toString(

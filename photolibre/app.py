@@ -109,6 +109,11 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         self._live_timer.timeout.connect(self._append_new_rows)
         self.quality = prefs.get("quality")
         self.face_prefs = prefs.get("faces")
+        core.set_face_min_percent(self.face_prefs["min_size"])  # i volti più piccoli non si vedono
+        # Soglia dei volti cambiata: colonna Volti e persone si rifanno una volta sola,
+        # quando si smette di cliccare le frecce.
+        self._face_min_timer = QTimer(self, singleShot=True, interval=600)
+        self._face_min_timer.timeout.connect(self._apply_face_min)
         self.conversion = prefs.get("conversion")
         self.removal = prefs.get("removal")
         # L'ultimo lavoro di Migliora, per «Undo last edit»: titolo, lotto degli originali
@@ -578,6 +583,7 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
             self.match_spin.setValue(self.face_prefs["match"])
             self.detect_spin.setValue(self.face_prefs["detect"])
             self.min_face_spin.setValue(self.face_prefs["min_size"])
+            self._face_min_changed()
         self.refresh_table()  # ridisegna la tabella con colori e tema nuovi
         message = _("Preferences saved.")
         if after["ai"] != before["ai"]:

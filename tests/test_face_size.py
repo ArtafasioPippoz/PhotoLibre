@@ -47,5 +47,52 @@ class FaceSizeTest(unittest.TestCase):
         self.assertEqual(faces.MIN_PERCENT, 9.0)
 
 
+class HiddenFacesTest(unittest.TestCase):
+    """I volti sotto la soglia restano nel catalogo ma non si vedono, non si contano e
+    non si raggruppano; abbassando la soglia ricompaiono."""
+
+    def test_small_faces_hidden_not_deleted(self):
+        import tempfile
+        from pathlib import Path
+
+        from photolibre import core
+
+        saved = core.FACE_MIN_PERCENT
+        self.addCleanup(core.set_face_min_percent, saved)
+        with tempfile.TemporaryDirectory() as tmp:
+            catalog = core.Catalog(Path(tmp) / "c.sqlite")
+            self.addCleanup(catalog.close)
+            catalog.conn.execute(
+                "INSERT INTO photos (src_path, src_dir, file_name, size_bytes, width, height) "
+                "VALUES ('/x/a.jpg', '/x', 'a.jpg', 1, 2000, 1000)")
+            row = catalog.conn.execute("SELECT * FROM photos").fetchone()
+            vector = np.ones(128, np.float32) / np.sqrt(128)
+            found = [faces.Face((0.0, 0.0, 0.015, 0.03), 0.9, 30, vector),   # 3 %
+                     faces.Face((0.5, 0.0, 0.1, 0.2), 0.9, 200, vector)]     # 20 %
+            core.set_face_min_percent(0)
+            with catalog.conn:
+                catalog.set_faces(row, found)
+            person = catalog.add_person("Anna")
+            ids = [r["id"] for r in catalog.conn.execute("SELECT id FROM faces ORDER BY side")]
+            catalog.move_faces([ids[0]], person)  # solo il volto piccolo ha il nome
+            self.assertEqual(len(catalog.faces_of(row["id"])), 2)
+            self.assertEqual([p["name"] for p in catalog.people()], ["Anna"])
+
+            core.set_face_min_percent(9)
+            catalog.refresh_face_counts()
+            self.assertEqual([f["side"] for f in catalog.faces_of(row["id"])], [200])
+            self.assertEqual(catalog.people(), [])          # Anna ha solo un volto piccolo
+            self.assertEqual(catalog.photo_people(), {})
+            self.assertEqual(core.face_counts(catalog), (1, 0))
+            self.assertEqual(catalog.row(row["id"])["face_count"], 1)
+            count = catalog.conn.execute("SELECT COUNT(*) FROM faces").fetchone()[0]
+            self.assertEqual(count, 2)                       # nel catalogo c'è ancora
+
+            core.set_face_min_percent(2)                     # soglia più bassa: ricompare
+            catalog.refresh_face_counts()
+            self.assertEqual([p["name"] for p in catalog.people()], ["Anna"])
+            self.assertEqual(catalog.row(row["id"])["face_count"], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

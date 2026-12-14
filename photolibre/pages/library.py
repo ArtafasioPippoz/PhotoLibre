@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QThread, QTimer
+from PySide6.QtCore import QLocale, QThread, QTimer
 from PySide6.QtWidgets import QCheckBox, QDialog, QFileDialog
 
 from photolibre import cloud, dialogs, prefs, repository, sidebar
@@ -207,5 +207,10 @@ class LibraryPage(WindowPart):
             self._save_ui()
 
     def _update_title(self) -> None:
+        """Nel titolo la libreria aperta e quante foto ha, sempre in vista."""
         path = self.repository_path if self.catalog else ""
-        self.setWindowTitle(f"PhotoLibre — {path}" if path else "PhotoLibre")
+        if not path:
+            self.setWindowTitle("PhotoLibre")
+            return
+        count = _("{0} photos").format(QLocale().toString(len(getattr(self, "_rows", {}))))
+        self.setWindowTitle(f"PhotoLibre — {path} — {count}")

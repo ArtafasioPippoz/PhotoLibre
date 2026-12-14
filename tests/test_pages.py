@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton  # noqa: E402
 
-from photolibre import prefs  # noqa: E402
+from photolibre import core, prefs  # noqa: E402
 from photolibre.compare_dialog import CompareDialog  # noqa: E402
 from PySide6.QtWidgets import QInputDialog, QLabel  # noqa: E402
 
@@ -1092,6 +1092,83 @@ class FaceThresholdTest(unittest.TestCase):
             saved = prefs.load()["faces"]
             self.assertEqual((saved["min_size"], saved["match"]), (12, 45))
             self.assertEqual(prefs.get("faces")["min_size"], 12)
+            self.assertEqual(core.FACE_MIN_PERCENT, 12)  # i volti più piccoli si nascondono
+
+    def test_find_faces_without_new_photos(self) -> None:
+        """Tutte le foto già cercate: niente «Solo le nuove (0)», solo «rifai tutte»."""
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            EnhanceTest._library(self, window, tmp)  # un catalogo aperto
+            asked = []
+            with mock.patch.object(window, "_src", return_value=Path(tmp)), \
+                    mock.patch.object(core, "missing_faces", return_value=(0, 5)), \
+                    mock.patch.object(window, "_ask",
+                                      side_effect=lambda *a: asked.append(a[3])):
+                window.find_faces()
+            self.assertEqual([len(choices) for choices in asked], [1])
+
+
+class TitleCountTest(unittest.TestCase):
+    def test_title_shows_how_many_photos(self) -> None:
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(window.windowTitle(), "PhotoLibre")
+            ids = EnhanceTest._library(self, window, tmp)
+            window.refresh_table()
+            self.assertTrue(window.windowTitle().endswith(f"— {len(ids)} photos"),
+                            window.windowTitle())
+
+
+class PeopleMenuTest(unittest.TestCase):
+    """Menu del tasto destro: «Mostra persona» e «Assegna persona»."""
+
+    def test_show_and_assign_person(self) -> None:
+        import numpy as np
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            ids = EnhanceTest._library(self, window, tmp)
+            catalog = window.catalog
+            vector = np.ones(128, np.float32).tobytes()
+
+            def face(photo: int, x: float, person=None) -> int:
+                return catalog.conn.execute(
+                    "INSERT INTO faces (photo_id, x, y, w, h, score, side, vector, person_id, "
+                    "confirmed) VALUES (?, ?, 0.1, 0.3, 0.3, 0.9, 30, ?, ?, ?)",
+                    (photo, x, vector, person, int(person is not None))).lastrowid
+
+            anna = catalog.add_person("Anna")
+            face(ids["BURST"], 0.1, anna)
+            right = face(ids["BURST"], 0.6)          # due volti: si sceglie quale
+            only = face(ids["single"], 0.2)          # un volto solo
+            catalog.conn.commit()
+            window.refresh_table()
+            window.people_changed()
+
+            def entries(menu, title):
+                sub = next(a.menu() for a in menu.actions() if a.text() == title)
+                return [a.text() for a in sub.actions()]
+
+            window._select_ids({ids["BURST"]})
+            menu = window.row_menu()
+            self.assertEqual(entries(menu, "Show person"), ["Anna"])
+            faces = entries(menu, "Assign person")
+            self.assertEqual(faces, ["Face 1 from the left: Anna", "Face 2 from the left: Unnamed"])
+
+            asked = mock.patch.object(QInputDialog, "getItem", return_value=("Bruno", True))
+            with asked:
+                window.assign_person([ids["BURST"]], right)
+            bruno = catalog.person_named("Bruno")
+            self.assertEqual(catalog.conn.execute(
+                "SELECT person_id FROM faces WHERE id=?", (right,)).fetchone()[0], bruno)
+
+            # Più foto: il nome va solo dove c'è un solo volto senza nome.
+            with mock.patch.object(QInputDialog, "getItem", return_value=("Carla", True)):
+                window.assign_person([ids["BURST"], ids["single"]])
+            carla = catalog.person_named("Carla")
+            people = {r[0]: r[1] for r in catalog.conn.execute(
+                "SELECT id, person_id FROM faces")}
+            self.assertEqual(people[only], carla)
+            self.assertEqual(people[right], bruno)        # i nomi già dati restano
+
+            window.show_person(carla)
+            self.assertEqual(window.visible_ids(), [ids["single"]])
 
 
 class RenameEventTest(unittest.TestCase):

@@ -523,7 +523,7 @@ def _known_faces(catalog: core.Catalog) -> dict[int, int]:
     # righe dei volti (con le impronte), che a disco freddo costano secondi.
     return {r[0]: r[1] for r in catalog.conn.execute(
         """SELECT f.photo_id, COUNT(DISTINCT f.person_id) FROM people pe
-           CROSS JOIN faces f ON f.person_id = pe.id
+           CROSS JOIN shown_faces f ON f.person_id = pe.id
            WHERE f.ignored = 0 AND pe.discarded = 0 AND pe.name IS NOT NULL AND pe.name <> ''
            GROUP BY f.photo_id""")}
 

@@ -3,12 +3,12 @@
 Una parte di MainWindow (app.py): i metodi usano la finestra come self."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import QSpinBox
+from PySide6.QtWidgets import QInputDialog, QMenu, QSpinBox
 
 from photolibre import core, dialogs, prefs, sidebar
 from photolibre.i18n import _
 from photolibre.pages.base import WindowPart
-from photolibre.people_panel import PeoplePanel
+from photolibre.people_panel import PeoplePanel, face_icon
 
 
 class PeoplePage(WindowPart):
@@ -39,9 +39,9 @@ class PeoplePage(WindowPart):
               "faces again."))
         self.min_face_spin = spin(
             "min_size", 0, 20, _("faces larger than "),
-            _("The smallest face kept, as a share of the photo's shorter side.\nHigher: "
-              "ignores small faces in the background. 0 keeps every face the detector "
-              "finds. Default 9 %. Applies when you search faces again."))
+            _("The smallest face shown, as a share of the photo's shorter side.\nHigher: "
+              "hides the small faces in the background, without deleting them. 0 shows "
+              "every face the detector finds. Default 9 %."))
         # L'elenco delle persone e le correzioni (people_panel.py): la persona scelta
         # filtra la vista principale.
         people = self.people_panel = PeoplePanel(self)
@@ -57,11 +57,125 @@ class PeoplePage(WindowPart):
                                                 quiet=True))
         return panel
 
+    # ---------- menu del tasto destro sulle foto ----------
+    def add_people_menu(self, menu: QMenu, rows: list[int]) -> None:
+        """«Mostra persona» (le persone delle foto scelte: filtra la vista su una) e
+        «Assegna persona»: con una foto sola e più volti si sceglie il volto; con più
+        foto il nome va dove c'è un solo volto senza nome."""
+        if not self.catalog:
+            return
+        ids = [self.photos.photo_id(r) for r in rows]
+        present: dict[int, str | None] = {}
+        for photo in ids:
+            for person, name in self._who.get(photo, []):
+                present.setdefault(person, name)
+        show = menu.addMenu(_("Show person"))
+        show.setEnabled(bool(present))
+        covers = self.catalog.person_covers(ids) if present else {}
+        order = sorted(present.items(), key=lambda p: (p[1] is None, (p[1] or "").casefold(), p[0]))
+        for person, name in order:
+            show.addAction(face_icon(covers.get(person, (None,))[0]), name or _("Unnamed"),
+                           lambda _c=False, p=person: self.show_person(p))
+        if len(ids) > 1:
+            menu.addAction(_("Assign person…"), lambda: self.assign_person(ids))
+            return
+        found = self.catalog.faces_of(ids[0])
+        if len(found) <= 1:
+            action = menu.addAction(_("Assign person…"), lambda: self.assign_person(ids))
+            action.setEnabled(bool(found))
+            if not found:
+                action.setText(_("Assign person (no face found)"))
+            return
+        assign = menu.addMenu(_("Assign person"))
+        for number, face in enumerate(found, 1):  # in ordine da sinistra
+            assign.addAction(
+                face_icon(face["thumb"]),
+                _("Face {0} from the left: {1}").format(number, face["name"] or _("Unnamed")),
+                lambda _c=False, f=face["id"]: self.assign_person(ids, f))
+
+    def show_person(self, person: int) -> None:
+        """Mostra nella vista solo le foto di quella persona (il filtro Persona)."""
+        index = self.person_box.findData(person)
+        if index < 0:
+            self.status.setText(_("This person is not among the photos shown."))
+            return
+        self.person_box.setCurrentIndex(index)
+
+    def _ask_person(self) -> int | None:
+        """Chiede un nome (uno già usato o nuovo) e ne dà la persona."""
+        names = sorted((p["name"] for p in self.catalog.people() if p["name"]), key=str.casefold)
+        name, ok = QInputDialog.getItem(self, _("Assign person"), _("Who is it?"),
+                                        ["", *names], 0, True)
+        name = " ".join(name.split())
+        if not ok or not name:
+            return None
+        person = self.catalog.person_named(name)
+        return self.catalog.add_person(name) if person is None else person
+
+    def assign_person(self, ids: list[int], face: int | None = None) -> None:
+        """Dà un nome ai volti delle foto `ids`: il volto `face` se scelto; altrimenti in
+        ogni foto il solo volto (o il solo senza nome). Le foto con più volti senza nome
+        restano: lì bisogna scegliere il volto, una foto alla volta."""
+        if not self.catalog or self._job_running():
+            return
+        person = self._ask_person()
+        if person is None:
+            return
+        chosen, crowded, empty = [], 0, 0
+        for photo in ids:
+            found = self.catalog.faces_of(photo)
+            if face is not None:
+                chosen += [f["id"] for f in found if f["id"] == face]
+                continue
+            if any(f["person_id"] == person for f in found):
+                continue  # c'è già
+            # Una foto sola con un volto solo: si può anche correggere un nome. Con più
+            # foto solo i volti senza nome, per non cambiare per sbaglio quelli già dati.
+            single = len(ids) == 1 and len(found) == 1
+            free = found if single else [f for f in found if not f["name"]]
+            if len(free) == 1:
+                chosen.append(free[0]["id"])
+            elif free:
+                crowded += 1
+            else:
+                empty += not found
+        if chosen:
+            self.catalog.move_faces(chosen, person)
+        name = next((p["name"] for p in self.catalog.people() if p["id"] == person), "")
+        message = _("{0} assigned in {1} photos.").format(name, len(chosen))
+        if crowded:
+            message += _(" {0} photos have several faces without a name: right-click one "
+                         "photo at a time to choose the face.").format(crowded)
+        if empty:
+            message += _(" {0} photos have no face found.").format(empty)
+        self.status.setText(message)
+        selected = set(self.selected_ids())
+        self.people_changed()
+        self._select_ids(selected)
+
     def _save_face_pref(self, key: str, value: int) -> None:
         """Una soglia dei volti cambiata nel pannello Persone: vale da subito e resta."""
         if self.face_prefs.get(key) != value:
             self.face_prefs[key] = value
             prefs.update("faces", {key: value})
+        if key == "min_size":
+            self._face_min_changed()
+
+    def _face_min_changed(self) -> None:
+        """Dimensione minima cambiata: i volti più piccoli si nascondono (non si cancellano),
+        quelli tornati sopra la soglia ricompaiono."""
+        if core.FACE_MIN_PERCENT != self.face_prefs["min_size"]:
+            core.set_face_min_percent(self.face_prefs["min_size"])
+            self._face_min_timer.start()
+
+    def _apply_face_min(self) -> None:
+        if not self.catalog:
+            return
+        if self._job_running():  # il lavoro scrive: si riprova dopo
+            self._face_min_timer.start()
+            return
+        self.catalog.refresh_face_counts()
+        self.people_changed()
 
     def _show_face_counts(self) -> None:
         if not self.catalog:
@@ -139,10 +253,11 @@ class PeoplePage(WindowPart):
         if missing < total and not self._queued:
             done_before = total - missing
             only_new = _("New ones only ({0})").format(missing)
+            # Tutte già cercate: «solo le nuove» non farebbe niente, resta solo da rifare.
+            choices = [only_new, _("Search all again")] if missing else [_("Search all again")]
             picked = self._ask(
                 _("Find faces"), _("Faces were already searched in {0} of {1} photos.").format(done_before, total),
-                _("Names and corrections are kept in any case."),
-                [only_new, _("Search all again")])
+                _("Names and corrections are kept in any case."), choices)
             if picked is None:
                 return
             only_missing = picked == only_new
