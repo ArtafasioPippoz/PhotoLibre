@@ -114,6 +114,8 @@ ICONS: dict[str, str] = {
     "sweep_discarded": f'<g stroke="{RED}"><path d="M20.5 3.5l-7 7" stroke-width="2.2"/><path d="M10 9l5 5-2.2 6.5C9.4 20 6 17.6 3.5 14.2z" fill="{RED}" fill-opacity=".18"/><path d="M7.2 16.6l2.4-2.4M10.2 19.2l2-2.2"/></g>',
     "sort_up": f'<path d="M7 20V5M3.5 8.5L7 5l3.5 3.5" stroke="{BLUE}" stroke-width="2"/><path d="M13 7h4M13 12h6M13 17h8"/>',
     "sort_down": f'<path d="M7 4v15M3.5 15.5L7 19l3.5-3.5" stroke="{BLUE}" stroke-width="2"/><path d="M13 7h8M13 12h6M13 17h4"/>',
+    "show_all": f'<rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" stroke="{BLUE}"/>',
+    "size": f'<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M8 16l8-8M11 8h5v5" stroke="{BLUE}" stroke-width="2"/>',
     "upscale": f'<rect x="3" y="13" width="8" height="8" rx="1.5"/><path d="M3 9V4.5A1.5 1.5 0 0 1 4.5 3h15A1.5 1.5 0 0 1 21 4.5v15a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M13 11l5-5M14 6h4v4" stroke="{BLUE}" stroke-width="2"/>',
 }
 

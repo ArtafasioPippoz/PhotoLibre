@@ -3,19 +3,22 @@
 Una parte di MainWindow (app.py): i metodi usano la finestra come self."""
 from __future__ import annotations
 
+import datetime as dt
 import gc
+import re
 
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, Qt
 from PySide6.QtGui import QKeySequence, QPixmap
-from PySide6.QtWidgets import QApplication, QMenu, QTableView
+from PySide6.QtWidgets import QApplication, QInputDialog, QMenu, QTableView
 
-from photolibre import core, openwith, prefs, search, sidebar
+from photolibre import core, dialogs, openwith, prefs, search, sidebar
 from photolibre.i18n import _
 from photolibre.info_dialog import InfoDialog
 from photolibre.pages.base import WindowPart
 from photolibre.viewer import PhotoViewer
 from photolibre.window_shared import (
-    DATE_COL, DUP_COL, PREVIEW_HEIGHT, QUALITY_COL, mark_faces, quality_level, rotation_state,
+    DATE_COL, DUP_COL, FILE_COL, PREVIEW_COL, PREVIEW_HEIGHT, PREVIEW_SIDE, QUALITY_COL,
+    mark_faces, quality_level, rotation_state,
 )
 
 
@@ -128,8 +131,9 @@ class PhotoViews(WindowPart):
         if self.content.currentWidget() is self.dup_view:
             self._fill_duplicates(rows)
         self.table.fit_columns()
-        if self.table.columnWidth(0) > 320:
-            self.table.setColumnWidth(0, 320)
+        if self.table.columnWidth(FILE_COL) > 320:
+            self.table.setColumnWidth(FILE_COL, 320)
+        self.table.setColumnWidth(PREVIEW_COL, PREVIEW_SIDE // 2 + 8)
         self.apply_filter()
         if self.people_panel is not None:
             self.people_panel.refresh()
@@ -412,6 +416,7 @@ class PhotoViews(WindowPart):
                 action.setChecked(current_rating == rating)
             menu.addAction(_("Remove rating"), lambda: self.rate_selected(None))
             menu.addAction(_("Set event…"), self.set_event)
+            menu.addAction(_("Change date…"), self.change_date)
             events = {self._events.get(self.photos.photo_id(r), "") for r in rows} - {""}
             if len(events) == 1:
                 [event_name] = events
@@ -444,6 +449,28 @@ class PhotoViews(WindowPart):
         if index.isValid() and index.row() not in self._selected_rows():
             self.table.selectRow(index.row())
         self.row_menu().exec(self.table.viewport().mapToGlobal(position))
+
+    def change_date(self) -> None:
+        """Cambia a mano l'anno o la data delle foto selezionate (nel catalogo)."""
+        ids = self.selected_ids()
+        if not ids:
+            return
+        text, ok = QInputDialog.getText(
+            self, _("Change date"), _("Year (2019) or date (2019-07-14) of the {0} photos:")
+            .format(len(ids)))
+        if not ok or not text.strip():
+            return
+        value = text.strip()
+        try:
+            if re.fullmatch(r"\d{4}", value):
+                day = dt.date(int(value), 1, 1)
+            else:
+                day = dt.date.fromisoformat(value)
+        except ValueError:
+            dialogs.warn(self, _("Change date"), _("Write the year (2019) or the date (2019-07-14)."))
+            return
+        self.catalog.set_date(ids, f"{day.isoformat()} 12:00:00")  # a mezzogiorno: nessun fuso
+        self.refresh_table()
 
     def _edit_current(self) -> None:
         """Apre l'editor sulla foto che l'anteprima mostra."""

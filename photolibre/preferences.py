@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from photolibre import i18n, labels, prefs, sidebar, tagging, themes, thumbs, translate
 from photolibre.dialogs import PhotoDialog
 from photolibre.i18n import _
+from photolibre.window_shared import COLUMNS, NEVER_HIDDEN
 
 # chiave -> (titolo, icona, colore del riquadro, frase)
 PAGES = {
@@ -186,6 +187,18 @@ class PreferencesDialog(PhotoDialog):
         form.addRow(_("Style"), self.style_box)
         form.addRow(_("Theme"), self.theme_box)
         form.addRow(_("Table"), self.technical_check)
+        # Le colonne che si vedono: il nome del file resta sempre.
+        self.columns_list = QListWidget()
+        self.columns_list.setMaximumHeight(180)
+        for key, name in COLUMNS:
+            if key in NEVER_HIDDEN or key == "rank":  # la ricerca ha il suo interruttore
+                continue
+            item = QListWidgetItem(name)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setData(Qt.ItemDataRole.UserRole, key)
+            self.columns_list.addItem(item)
+        form.addRow(_("Columns"), self.columns_list)
+        form.addRow(_muted(_("The file name is always shown.")))
         self.guide_btn = sidebar.button(
             _("Show the guide again"), self._ask_guide,
             _("The step-by-step instructions above the table"))
@@ -439,6 +452,12 @@ class PreferencesDialog(PhotoDialog):
             _select(self.style_box, values["appearance"]["style"])
             _select(self.theme_box, values["appearance"]["theme"])
             self.technical_check.setChecked(values["technical"])
+            hidden = set(values.get("hidden_columns", []))
+            for i in range(self.columns_list.count()):
+                item = self.columns_list.item(i)
+                item.setCheckState(Qt.CheckState.Unchecked
+                                   if item.data(Qt.ItemDataRole.UserRole) in hidden
+                                   else Qt.CheckState.Checked)
         if only in (None, "quality"):
             quality = values["quality"]
             # Prima la soglia più alta, così il vincolo tra le due non le altera.
@@ -480,6 +499,7 @@ class PreferencesDialog(PhotoDialog):
     def restore_page(self) -> None:
         defaults = {
             "appearance": prefs.DEFAULTS["appearance"], "technical": False,
+            "hidden_columns": [],
             "quality": prefs.DEFAULTS["quality"], "conversion": prefs.DEFAULTS["conversion"],
             "ai": tagging.default_settings(), "cache": prefs.DEFAULTS["cache"],
             "editing": prefs.DEFAULTS["editing"], "faces": prefs.DEFAULTS["faces"],
@@ -498,6 +518,10 @@ class PreferencesDialog(PhotoDialog):
                            "style": self.style_box.currentData(),
                            "theme": self.theme_box.currentData()},
             "technical": self.technical_check.isChecked(),
+            "hidden_columns": [
+                self.columns_list.item(i).data(Qt.ItemDataRole.UserRole)
+                for i in range(self.columns_list.count())
+                if self.columns_list.item(i).checkState() == Qt.CheckState.Unchecked],
             "quality": {"bad": self.bad_spin.value(), "fair": self.fair_spin.value(),
                         "similar": self.similar_spin.value()},
             "conversion": {"jpeg_quality": self.jpeg_spin.value(),

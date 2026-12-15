@@ -7,11 +7,13 @@ import json
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QAbstractTableModel, QItemSelectionModel, QModelIndex, QRectF, Qt, Signal
+from PySide6.QtCore import (
+    QAbstractTableModel, QItemSelectionModel, QModelIndex, QRectF, Qt, QTimer, Signal,
+)
 from PySide6.QtGui import QBrush, QFont, QFontMetrics, QIcon, QImage, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QApplication, QLabel, QStyle, QTableView
 
-from photolibre import adjust, core, gallery, labels, search, sidebar
+from photolibre import adjust, core, gallery, labels, search, sidebar, thumbs
 from photolibre.i18n import _
 
 NO_ORIGINALS = (_("No originals in this Photos library (thumbnails are skipped): with iCloud "
@@ -76,7 +78,18 @@ COLUMNS[1:1] = [
 ]
 
 
+# La miniatura in testa; il nome del file sempre visibile, l'estensione a parte.
+COLUMNS.insert(0, ("preview", _("Photo")))
+COLUMNS.insert(2, ("extension", _("Extension")))
+
+
 KEYS = [key for key, _unused in COLUMNS]
+
+#: La colonna che non si può nascondere.
+NEVER_HIDDEN = ("file_name",)
+
+#: Lato, in pixel, della miniatura in tabella (sullo schermo è la metà, con due pixel per punto).
+PREVIEW_SIDE = 96
 
 
 # Nascoste finché non si chiedono da Opzioni, per lasciare spazio alle altre.
@@ -100,6 +113,12 @@ EDITS_COL = KEYS.index("edits")
 
 
 RATING_COL = KEYS.index("rating")
+
+
+PREVIEW_COL = KEYS.index("preview")
+
+
+FILE_COL = KEYS.index("file_name")
 
 
 DATE_COL = KEYS.index("date_taken")
@@ -228,6 +247,14 @@ def cell_value(row, key: str, rank: dict[int, int], who: str = "") -> tuple[str,
     """(testo mostrato, chiave di ordinamento) di una cella."""
     if key == "who":
         return who, who.casefold() or None
+    if key == "preview":
+        return "", None
+    if key == "file_name":  # senza estensione: quella ha la sua colonna
+        stem = Path(row["file_name"] or "").stem
+        return stem, stem.casefold() or None
+    if key == "extension":
+        ext = Path(row["file_name"] or "").suffix.lstrip(".").upper()
+        return ext, ext.casefold() or None
     if key == "source":
         return ("WhatsApp", "WhatsApp") if search.whatsapp(row) else ("", None)
     if key == "rank":
@@ -289,6 +316,34 @@ class PhotoModel(QAbstractTableModel):
         self._shown: list[int] = []  # riga -> posizione
         self._row: dict[int, int] | None = None  # posizione -> riga (calcolato quando serve)
         self.sort_column, self.sort_order = DATE_COL, Qt.SortOrder.AscendingOrder
+        # Le miniature della colonna Foto: lette in secondo piano; `thumb_request(r)` dà la
+        # richiesta della riga r (la impostano le viste, che sanno come si ruota e ritaglia).
+        self.thumb_request = None
+        self.thumbs = thumbs.Loader(threads=2, parent=self)
+        self.thumbs.ready.connect(self._thumb_arrived)
+        self._thumb_timer = QTimer(self)
+        self._thumb_timer.setSingleShot(True)
+        self._thumb_timer.setInterval(40)  # le miniature che arrivano insieme, un solo ridisegno
+        self._thumb_timer.timeout.connect(self._repaint_thumbs)
+
+    def _thumb(self, r: int) -> QPixmap | None:
+        if self.thumb_request is None:
+            return None
+        image = self.thumbs.request(self.thumb_request(r))
+        if image is None or image.isNull():
+            return None
+        pixmap = QPixmap.fromImage(image)
+        pixmap.setDevicePixelRatio(2)  # generata a PREVIEW_SIDE, mostrata a metà
+        return pixmap
+
+    def _thumb_arrived(self, _request, _image) -> None:
+        self._thumb_timer.start()
+
+    def _repaint_thumbs(self) -> None:
+        if self._shown:
+            last = len(self._shown) - 1
+            self.dataChanged.emit(self.index(0, PREVIEW_COL), self.index(last, PREVIEW_COL),
+                                  [Qt.ItemDataRole.DecorationRole])
 
     # ----- Qt -----
     def rowCount(self, parent=QModelIndex()) -> int:  # noqa: N802
@@ -307,6 +362,8 @@ class PhotoModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.DisplayRole:
             return self.cell(p, c)[0]
         if role == Qt.ItemDataRole.DecorationRole:
+            if c == PREVIEW_COL:
+                return self._thumb(index.row())
             if c == RATING_COL:
                 return self._rating_icon(self._rows[p]["rating"])
             if c == QUALITY_COL:
@@ -356,7 +413,7 @@ class PhotoModel(QAbstractTableModel):
         """Il percorso sul nome; scene e regolazioni nelle loro celle."""
         row = self._rows[p]
         path = str(row["src_path"])
-        if c == 0:
+        if c in (FILE_COL, PREVIEW_COL):
             return path
         if KEYS[c] == "scene" and row["scene_top"]:
             top = json.loads(row["scene_top"])
@@ -368,7 +425,7 @@ class PhotoModel(QAbstractTableModel):
 
     def _user_data(self, p: int, c: int):
         row = self._rows[p]
-        if c == 0:
+        if c == FILE_COL:
             return row["id"]
         if c == ROTATION_COL:
             return rotation_state(row)[1:]

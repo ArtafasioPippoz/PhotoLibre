@@ -36,8 +36,9 @@ from photolibre.people_panel import PeoplePanel
 from photolibre.preferences import PreferencesDialog
 from photolibre.viewer import PhotoViewer
 from photolibre.window_shared import (
-    COLUMNS, DATE_COL, GUIDE_PICTURE, KEYS, PREVIEW_HEIGHT, RANK_COL, SEARCH_SHOWN, SORT_KEYS,
-    STEPS, TECHNICAL_KEYS, PhotoModel, PhotoTable, PreviewLabel, styled_label,
+    COLUMNS, DATE_COL, GUIDE_PICTURE, KEYS, NEVER_HIDDEN, PREVIEW_HEIGHT, PREVIEW_SIDE,
+    RANK_COL, SEARCH_SHOWN, SORT_KEYS, STEPS, TECHNICAL_KEYS, PhotoModel, PhotoTable,
+    PreviewLabel, styled_label,
 )
 
 
@@ -329,6 +330,9 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         self.photos = PhotoModel(self)
         self.table = PhotoTable(self.photos)
         self.table.setObjectName("dataTable")
+        # Una riga abbastanza alta per la miniatura (PREVIEW_SIDE pixel = la metà in punti).
+        self.table.verticalHeader().setDefaultSectionSize(PREVIEW_SIDE // 2 + 8)
+        self.photos.thumb_request = lambda r: self._row_request(r, PREVIEW_SIDE, PREVIEW_SIDE)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableView.EditTrigger.NoEditTriggers)
@@ -370,6 +374,7 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         self.sort_box.changed.connect(
             lambda column, order: self.table.horizontalHeader().setSortIndicator(column, order))
         self.sort_bar.add(self.sort_box)
+        self.build_quick_filters(self.sort_bar)  # WhatsApp, voto, dimensione, qualità, tutte
         self.photo_bar = toolbar.PillBar()
         self.rating_bar = sidebar.RatingBar()
         self.rating_bar.chosen.connect(self.rate_selected)
@@ -459,6 +464,7 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         self.template_edit.setText(saved.get("template") or core.DEFAULT_TEMPLATE)
         self.guide.setVisible(saved.get("guide") is not False)
         self._technical_saved = saved.get("technical") is True
+        self._hidden_columns = list(saved.get("hidden_columns") or [])
         for box, key in ((self.layout_box, "layout"), (self.undated_box, "undated")):
             index = box.findData(saved.get(key))
             if index >= 0:
@@ -472,18 +478,26 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
             "layout": self.layout_box.currentData(),
             "undated": self.undated_box.currentData(),
             "technical": self.technical_action.isChecked(),
+            "hidden_columns": self._hidden_columns,
         }
         prefs.update("window", data)
 
     def _show_technical(self, show: bool) -> None:
+        """Le colonne da mostrare: le tecniche con l'interruttore, le altre come scelto
+        nelle Preferenze (il nome del file resta sempre)."""
         header = self.table.horizontalHeader()
+        hidden = set(self._hidden_columns)
         for key in TECHNICAL_KEYS:
             column = KEYS.index(key)
-            self.table.setColumnHidden(column, not show)
-            if show:
+            self.table.setColumnHidden(column, not show or key in hidden)
+            if show and key not in hidden:
                 self.table.resizeColumnToContents(column)
+        for column, key in enumerate(KEYS):
+            if key in NEVER_HIDDEN or key in TECHNICAL_KEYS or key == "rank":
+                continue
+            self.table.setColumnHidden(column, key in hidden)
         # Niente ordinamento su una colonna che non si vede: si torna alla data.
-        if not show and KEYS[header.sortIndicatorSection()] in TECHNICAL_KEYS:
+        if self.table.isColumnHidden(header.sortIndicatorSection()):
             header.setSortIndicator(DATE_COL, Qt.SortOrder.AscendingOrder)
 
     def _technical_toggled(self, show: bool) -> None:
@@ -517,6 +531,14 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         self.sidebar.select(STEPS[max(0, min(len(STEPS) - 1, self._step + step))][0])
 
     def _page_changed(self, key: str) -> None:
+        left, self._last_page = getattr(self, "_last_page", None), key
+        if left in ("people", "calendar") and key != left:
+            # Uscendo da Persone o Eventi la lista torna quella standard, senza filtri.
+            self.event_box.setCurrentIndex(0)
+            self.person_box.setCurrentIndex(0)
+            self.show_discarded_person(None)
+            if self.people_panel is not None:
+                self.people_panel.clear_choice()
         on = key == "twins"
         self.view_switch.setVisible(not on)
         if on:
@@ -535,6 +557,7 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         current = {
             "appearance": prefs.get("appearance"),
             "technical": self.technical_action.isChecked(),
+            "hidden_columns": list(self._hidden_columns),
             "guide": not self.guide.isHidden(),
             "quality": dict(self.quality),
             "conversion": dict(self.conversion),
@@ -571,6 +594,10 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         self.frames_check.setChecked(self.conversion["extract_frames"])
         self.frames_check.blockSignals(False)
         self.technical_action.setChecked(after["technical"])
+        if after.get("hidden_columns") != before.get("hidden_columns"):
+            self._hidden_columns = list(after.get("hidden_columns", []))
+            self._show_technical(self.technical_action.isChecked())  # applica le colonne
+            self._save_ui()
         if after["cache"] != before["cache"]:
             prefs.update("cache", after["cache"])
             thumbs.configure(after["cache"]["thumbs_mb"])  # oltre il tetto: si cancella subito

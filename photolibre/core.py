@@ -573,6 +573,15 @@ class Catalog:
                               [(rating, row_id) for row_id in row_ids])
         self.conn.commit()
 
+    def set_date(self, row_ids: list[int], date_taken: str) -> None:
+        """Una data scelta a mano («AAAA-MM-GG hh:mm:ss») per queste foto: nel catalogo,
+        il file non si tocca. Resta segnata come «manuale», come le altre date non EXIF."""
+        self.conn.executemany(
+            "UPDATE photos SET date_taken=?, date_source='manuale', year=?, month=? WHERE id=?",
+            [(date_taken, int(date_taken[:4]), int(date_taken[5:7]), row_id)
+             for row_id in row_ids])
+        self.conn.commit()
+
     def rows_by_id(self, row_ids) -> dict[int, sqlite3.Row]:
         """Le righe con quei numeri, lette a blocchi."""
         ids, found = list(row_ids), {}

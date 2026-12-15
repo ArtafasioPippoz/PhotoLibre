@@ -5,10 +5,10 @@ Le regole di stile sono in photolibre.qss (#photoToolbar)."""
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QPalette
+from PySide6.QtGui import QActionGroup, QIcon, QPalette
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLayout, QSizePolicy, QToolButton,
-    QVBoxLayout, QWidget,
+    QApplication, QComboBox, QFrame, QHBoxLayout, QLabel, QLayout, QMenu, QSizePolicy,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
 from photolibre import SVG
@@ -54,8 +54,7 @@ class PillBar(QFrame):
         self._row.addSpacing(4)
         return line
 
-    def button(self, key: str, tip: str, slot) -> QToolButton:
-        """Un pulsante tondo con l'icona `key` di SVG.py (gli accenti restano colorati)."""
+    def _new(self, key: str, tip: str) -> QToolButton:
         btn = QToolButton(self)
         btn.setObjectName("pillButton")
         btn.setToolTip(tip)
@@ -64,10 +63,45 @@ class PillBar(QFrame):
         btn.setFixedSize(QSize(BUTTON, BUTTON))
         btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn.clicked.connect(lambda _checked=False: slot())
         self._icons[btn] = key
         self._paint(btn)
+        return btn
+
+    def button(self, key: str, tip: str, slot) -> QToolButton:
+        """Un pulsante tondo con l'icona `key` di SVG.py (gli accenti restano colorati)."""
+        btn = self._new(key, tip)
+        btn.clicked.connect(lambda _checked=False: slot())
         return self.add(btn)
+
+    def toggle(self, key: str, tip: str, slot) -> QToolButton:
+        """Un pulsante che resta premuto (acceso o spento); `slot(on)` riceve lo stato."""
+        btn = self._new(key, tip)
+        btn.setCheckable(True)
+        btn.toggled.connect(slot)
+        return self.add(btn)
+
+    def menu(self, key: str, tip: str, choices: list[tuple[str, object]], pick) -> QToolButton:
+        """Un pulsante con una tendina: `choices` è (testo, valore); `pick(valore)` quando si sceglie.
+        La voce scelta resta segnata (vedi mark)."""
+        btn = self._new(key, tip)
+        btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(btn)
+        group = QActionGroup(menu)
+        group.setExclusive(True)
+        for text, value in choices:
+            action = menu.addAction(text)
+            action.setCheckable(True)
+            action.setData(value)
+            group.addAction(action)
+            action.triggered.connect(lambda _checked=False, v=value: pick(v))
+        btn.setMenu(menu)
+        return self.add(btn)
+
+    @staticmethod
+    def mark(btn: QToolButton, value: object) -> None:
+        """Segna nella tendina la voce di `value` (la scelta attuale)."""
+        for action in btn.menu().actions():
+            action.setChecked(action.data() == value)
 
     def _paint(self, btn: QToolButton) -> None:
         key = self._icons[btn]

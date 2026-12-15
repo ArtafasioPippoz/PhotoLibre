@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QSpinBox,
 )
 
-from photolibre import core, dialogs, i18n, prefs, search, sidebar
+from photolibre import core, dialogs, i18n, prefs, search, sidebar, toolbar
 from photolibre.i18n import _
 from photolibre.pages.base import WindowPart
 from photolibre.window_shared import (
@@ -19,7 +19,22 @@ from photolibre.window_shared import (
 )
 
 
+#: Le dimensioni della barra veloce, in megapixel (larghezza × altezza, in milioni).
+SIZE_RANGES = {
+    "small": lambda mp: mp < 2,
+    "medium": lambda mp: 2 <= mp < 8,
+    "large": lambda mp: mp >= 8,
+}
+#: Come si chiamano nella riga «Mostrando … · filtro: …».
+SIZE_NAMES = {"small": _("small photos"), "medium": _("medium photos"), "large": _("large photos")}
+QUALITY_NAMES = {"below": _("quality below the red limit"),
+                 "above": _("quality above the yellow limit")}
+
+
 class FiltersPage(WindowPart):
+    size_class: str | None = None  # filtro veloce Dimensione: None, small, medium, large
+    quality_mode: str | None = None  # filtro veloce Qualità: None, below, above
+
     """La pagina Filtri e la ricerca: quali foto si vedono."""
 
     def _filter_panel(self) -> sidebar.Panel:
@@ -80,12 +95,19 @@ class FiltersPage(WindowPart):
         self.person_box = QComboBox()
         self.person_box.setMaxVisibleItems(20)
         self.person_box.currentIndexChanged.connect(self.apply_filter)
+        self._make_searchable(self.person_box)
         panel.section(_("Place"), styled_label(_("Country")), self.country_box,
                       styled_label(_("Town")), self.city_box)
         self.event_box = QComboBox()
         self.event_box.setMaxVisibleItems(20)
         self.event_box.currentIndexChanged.connect(self.apply_filter)
-        panel.section(_("Event"), self.event_box)
+        self._make_searchable(self.event_box)
+        self.event_order = QComboBox()  # come elencare gli eventi nella casella qui sotto
+        for text, value in ((_("By name"), "name"), (_("By photo count"), "count"),
+                            (_("By year"), "year")):
+            self.event_order.addItem(text, value)
+        self.event_order.currentIndexChanged.connect(lambda _index: self._fill_events())
+        panel.section(_("Event"), self.event_order, self.event_box)
         self.rating_box = QComboBox()
         for text, value in ((_("All ratings"), None), (_("Good ones"), core.RATE_GOOD),
                             (_("To review"), core.RATE_REVIEW),
@@ -114,6 +136,15 @@ class FiltersPage(WindowPart):
             changed.connect(self.apply_filter)
         self.country_box.currentIndexChanged.connect(self._country_changed)
         return panel
+
+    @staticmethod
+    def _make_searchable(box: QComboBox) -> None:
+        """Scrivendo nella casella si cercano le voci che contengono il testo."""
+        box.setEditable(True)
+        box.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        completer = box.completer()
+        completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
 
     def _small_changed(self, value: float) -> None:
         prefs.update("window", {"small_mp": value})
@@ -167,8 +198,20 @@ class FiltersPage(WindowPart):
 
     def _fill_events(self) -> None:
         found = Counter(self._events.values())
-        entries = [(f"{name or _('No event')}  ({n})", name)
-                   for name, n in sorted(found.items(), key=lambda i: i[0].casefold())]
+        # L'anno di un evento: il più antico delle sue foto con data.
+        years: dict[str, int] = {}
+        for row_id, name in self._events.items():
+            year = self._meta.get(row_id, (None,))[0]
+            if year and (name not in years or year < years[name]):
+                years[name] = year
+        order = self.event_order.currentData() if hasattr(self, "event_order") else "name"
+        if order == "count":  # più foto prima
+            names = sorted(found, key=lambda n: (-found[n], n.casefold()))
+        elif order == "year":  # più recenti prima; senza data in fondo
+            names = sorted(found, key=lambda n: (-years.get(n, 0), n.casefold()))
+        else:
+            names = sorted(found, key=str.casefold)
+        entries = [(f"{name or _('No event')}  ({found[name]})", name) for name in names]
         self._fill(self.event_box, _("All events"), entries)
         if hasattr(self, "event_covers"):
             self.event_covers.refresh()
@@ -216,6 +259,8 @@ class FiltersPage(WindowPart):
         hide_dups = self.hide_dup_check.isChecked()
         hide_discarded = self.hide_discarded_check.isChecked()
         limit = self.bad_spin.value()
+        size = self.size_class
+        mode = self.quality_mode
         checks, place_names = self._place_date_filters()
         rating = self.rating_box.currentData()
         if rating is not None:
@@ -229,11 +274,16 @@ class FiltersPage(WindowPart):
         discarded_person = self._discarded_person
         if discarded_person is not None:
             place_names.append(_("{0} (discarded)").format(discarded_person[1]))
+        if size is not None:
+            place_names.append(SIZE_NAMES[size])
+        if mode is not None:
+            place_names.append(QUALITY_NAMES[mode])
         model = self.photos
         filtering = (self.search_rank is not None or checks or rating is not None
                      or event is not None or person is not None or review or dups
                      or discarded_person is not None
-                     or whatsapp or hide_dups or hide_discarded or bad or small)
+                     or whatsapp or hide_dups or hide_discarded or bad or small
+                     or size is not None or mode is not None)
         passing: list[tuple[int, int]] = []  # (posizione nel modello, id)
         for p in (model.positions() if filtering else ()):
             row = model.record_at(p)
@@ -266,6 +316,17 @@ class FiltersPage(WindowPart):
             if keep and bad:
                 score = model.cell(p, QUALITY_COL)[1]
                 keep = score is not None and score < limit
+            if keep and size is not None:  # senza misure la foto non passa
+                area = (row["width"] or 0) * (row["height"] or 0)
+                keep = area > 0 and SIZE_RANGES[size](area / 1_000_000)
+            if keep and mode is not None:
+                score = model.cell(p, QUALITY_COL)[1]
+                if score is None:
+                    keep = False
+                elif mode == "below":
+                    keep = score < self.quality["bad"]
+                else:
+                    keep = score > self.quality["fair"]
             if keep:
                 passing.append((p, row_id))
         # Cercando per descrizione si tengono le più pertinenti tra quelle filtrate.
@@ -413,7 +474,47 @@ class FiltersPage(WindowPart):
         if self.table.horizontalHeader().sortIndicatorSection() == RANK_COL:
             self.table.horizontalHeader().setSortIndicator(DATE_COL, Qt.SortOrder.AscendingOrder)
 
-    def reset_filters(self) -> None:
+    def build_quick_filters(self, bar: toolbar.PillBar) -> None:
+        """I filtri veloci nella barra sotto le foto: WhatsApp, voto, dimensione, qualità e
+        «Mostra tutto». Sono scorciatoie: quel che succede è sempre nel pannello Filtri."""
+        self.quick_whatsapp = bar.toggle("chat", _("WhatsApp photos only"),
+                                         self.whatsapp_check.setChecked)
+        self.whatsapp_check.toggled.connect(self.quick_whatsapp.setChecked)
+        self.quick_rating = bar.menu("filter", _("Rating"), [
+            (_("All ratings"), None), (_("Good ones"), core.RATE_GOOD),
+            (_("To review"), core.RATE_REVIEW), (_("Discarded"), core.RATE_DISCARD),
+        ], self._quick_rating)
+        self.rating_box.currentIndexChanged.connect(
+            lambda _index: toolbar.PillBar.mark(self.quick_rating, self.rating_box.currentData()))
+        self.quick_size = bar.menu("size", _("Photo size"), [
+            (_("All sizes"), None), (_("Small: under 2 MP"), "small"),
+            (_("Medium: 2 to 8 MP"), "medium"), (_("Large: over 8 MP"), "large"),
+        ], self._quick_size)
+        self.quick_quality = bar.menu("quality", _("Quality"), [
+            (_("All"), None), (_("Below the red limit"), "below"),
+            (_("Above the yellow limit"), "above"),
+        ], self._quick_quality)
+        bar.separator()
+        bar.button("show_all", _("Show all photos"), self.show_all)
+
+    def _quick_rating(self, value) -> None:
+        self.rating_box.setCurrentIndex(0 if value is None else self.rating_box.findData(value))
+
+    def _quick_size(self, value) -> None:
+        self.size_class = value
+        toolbar.PillBar.mark(self.quick_size, value)
+        self.apply_filter()
+
+    def _quick_quality(self, value) -> None:
+        self.quality_mode = value
+        toolbar.PillBar.mark(self.quick_quality, value)
+        self.apply_filter()
+
+    def show_all(self) -> None:
+        """Toglie tutti i filtri e la ricerca, ma lascia l'ordine scelto."""
+        self.reset_filters(keep_sort=True)
+
+    def reset_filters(self, keep_sort: bool = False) -> None:
         self.search_edit.clear()
         self._clear_search()
         self.range_check.setChecked(False)
@@ -424,8 +525,14 @@ class FiltersPage(WindowPart):
                       self.small_check,
                       self.hide_dup_check, self.hide_discarded_check):
             check.setChecked(False)
+        self.size_class = None
+        self.quality_mode = None
+        if hasattr(self, "quick_size"):
+            toolbar.PillBar.mark(self.quick_size, None)
+            toolbar.PillBar.mark(self.quick_quality, None)
         self._discarded_person = None
         if self.people_panel is not None:
             self.people_panel.clear_choice()
-        self._sort_by(DATE_COL)
+        if not keep_sort:
+            self._sort_by(DATE_COL)
         self.refresh_table()
