@@ -118,6 +118,10 @@ QFrame#photoToolbar QToolButton#pillButton:hover {
 QFrame#photoToolbar QToolButton#pillButton:pressed {
   background: rgba(@ACCENT_RGB@, 0.18);
 }
+/* Il filtro che resta premuto (WhatsApp): acceso si vede, con il colore dell'accento. */
+QFrame#photoToolbar QToolButton#pillButton:checked {
+  background: rgba(@ACCENT_RGB@, 0.22);
+}
 QFrame#photoToolbar QToolButton#pillButton:disabled {
   background: transparent;
 }
