@@ -563,9 +563,11 @@ TableListPanel QHeaderView::section:last {
   border-right: none;
 }
 
+/* Come la vista Elenco del Finder: righe basse, niente righe a strisce, intestazione
+   sobria con un filo sotto e la selezione blu piena. */
 QTableView#dataTable {
   background: palette(base);
-  alternate-background-color: rgba(@SHADOW_RGB@, 0.03);
+  alternate-background-color: transparent;
   color: palette(text);
   selection-background-color: transparent;
   selection-color: palette(highlighted-text);
@@ -577,7 +579,8 @@ QTableView#dataTable {
 }
 
 QTableView#dataTable::item {
-  padding: 2px 8px;
+  padding: 1px 8px;
+  border: none;
 }
 
 QTableView#dataTable::item:hover {
@@ -591,13 +594,13 @@ QTableView#dataTable::item:selected {
 
 QTableView#dataTable QHeaderView::section {
   background: transparent;
-  color: rgba(@SHADOW_RGB@, 0.65);
+  color: rgba(@SHADOW_RGB@, 0.60);
   border: none;
-  border-right: 1px solid rgba(@SHADOW_RGB@, 0.06);
-  border-bottom: 1px solid rgba(@SHADOW_RGB@, 0.10);
-  padding: 4px 8px;
+  border-right: 1px solid rgba(@SHADOW_RGB@, 0.05);
+  border-bottom: 1px solid rgba(@SHADOW_RGB@, 0.12);
+  padding: 2px 8px;
   font-size: 11pt;
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0;
 }
 
@@ -612,6 +615,20 @@ QTableView#dataTable QHeaderView::section:vertical:last {
   border-bottom: none;
   padding: 0 8px;
   font-weight: 400;
+}
+
+/* Le barre sotto le foto come la barra degli strumenti del Finder: pulsanti piani
+   con gli angoli arrotondati, appena evidenziati al passaggio del mouse. */
+QFrame#photoToolbar {
+  border: 1px solid rgba(@SHADOW_RGB@, 0.10);
+}
+
+QFrame#photoToolbar QToolButton#pillButton {
+  border-radius: 6px;
+}
+
+QFrame#photoToolbar QToolButton#pillButton:hover {
+  background: rgba(@SHADOW_RGB@, 0.06);
 }
 
 QMessageBox QLabel {
