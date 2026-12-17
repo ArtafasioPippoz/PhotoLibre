@@ -3,12 +3,15 @@
 Una parte di MainWindow (app.py): i metodi usano la finestra come self."""
 from __future__ import annotations
 
+import datetime as dt
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QDate, QLocale, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import QComboBox, QLineEdit, QMessageBox
+from PySide6.QtWidgets import (
+    QAbstractSpinBox, QCheckBox, QComboBox, QDateEdit, QLineEdit, QMessageBox, QSizePolicy,
+)
 
 from photolibre import core, dialogs, discarded_dialog, repository, sidebar
 from photolibre.discarded_dialog import DiscardedDialog
@@ -28,7 +31,20 @@ class ImportPage(WindowPart):
         self.src_edit.setPlaceholderText(_("Folder with the photos"))
         browse = sidebar.button("…", self.pick_src, _("Browse: {0}").format(_("Source").lower()))
         browse.setFixedWidth(34)
-        panel.section(_("Import from"), (self.src_edit, browse))
+        self.since_check = QCheckBox(_("Only after"))
+        self.since_date = QDateEdit(QDate.currentDate())
+        self.since_date.setCalendarPopup(True)
+        self.since_date.setDisplayFormat("dd/MM/yyyy")
+        self.since_date.setMinimumDate(QDate(1900, 1, 1))
+        self.since_date.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.UpDownArrows)
+        self.since_date.setEnabled(False)
+        self.since_date.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.since_check.toggled.connect(self.since_date.setEnabled)
+        for widget in (self.since_check, self.since_date):
+            widget.setToolTip(_("Imports the photos taken from this day on. "
+                                "Photos without EXIF use the file date."))
+        panel.section(_("Import from"), (self.src_edit, browse),
+                      (self.since_check, self.since_date))
         self.template_edit = QLineEdit(core.DEFAULT_TEMPLATE)
         tokens = "  ".join("{" + k + "}" for k in core.TOKENS)
         self.template_edit.setToolTip("\n".join(
@@ -69,13 +85,36 @@ class ImportPage(WindowPart):
         if not self._readable(source):
             return
         self._save_ui()
+        since = None
+        if self.since_check.isChecked():
+            since = dt.datetime.combine(self.since_date.date().toPython(), dt.time())
+        else:
+            newest = repository.newest_imported(self.catalog, source)
+            if newest:
+                answer = self._ask_since(newest)
+                if answer is None:
+                    return
+                if answer:
+                    since = newest
         layout = self.layout_box.currentData()
         template = self.template_edit.text().strip() or core.DEFAULT_TEMPLATE
         undated = self.undated_box.currentData()
         then = False  # analisi e doppioni si avviano dal passo 3
-        start = lambda: self._launch_import(source, layout, template, undated, then)
+        start = lambda: self._launch_import(source, layout, template, undated, then, since)
         if not self._enqueue(_("Import {0}").format(source.name or source), start):
             start()
+
+    def _ask_since(self, newest: dt.datetime) -> bool | None:
+        """Cartella già importata: True = solo le foto dall'ultima in poi, False = tutte,
+        None = annulla."""
+        date = QLocale().toString(QDate(newest.year, newest.month, newest.day),
+                                  QLocale.FormatType.LongFormat)
+        choice = dialogs.choose(
+            self, _("Import"), _("Import only the photos after {0}?").format(date),
+            [_("Only after that date"), _("All photos")],
+            info=_("The newest photo of the last import from this folder is of that date."),
+            default=0, icon=QMessageBox.Icon.Question)
+        return None if choice is None else choice == 0
 
     def _readable(self, source: Path) -> bool:
         """macOS protegge la libreria di Foto (e altre cartelle): senza permesso la cartella
@@ -119,7 +158,7 @@ class ImportPage(WindowPart):
         return False
 
     def _launch_import(self, source: Path, layout: str, template: str, undated: str,
-                       then: bool) -> None:
+                       then: bool, since: dt.datetime | None = None) -> None:
         def finished(result, stopped, error) -> None:
             self.refresh_table()
             if error:
@@ -134,6 +173,8 @@ class ImportPage(WindowPart):
                 result["imported"], result["found"], result["duplicates"])
             if result["removed"]:
                 message += _(" Removed before, not imported again: {0}.").format(result["removed"])
+            if result["older"]:
+                message += _(" Before the chosen date, not imported: {0}.").format(result["older"])
             found = result.get("discarded") or []
             if found:
                 message += _(" Already discarded, not imported: {0}.").format(len(found))
@@ -155,7 +196,7 @@ class ImportPage(WindowPart):
         self._start_job(
             _("Looking for photos…"), _("Importing"),
             lambda catalog, tick: repository.import_photos(
-                catalog, source, layout, template, undated, tick, live),
+                catalog, source, layout, template, undated, tick, live, since),
             finished, lambda name: import_status(name, live), live=True)
         if then:  # subito dopo questa importazione, prima di quanto era già in coda
             waiting, self._queue = self._queue, []

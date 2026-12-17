@@ -528,12 +528,15 @@ class PeoplePanelTest(unittest.TestCase):
                     self.assertIn(window.single.name.text(), {"003.jpg", "004.jpg", "005.jpg"})
                 click(1)
                 self.assertEqual(shown_in(mode), of_anna, mode)
-                window.sidebar.select("folder")  # cambiando pagina la persona resta
+                window.sidebar.select("folder")  # uscendo da Persone il filtro si toglie
                 APP.processEvents()
-                self.assertEqual(shown_in(mode), of_anna, mode)
+                self.assertIsNone(window.person_box.currentData())
+                self.assertEqual(len(window.visible_ids()), 7)
                 window.sidebar.select("people")
                 APP.processEvents()
-                self.assertEqual(people.current_person(), anna)
+                self.assertIsNone(people.current_person())
+                click(1)
+                self.assertEqual(shown_in(mode), of_anna, mode)
                 people.all_btn.click()
                 self.assertIsNone(window.person_box.currentData())
                 self.assertEqual(len(window.visible_ids()), 7)

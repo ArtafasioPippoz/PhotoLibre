@@ -16,6 +16,7 @@ from photolibre.i18n import _
 
 #: Lato dei pulsanti tondi e delle icone, come in ChartLibre.
 BUTTON = 28
+MENU_EXTRA = 10  # posto per la freccia della tendina
 ICON = 18
 HEIGHT = 42
 
@@ -85,6 +86,10 @@ class PillBar(QFrame):
         La voce scelta resta segnata (vedi mark)."""
         btn = self._new(key, tip)
         btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        # Come i pulsanti a tendina della barra di macOS (e ChartLibre): l'icona e, a
+        # destra, una piccola freccia sottile; il pulsante è un po' più largo.
+        btn.setProperty("menu", True)
+        btn.setFixedSize(QSize(BUTTON + MENU_EXTRA, BUTTON))
         menu = QMenu(btn)
         group = QActionGroup(menu)
         group.setExclusive(True)
@@ -212,6 +217,7 @@ class SortBox(QWidget):
         row.setSpacing(4)
         label = QLabel(_("Sort by"))
         label.setObjectName("photoToolbarLabel")
+        self.label = label
         self.combo = QComboBox()
         self.combo.setToolTip(_("The order of the photos in the table, the mosaic and the "
                                 "single photo"))
@@ -227,6 +233,10 @@ class SortBox(QWidget):
         self._bar = bar
         self.combo.setFixedWidth(150)
         self._show_order()
+
+    def compact(self, on: bool) -> None:
+        """Stretta (barre su due righe compatte): senza la scritta «Ordina per»."""
+        self.label.setVisible(not on)
 
     def _flip(self) -> None:
         self.order = (Qt.SortOrder.DescendingOrder if self.order == Qt.SortOrder.AscendingOrder

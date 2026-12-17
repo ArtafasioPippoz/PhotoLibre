@@ -4305,3 +4305,24 @@ msgstr "{0} assegnata in {1} foto."
 
 msgid "{0} photos"
 msgstr "{0} foto"
+
+msgid "Only after"
+msgstr "Solo dopo"
+
+msgid "Imports the photos taken from this day on. Photos without EXIF use the file date."
+msgstr "Importa le foto scattate da questo giorno in poi. Per le foto senza EXIF vale la data del file."
+
+msgid "Import only the photos after {0}?"
+msgstr "Importare solo le foto dopo il {0}?"
+
+msgid "Only after that date"
+msgstr "Solo dopo quella data"
+
+msgid "All photos"
+msgstr "Tutte le foto"
+
+msgid "The newest photo of the last import from this folder is of that date."
+msgstr "È la data della foto più recente dell'ultima importazione da questa cartella."
+
+msgid " Before the chosen date, not imported: {0}."
+msgstr " Precedenti alla data scelta, non importate: {0}."

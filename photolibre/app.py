@@ -201,6 +201,9 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         outer = QHBoxLayout(root)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        # Le soglie dei filtri servono ad Analizza e i filtri veloci della barra sotto le
+        # foto comandano le sue caselle: la pagina Filtri nasce per prima.
+        filters = self._filter_panel()
         main = self._build_main()
 
         self.sidebar = sidebar.SideBar(self._build_preview())
@@ -220,8 +223,6 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
             ("wand", _("Enhance"), STEPS[7][1], self._enhance_panel),
             ("undo", _("Undo"), STEPS[8][1], self._undo_panel),
         )
-        # Le soglie dei filtri servono ad Analizza: la loro pagina nasce prima.
-        filters = self._filter_panel()
         for key, title, tooltip, panel in pages:
             self.sidebar.add_page(key, title, tooltip,
                                   filters if key == "filter" else panel())
@@ -399,6 +400,7 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
                 info_keys.toString(QKeySequence.SequenceFormat.NativeText)), self.show_info)
         self.bar_row = toolbar.BarRow([self.sort_bar, self.photo_bar])
         self.bar_row.on_compact(squeeze_rating)
+        self.bar_row.on_compact(self.sort_box.compact)
         column.addWidget(self.bar_row)
 
         self.status = styled_label("", muted="true")

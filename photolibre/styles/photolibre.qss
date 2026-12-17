@@ -112,6 +112,22 @@ QFrame#photoToolbar QToolButton#pillButton {
   min-height: 28px;
   max-height: 28px;
 }
+/* Pulsante con tendina: l'icona a sinistra e la freccia sottile di ChartLibre a
+   destra, come nella barra degli strumenti di macOS (non la grossa freccia di Qt). */
+QFrame#photoToolbar QToolButton#pillButton[menu="true"] {
+  min-width: 38px;
+  max-width: 38px;
+  padding-right: 10px;
+  border-radius: 8px;
+}
+QFrame#photoToolbar QToolButton#pillButton[menu="true"]::menu-indicator {
+  image: url(@ICON:chevron_down@);
+  width: 8px;
+  height: 5px;
+  subcontrol-origin: border;
+  subcontrol-position: center right;
+  right: 6px;
+}
 QFrame#photoToolbar QToolButton#pillButton:hover {
   background: rgba(@SHADOW_RGB@, 0.07);
 }
@@ -244,4 +260,10 @@ QLabel#navBadge[tone="done"] {
 QLabel#navBadge[tone="todo"] {
   color: @TODO@;
   background: rgba(@TODO_RGB@, 0.16);
+}
+
+/* Righe a strisce nelle tabelle (foto, informazioni, eventi): una banda leggera,
+   come le liste di ChartLibre, per seguire una riga lunga senza perdersi. */
+QTableView#dataTable {
+  alternate-background-color: rgba(@SHADOW_RGB@, 0.035);
 }

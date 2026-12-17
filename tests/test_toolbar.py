@@ -38,6 +38,9 @@ class ToolbarTest(unittest.TestCase):
 
     def test_bars_go_on_two_rows_instead_of_overlapping(self) -> None:
         with Window() as window:
+            # Larga abbastanza per una riga sola: a ogni cambio la barra si rimisura.
+            window.resize(1700, 900)
+            APP.processEvents()
             row, rating = window.bar_row, window.rating_bar
             one_row = row._width(0)
             for width, level in ((one_row + 50, 0), (one_row - 50, 1), (row._width(2), 2)):

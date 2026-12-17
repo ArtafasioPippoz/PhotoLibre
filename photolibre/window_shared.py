@@ -589,6 +589,10 @@ class PhotoModel(QAbstractTableModel):
     def key(self, r: int, c: int):
         return self.cell(self._shown[r], c)[1]
 
+    def file_name(self, r: int) -> str:
+        """Il nome del file con l'estensione (in tabella sono due colonne)."""
+        return self._rows[self._shown[r]]["file_name"] or ""
+
     def path(self, r: int) -> str:
         return str(self.record(r)["src_path"])
 

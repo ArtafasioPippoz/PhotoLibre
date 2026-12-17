@@ -241,7 +241,7 @@ class PhotoViews(WindowPart):
         """Mosaico e foto singola seguono righe, filtri e ordine della tabella."""
         if self.view_mode == "mosaic":
             model = self.photos
-            photos = [(model.photo_id(r), model.text(r, 0), model.path(r),
+            photos = [(model.photo_id(r), model.file_name(r), model.path(r),
                        model.rotation(r)[0] or 0, self._tile_info(r))
                       for r in range(model.rowCount())]
             self.mosaic.set_photos(photos)
@@ -323,7 +323,7 @@ class PhotoViews(WindowPart):
             self._single_request = None
             self.single.show_photo(QPixmap(), "", _("No photo to show"))
             return
-        name = self.photos.text(row, 0)
+        name = self.photos.file_name(row)
         request = self._row_request(row, 1600, 1200)
         self._single_request = request
         self._single_faces = self._row_faces(row)
@@ -370,7 +370,7 @@ class PhotoViews(WindowPart):
             self._put_preview(image)
         if request == self._single_request:
             row = self._current_row()
-            self._put_single(image, self.photos.text(row, 0) if row is not None else "")
+            self._put_single(image, self.photos.file_name(row) if row is not None else "")
 
     def _put_preview(self, image) -> None:
         if image.isNull():

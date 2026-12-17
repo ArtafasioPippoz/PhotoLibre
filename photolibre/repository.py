@@ -99,7 +99,7 @@ def file_hash(path: Path) -> str:
 
 def import_photos(catalog: core.Catalog, source: Path, layout: str, template: str,
                   undated_mode: str, progress: Progress = None,
-                  count: dict | None = None) -> dict:
+                  count: dict | None = None, since: dt.datetime | None = None) -> dict:
     """Copia nel repository le foto di `source` che non ci sono già.
 
     I file identici (stesso contenuto) non entrano due volte. Quelli che somigliano a
@@ -107,14 +107,36 @@ def import_photos(catalog: core.Catalog, source: Path, layout: str, template: st
     `discarded`, e l'utente sceglie poi che cosa farne. Le copie sono byte per byte;
     la sorgente non si tocca. Se progress ritorna False si ferma, e quanto copiato resta.
 
-    Ritorna i conteggi found, imported, duplicates, removed, failed, e in `discarded`
+    Con `since` le foto scattate prima di quel momento restano fuori (contate in
+    `older`). Se l'importazione arriva in fondo, la data della foto più recente della
+    cartella si ricorda (vedi `newest_imported`).
+
+    Ritorna i conteggi found, imported, duplicates, removed, failed, older, e in `discarded`
     l'elenco delle foto già scartate trovate (vedi `discarded_match`). Se si passa
     `count`, i conteggi si aggiornano lì mentre si importa.
     """
     root = root_of(catalog)  # com'è scritto: i percorsi salvati devono cominciare così
     files = core.find_images(Path(source), progress, skip=root)  # mai il repository in sé
-    return _import_files(catalog, files, layout, template, undated_mode, progress,
-                         count=count)
+    count = _import_files(catalog, files, layout, template, undated_mode, progress,
+                          count=count, since=since)
+    # Se interrotta non si ricorda: le foto più vecchie non ancora copiate resterebbero fuori.
+    if count["newest"] and not count["stopped"]:
+        _remember_newest(catalog, Path(source), count["newest"])
+    return count
+
+
+def newest_imported(catalog: core.Catalog, source: Path) -> dt.datetime | None:
+    """La data della foto più recente vista importando da `source`, se già fatto."""
+    found = catalog.conn.execute("SELECT value FROM meta WHERE key=?",
+                                 (f"newest:{source}",)).fetchone()
+    return dt.datetime.fromisoformat(found[0]) if found else None
+
+
+def _remember_newest(catalog: core.Catalog, source: Path, newest: dt.datetime) -> None:
+    newest = max(newest, newest_imported(catalog, source) or newest)
+    with catalog.conn:
+        catalog.conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)",
+                             (f"newest:{source}", newest.isoformat()))
 
 
 def import_files(catalog: core.Catalog, files: list[Path], layout: str, template: str,
@@ -130,13 +152,26 @@ def import_files(catalog: core.Catalog, files: list[Path], layout: str, template
 def _import_files(catalog: core.Catalog, files: list[Path], layout: str, template: str,
                   undated_mode: str, progress: Progress = None,
                   check_discarded: bool = True, rating: str | None = None,
-                  count: dict | None = None) -> dict:
+                  count: dict | None = None, since: dt.datetime | None = None) -> dict:
     root = root_of(catalog)
     count = {} if count is None else count
     count.update(found=len(files), imported=0, duplicates=0, removed=0, failed=0,
-                 waiting=0, discarded=[])
-    present = {r[0] for r in catalog.conn.execute(
-        "SELECT sha256 FROM photos WHERE sha256 IS NOT NULL")}
+                 older=0, waiting=0, discarded=[], newest=None, stopped=False)
+    # sha -> data di scatto (solo se letta dall'EXIF) delle foto già nella libreria
+    present = {r[0]: r[1] if r[2] == "EXIF" else None for r in catalog.conn.execute(
+        "SELECT sha256, date_taken, date_source FROM photos WHERE sha256 IS NOT NULL")}
+    now = dt.datetime.now()
+    failed_date: dt.datetime | None = None  # la più vecchia tra le foto non copiate
+
+    def seen(taken, from_exif: bool = True) -> None:
+        """La più recente: solo date EXIF e non future (la data di un file copiato oggi
+        lascerebbe fuori, la volta dopo, foto mai importate)."""
+        if not taken or not from_exif:
+            return
+        if isinstance(taken, str):
+            taken = dt.datetime.fromisoformat(taken)
+        if taken <= now and (count["newest"] is None or taken > count["newest"]):
+            count["newest"] = taken
     # Tolte senza che l'utente le scartasse (file mancanti): non tornano da sole.
     removed = {r[0] for r in catalog.conn.execute(
         "SELECT sha256 FROM removed WHERE sha256 IS NOT NULL")} if check_discarded else set()
@@ -153,6 +188,7 @@ def _import_files(catalog: core.Catalog, files: list[Path], layout: str, templat
         return not stopped
 
     def flush() -> None:
+        nonlocal failed_date
         core.geocode([photo for photo, _sha in pending])
         pending.sort(key=lambda item: (item[0].date_taken, item[0].file_name))
         for photo, sha in pending:
@@ -164,7 +200,8 @@ def _import_files(catalog: core.Catalog, files: list[Path], layout: str, templat
                        counters, len(files), rating)
                 count["imported"] += 1
             except Exception as exc:  # disco pieno, file illeggibile
-                present.discard(sha)
+                present.pop(sha, None)
+                failed_date = min(failed_date or photo.date_taken, photo.date_taken)
                 count["failed"] += 1
                 print(_("Not imported {0}: {1}").format(photo.src_path, exc))
             go_on(photo.file_name)  # dopo il conteggio, così la riga lo mostra già
@@ -175,11 +212,18 @@ def _import_files(catalog: core.Catalog, files: list[Path], layout: str, templat
             if stopped:
                 break
             try:
+                photo = core.read_photo(path) if since else None
+                if photo and photo.date_taken < since:  # nemmeno si legge il contenuto
+                    count["older"] += 1
+                    go_on(path.name)
+                    continue
                 sha = file_hash(path)
                 if sha in present:
                     count["duplicates"] += 1
+                    seen(present[sha])
                 else:
-                    photo = core.read_photo(path)
+                    photo = photo or core.read_photo(path)
+                    seen(photo.date_taken, photo.date_source == "EXIF")
                     found = known.match(photo, sha) if known else None
                     if found:
                         count["discarded"].append(found)
@@ -188,7 +232,7 @@ def _import_files(catalog: core.Catalog, files: list[Path], layout: str, templat
                     else:
                         pending.append((photo, sha))
                         count["waiting"] += 1
-                        present.add(sha)
+                        present[sha] = None
             except Exception as exc:
                 count["failed"] += 1
                 print(_("Skipped {0}: {1}").format(path, exc))
@@ -197,6 +241,10 @@ def _import_files(catalog: core.Catalog, files: list[Path], layout: str, templat
                 flush()
     finally:
         flush()
+    # Una foto non copiata si deve poter riprendere: la data ricordata non la supera.
+    if failed_date and count["newest"]:
+        count["newest"] = min(count["newest"], failed_date)
+    count["stopped"] = stopped
     return count
 
 
