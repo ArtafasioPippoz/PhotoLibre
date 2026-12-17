@@ -91,8 +91,7 @@ class Tile(QStyledItemDelegate):
             painter.setBrush(QColor(0, 0, 0, 120))
             painter.drawRoundedRect(QRectF(badge), 5, 5)
             painter.drawPixmap(badge.adjusted(3, 3, -3, -3),
-                               SVG.pixmap(SVG.monochrome(SVG.ICONS["twins"], "#ffffff"),
-                                          "#ffffff", 12))
+                               SVG.glyph("twins", "#ffffff", 12, accents=False))
 
         text = palette.color(QPalette.ColorRole.Text)
         muted = QColor(text)

@@ -198,10 +198,8 @@ def _paint_glyph(btn: QAbstractButton) -> None:
         colour = btn.palette().color(QPalette.ColorRole.ButtonText).name()
     off = "#6f6f6f" if _dark() else "#a1a1a6"
     icon = QIcon()
-    icon.addPixmap(SVG.pixmap(SVG.monochrome(SVG.ICONS[key], colour), colour, size),
-                   QIcon.Mode.Normal)
-    icon.addPixmap(SVG.pixmap(SVG.monochrome(SVG.ICONS[key], off), off, size),
-                   QIcon.Mode.Disabled)
+    icon.addPixmap(SVG.glyph(key, colour, size, accents=False), QIcon.Mode.Normal)
+    icon.addPixmap(SVG.glyph(key, off, size, accents=False), QIcon.Mode.Disabled)
     btn.setIcon(icon)
 
 
@@ -245,8 +243,8 @@ class SearchField(QLineEdit):
 
     def refresh_icons(self) -> None:
         colour = self.palette().color(QPalette.ColorRole.PlaceholderText).name()
-        self._lens.setIcon(QIcon(SVG.pixmap(SVG.ICONS["search"], colour, 16)))
-        self._clear.setIcon(QIcon(SVG.pixmap(SVG.ICONS["clear"], colour, 16)))
+        self._lens.setIcon(QIcon(SVG.glyph("search", colour, 16)))
+        self._clear.setIcon(QIcon(SVG.glyph("clear", colour, 16)))
 
     def set_filtered(self, on: bool) -> None:
         """Filtri accesi in altre pagine: la X resta anche a campo vuoto."""

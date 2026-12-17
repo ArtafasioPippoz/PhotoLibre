@@ -16,3 +16,5 @@ pypdf==7.3.1
 # Traduttore offline della ricerca (Helsinki-NLP opus-mt-it-en)
 transformers==5.27.1
 sentencepiece==0.2.3
+# Icone di macOS (SF Symbols) disegnate dal sistema, solo su Mac
+pyobjc-framework-Cocoa==13.1; sys_platform == "darwin"

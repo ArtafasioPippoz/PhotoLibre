@@ -5,14 +5,19 @@ Ogni valore è il corpo di un SVG su un quadrato 24 x 24, senza l'elemento <svg>
 nel colore del tema. Come in ChartLibre alcune parti hanno un colore fisso (accenti):
 blu per le persone e le frecce, ambra per stelle e bacchetta, rosso per cancellare,
 verde per i paesaggi. Nei riquadri colorati (`tile()`) gli accenti diventano bianchi.
+
+Su macOS al posto dei disegni si usano i simboli del sistema (SF Symbols, vedi
+symbols.py), in un colore solo come nelle app di Apple: `glyph()` sceglie.
 """
 from __future__ import annotations
 
 from functools import lru_cache
 
 from PySide6.QtCore import QByteArray, QRectF, Qt
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
+
+from photolibre import symbols
 
 # ruff: noqa: E501
 
@@ -147,6 +152,41 @@ def pixmap(body: str, colour: str, size: int = 20) -> QPixmap:
     return result
 
 
+def glyph(key: str, colour: str, size: int = 20, accents: bool = True) -> QPixmap:
+    """L'icona `key`: su macOS il simbolo del sistema nel colore `colour`, altrimenti il
+    disegno SVG (con i suoi accenti colorati, se `accents`)."""
+    found = symbols.pixmap(symbols.NAMES.get(key, ""), colour, size, SCALE)
+    if found is not None:
+        return found
+    body = ICONS[key] if accents else monochrome(ICONS[key], colour)
+    return pixmap(body, colour, size)
+
+
+def _on_square(key: str, colour: str, fill: str, opacity: float, share: float,
+               size: int, bold: bool = False) -> QPixmap | None:
+    """Il simbolo di macOS su un riquadro arrotondato (None se non c'è: si usa l'SVG)."""
+    inner = max(1, round(size * share))
+    symbol = symbols.pixmap(symbols.NAMES.get(key, ""), colour, inner, SCALE, bold)
+    if symbol is None:
+        return None
+    result = QPixmap(size * SCALE, size * SCALE)
+    result.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(result)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    background = QColor(fill)
+    background.setAlphaF(opacity)
+    painter.setBrush(background)
+    side = size * SCALE
+    painter.drawRoundedRect(QRectF(0, 0, side, side), side * 0.26, side * 0.26)
+    offset = (side - inner * SCALE) / 2  # il simbolo è a SCALE: va disegnato in pixel
+    painter.drawPixmap(QRectF(offset, offset, inner * SCALE, inner * SCALE), symbol,
+                       QRectF(symbol.rect()))
+    painter.end()
+    result.setDevicePixelRatio(SCALE)
+    return result
+
+
 def monochrome(body: str, colour: str) -> str:
     """Il corpo con gli accenti nel colore dato (per i riquadri colorati)."""
     for accent in ACCENTS:
@@ -158,14 +198,20 @@ def icon(key: str, colour: str, selected: str | None = None, size: int = 20) -> 
     """Icona della chiave `key`; con `selected`, il tratto di base cambia colore quando
     la voce è scelta (gli accenti restano)."""
     result = QIcon()
-    result.addPixmap(pixmap(ICONS[key], colour, size), QIcon.Mode.Normal, QIcon.State.Off)
+    result.addPixmap(glyph(key, colour, size), QIcon.Mode.Normal, QIcon.State.Off)
     if selected:
-        result.addPixmap(pixmap(ICONS[key], selected, size), QIcon.Mode.Normal, QIcon.State.On)
+        result.addPixmap(glyph(key, selected, size), QIcon.Mode.Normal, QIcon.State.On)
     return result
 
 
 def tile(key: str, background: str, size: int = 24) -> QIcon:
     """L'icona in bianco su un riquadro colorato, come nel navigatore di ChartLibre."""
+    square = _on_square(key, "white", background, 1.0, 0.8, size, bold=True)
+    if square is not None:
+        result = QIcon()
+        for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected):
+            result.addPixmap(square, mode)
+        return result
     body = (f'<rect x="0" y="0" width="24" height="24" rx="6" fill="{background}" stroke="none"/>'
             f'<g transform="translate(3.6 3.6) scale(.7)">{monochrome(ICONS[key], "white")}</g>')
     result = QIcon()
@@ -177,6 +223,9 @@ def tile(key: str, background: str, size: int = 24) -> QIcon:
 def soft_tile(key: str, colour: str, size: int = 36) -> QPixmap:
     """L'icona nel colore `colour` su un riquadro dello stesso colore, tenue: la figura
     delle schede degli strumenti, come le domande dell'analisi guidata di ChartLibre."""
+    square = _on_square(key, colour, colour, 0.14, 0.6, size)
+    if square is not None:
+        return square
     body = (f'<rect x="0" y="0" width="24" height="24" rx="6.5" fill="{colour}" fill-opacity=".14" '
             f'stroke="none"/><g transform="translate(5 5) scale(.5833)" stroke-width="2.6">'
             f'{monochrome(ICONS[key], colour)}</g>')
@@ -185,6 +234,8 @@ def soft_tile(key: str, colour: str, size: int = 36) -> QPixmap:
 
 def rating(key: str, colour: str, size: int = 20) -> QIcon:
     result = QIcon()
+    picture = (symbols.pixmap(symbols.RATING_NAMES[key], colour, size, SCALE)
+               or pixmap(RATINGS[key].format(colour=colour), colour, size))
     for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected):
-        result.addPixmap(pixmap(RATINGS[key].format(colour=colour), colour, size), mode)
+        result.addPixmap(picture, mode)
     return result

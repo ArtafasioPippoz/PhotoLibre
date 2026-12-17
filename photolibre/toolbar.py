@@ -113,9 +113,8 @@ class PillBar(QFrame):
         ink = "#e5e5e7" if _dark() else "#3a3a3c"
         off = "#6f6f6f" if _dark() else "#b0b0b5"
         icon = QIcon()
-        icon.addPixmap(SVG.pixmap(SVG.ICONS[key], ink, ICON), QIcon.Mode.Normal)
-        icon.addPixmap(SVG.pixmap(SVG.monochrome(SVG.ICONS[key], off), off, ICON),
-                       QIcon.Mode.Disabled)
+        icon.addPixmap(SVG.glyph(key, ink, ICON), QIcon.Mode.Normal)
+        icon.addPixmap(SVG.glyph(key, off, ICON, accents=False), QIcon.Mode.Disabled)
         btn.setIcon(icon)
 
     def refresh_icons(self) -> None:
