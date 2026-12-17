@@ -617,7 +617,7 @@ QTableView#dataTable QHeaderView::section:vertical:last {
   font-weight: 400;
 }
 
-/* Le barre sotto le foto come la barra degli strumenti del Finder: pulsanti piani
+/* La barra sopra le foto come la barra degli strumenti del Finder: pulsanti piani
    con gli angoli arrotondati, appena evidenziati al passaggio del mouse. */
 QFrame#photoToolbar {
   border: 1px solid rgba(@SHADOW_RGB@, 0.10);

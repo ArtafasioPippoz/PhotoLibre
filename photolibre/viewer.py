@@ -320,7 +320,7 @@ class PhotoViewer(QWidget):
             ("+", lambda: self.view.zoom(1.25)), ("=", lambda: self.view.zoom(1.25)),
             ("-", lambda: self.view.zoom(0.8)), ("R", self.rotate),
             *((key, lambda r=name: self.toggle_rating(r))
-              for name, (*_unused, key) in sidebar.RATINGS.items()),
+              for name in sidebar.RATINGS for key in sidebar.rating_keys(name)),
         ):
             QShortcut(QKeySequence(keys), self, activated=slot)
 

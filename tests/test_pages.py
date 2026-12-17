@@ -117,7 +117,7 @@ class PagesTest(unittest.TestCase):
             for key in PAGES:
                 self.assertNotIn("Clear tags", page_buttons(window, key))
                 self.assertNotIn("Delete face data…", page_buttons(window, key))
-            current = {"appearance": prefs.get("appearance"), "technical": False,
+            current = {"appearance": prefs.get("appearance"), 
                        "guide": True, "quality": prefs.get("quality"),
                        "conversion": prefs.get("conversion"), "ai": tagging.load_settings()}
             dialog = PreferencesDialog(window, current, "privacy")
@@ -273,7 +273,7 @@ class PeopleTest(unittest.TestCase):
             window.match_spin.setValue(50)
             from photolibre import tagging
             from photolibre.preferences import PreferencesDialog
-            before = {"appearance": prefs.get("appearance"), "technical": False,
+            before = {"appearance": prefs.get("appearance"), 
                       "guide": True, "quality": prefs.get("quality"),
                       "conversion": prefs.get("conversion"), "ai": tagging.load_settings(),
                       "cache": prefs.get("cache"), "editing": prefs.get("editing"),
@@ -840,6 +840,19 @@ class EnhanceTest(unittest.TestCase):
         self.assertAlmostEqual(tools.tilt(steep), -25, delta=0.5)
         from photolibre import adjust
         self.assertEqual(adjust.SLIDERS["straighten"][1:], (-300, 300))
+
+    def test_straighten_with_converging_verticals(self) -> None:
+        import math
+        from PIL import Image, ImageDraw
+        from photolibre import tools
+        image = Image.new("RGB", (900, 700), "white")
+        draw = ImageDraw.Draw(image)
+        # Palazzi ai due lati di una strada: ogni verticale pende un po' di più della
+        # precedente; la foto in più è storta di 12 gradi.
+        for n, x in enumerate(range(120, 800, 130)):
+            lean = math.tan(math.radians(12 + (n - 2.5) * 1.6))
+            draw.line((x + 200 * lean, 150, x - 200 * lean, 550), fill="black", width=4)
+        self.assertAlmostEqual(tools.tilt(image), -12, delta=1)  # pende in senso orario
 
     def test_perspective_makes_verticals_parallel(self) -> None:
         import cv2

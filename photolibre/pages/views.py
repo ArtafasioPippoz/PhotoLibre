@@ -274,7 +274,13 @@ class PhotoViews(WindowPart):
     def _person_boxes(self) -> dict[int, tuple[int, list[tuple]]]:
         """I riquadri dei volti della persona scelta (filtro per persona, o persona
         scartata del pannello Persone), per foto. Solo con la pagina Persone aperta:
-        nelle altre pagine la foto si vede pulita."""
+        nelle altre pagine la foto si vede pulita.
+
+        Con «Evidenzia persone» del menu contestuale, i volti di tutti, in ogni pagina."""
+        if self.people_action.isChecked() and self.catalog:
+            if self._boxes_cache[0] != "all":
+                self._boxes_cache = ("all", self.catalog.person_boxes(None))
+            return self._boxes_cache[1]
         if self.sidebar.current != "people":
             return {}
         person = self.person_box.currentData()
@@ -285,6 +291,19 @@ class PhotoViews(WindowPart):
         if self._boxes_cache[0] != person:
             self._boxes_cache = (person, self.catalog.person_boxes(person))
         return self._boxes_cache[1]
+
+    def _highlight_toggled(self, on: bool) -> None:
+        prefs.update("window", {"highlight_people": on})
+        self._refresh_view()
+        self.show_preview()
+
+    def _fill_share_menu(self) -> None:
+        """La tendina del pulsante di condivisione: i programmi per le foto scelte."""
+        menu = self.share_btn.menu()
+        menu.clear()
+        paths = self._selected_paths()
+        if paths:
+            openwith.fill_menu(menu, self, paths, self.status.setText)
 
     def _current_row(self) -> int | None:
         selected = self._selected_rows()
@@ -406,15 +425,6 @@ class PhotoViews(WindowPart):
             row = current if current in rows else rows[0]
             menu.addAction(_("Preview and adjustments"), lambda: self.open_viewer(row))
             menu.addSeparator()
-            current_rating = self.photos.record(row)["rating"]
-            dark = self.palette().window().color().lightness() < 128
-            for rating, (_unused, name, _unused, _unused, key) in sidebar.RATINGS.items():
-                action = menu.addAction(
-                    sidebar.rating_icon(rating, dark), f"{name}\t{key}",
-                    lambda _unused=False, r=rating: self.rate_selected(r))
-                action.setCheckable(True)
-                action.setChecked(current_rating == rating)
-            menu.addAction(_("Remove rating"), lambda: self.rate_selected(None))
             menu.addAction(_("Set event…"), self.set_event)
             menu.addAction(_("Change date…"), self.change_date)
             events = {self._events.get(self.photos.photo_id(r), "") for r in rows} - {""}
@@ -432,15 +442,12 @@ class PhotoViews(WindowPart):
             if len(rows) == 1 and event:
                 cover.setText(_("Use as cover of “{0}”").format(event))
             self.add_people_menu(menu, rows)
+            menu.addAction(self.people_action)
             menu.addAction(_("Information…"), self.show_info)
             menu.addSeparator()
             undo_keys = QKeySequence(QKeySequence.StandardKey.Undo).toString(
                 QKeySequence.SequenceFormat.NativeText)
             menu.addAction(f"{_('Undo last edit')}\t{undo_keys}", self.undo_last_edit)
-            menu.addSeparator()
-            openwith.add_to_menu(menu, self, self._selected_paths(), self.status.setText)
-            menu.addSeparator()
-        menu.addAction(self.technical_action)
         return menu
 
     def _table_menu(self, position) -> None:
@@ -595,6 +602,7 @@ class PhotoViews(WindowPart):
         self.rating_bar.setEnabled(bool(selected))
         self.remove_selected_btn.setEnabled(bool(selected))
         self.info_btn.setEnabled(bool(selected))
+        self.share_btn.setEnabled(bool(selected))
         if selected:
             current = self.table.currentRow()
             shown = current if current in selected else selected[0]

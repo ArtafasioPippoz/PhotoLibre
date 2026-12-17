@@ -48,7 +48,7 @@ class ClearOnExitTest(unittest.TestCase):
     def _dialog_values(self, cache: dict) -> dict:
         from photolibre import tagging
         from photolibre.preferences import PreferencesDialog
-        current = {"appearance": prefs.get("appearance"), "technical": False,
+        current = {"appearance": prefs.get("appearance"), 
                    "guide": True, "quality": prefs.get("quality"),
                    "conversion": prefs.get("conversion"), "ai": tagging.default_settings(),
                    "editing": prefs.get("editing"), "faces": prefs.get("faces"), **cache}

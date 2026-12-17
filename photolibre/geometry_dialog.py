@@ -130,8 +130,8 @@ class GeometryDialog(PhotoDialog):
         row.addLayout(side)
 
         self.add_cancel()
-        self.save = self.add_ok(_("Save as new photo") if len(self.photos) == 1 else
-                                _("Save {0} new photos").format(len(self.photos)))
+        self.save = self.add_ok(_("Apply") if len(self.photos) == 1 else
+                                _("Apply to {0} photos").format(len(self.photos)))
         self.show_photo(0)
 
     def show_photo(self, index: int) -> None:

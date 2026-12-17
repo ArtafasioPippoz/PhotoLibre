@@ -288,7 +288,7 @@ class EditReplaceTest(unittest.TestCase):
     def test_preferences_page(self) -> None:
         from photolibre import tagging
         from photolibre.preferences import PreferencesDialog
-        current = {"appearance": prefs.get("appearance"), "technical": False,
+        current = {"appearance": prefs.get("appearance"), 
                    "guide": True, "quality": prefs.get("quality"),
                    "conversion": prefs.get("conversion"), "ai": tagging.default_settings(),
                    "cache": prefs.get("cache"), "editing": {"result": "replace"}}

@@ -750,15 +750,16 @@ class Catalog:
             "WHERE f.person_id=? AND f.ignored=0 ORDER BY f.confirmed DESC, p.date_taken, f.id",
             (person_id,)).fetchall()
 
-    def person_boxes(self, person_id: int) -> dict[int, tuple[int, list[tuple]]]:
+    def person_boxes(self, person_id: int | None) -> dict[int, tuple[int, list[tuple]]]:
         """Per ogni foto della persona (rotazione, [(x, y, w, h)]): i riquadri dei suoi
         volti, in frazioni della foto girata di quella rotazione. Solo le foto con i volti
-        ancora validi (stesso file, stessa rotazione)."""
+        ancora validi (stesso file, stessa rotazione). Con None i volti di tutti."""
         found: dict[int, tuple[int, list[tuple]]] = {}
         for r in self.conn.execute(
                 "SELECT f.photo_id, f.x, f.y, f.w, f.h, p.faces_state, p.size_bytes, "
                 "p.rotation FROM shown_faces f JOIN photos p ON p.id = f.photo_id "
-                "WHERE f.person_id=? AND f.ignored=0 AND f.x IS NOT NULL", (person_id,)):
+                "WHERE (? IS NULL OR f.person_id=?) AND f.ignored=0 AND f.x IS NOT NULL",
+                (person_id, person_id)):
             rotation = r["rotation"] or 0
             if r["faces_state"] != f"{r['size_bytes']}:{rotation}":
                 continue

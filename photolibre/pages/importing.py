@@ -31,7 +31,7 @@ class ImportPage(WindowPart):
         self.src_edit.setPlaceholderText(_("Folder with the photos"))
         browse = sidebar.button("…", self.pick_src, _("Browse: {0}").format(_("Source").lower()))
         browse.setFixedWidth(34)
-        self.since_check = QCheckBox(_("Only after"))
+        self.since_check = QCheckBox(_("After"))
         self.since_date = QDateEdit(QDate.currentDate())
         self.since_date.setCalendarPopup(True)
         self.since_date.setDisplayFormat("dd/MM/yyyy")

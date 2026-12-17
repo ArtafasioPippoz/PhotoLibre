@@ -17,6 +17,7 @@ from photolibre.i18n import _
 MAX_TILT = 30.0     # oltre, non è una foto storta ma una scelta
 MIN_TILT = 0.5      # sotto, è già dritta
 WORK_SIDE = 1200    # le linee si cercano su una copia ridotta
+RETRY_SIDE = 800    # e, se non dicono niente, su una più piccola
 
 # tipo -> suffisso del file nuovo
 SUFFIX = {"straighten": "straight", "enhance": "auto", "denoise": "clean",
@@ -39,19 +40,36 @@ def tilt(image: Image.Image) -> float | None:
     """Di quanti gradi è storta (positivo: in senso antiorario), da orizzonte e
     linee verticali; None se non ci sono linee abbastanza lunghe."""
     gray = cv2.cvtColor(_bgr(image), cv2.COLOR_BGR2GRAY)
-    scale = WORK_SIDE / max(gray.shape)
+    places, vertical, level = _tilt_lines(gray, WORK_SIDE, 4, 80)
+    found = _agreed(*vertical)
+    if found is None:
+        found = _converging(places, *vertical)
+    if found is None:
+        found = _agreed(*level)
+    if found is None:
+        # Nelle foto piene di dettagli (vie, facciate) le linee lunghe si spezzano: si
+        # riprova su una copia più piccola con linee più corte, ma solo le verticali.
+        places, vertical, _level = _tilt_lines(gray, RETRY_SIDE, 6, 60)
+        found = _converging(places, *vertical)
+    return found
+
+
+def _tilt_lines(gray: np.ndarray, work: int, part: int, votes: int):
+    """Le linee dritte di una copia col lato lungo `work`, lunghe almeno 1/`part` del
+    lato corto: (dove sta ogni verticale, (pendenze, lunghezze) delle verticali, delle
+    orizzontali)."""
+    scale = work / max(gray.shape)
     if scale < 1:
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 50, 150)
     side = min(gray.shape)
-    lines = cv2.HoughLinesP(edges, 1, math.pi / 720, threshold=80,
-                            minLineLength=side // 4, maxLineGap=side // 60)
-    if lines is None:
-        return None
+    lines = cv2.HoughLinesP(edges, 1, math.pi / 720, threshold=votes,
+                            minLineLength=side // part, maxLineGap=side // 60)
     # Verticali e orizzontali a parte: le verticali (pali, spigoli) dicono la pendenza
     # meglio delle orizzontali, che in prospettiva o sugli archi non sono a livello.
     groups: dict[str, tuple[list, list]] = {"v": ([], []), "h": ([], [])}
-    for x0, y0, x1, y1 in np.asarray(lines).reshape(-1, 4):
+    places: list[float] = []  # 0 al centro, ±0,5 ai bordi
+    for x0, y0, x1, y1 in [] if lines is None else np.asarray(lines).reshape(-1, 4):
         angle = math.degrees(math.atan2(y0 - y1, x1 - x0))  # y cresce verso il basso
         for reference, kind in ((0.0, "h"), (180.0, "h"), (-180.0, "h"),
                                 (90.0, "v"), (-90.0, "v")):
@@ -59,12 +77,10 @@ def tilt(image: Image.Image) -> float | None:
             if abs(off) <= MAX_TILT:
                 groups[kind][0].append(off)
                 groups[kind][1].append(math.hypot(x1 - x0, y1 - y0))
+                if kind == "v":
+                    places.append((x0 + x1) / 2 / gray.shape[1] - 0.5)
                 break
-    for kind in ("v", "h"):
-        found = _agreed(*groups[kind])
-        if found is not None:
-            return found
-    return None
+    return places, groups["v"], groups["h"]
 
 
 AGREE = 0.75   # gradi: linee che dicono la stessa pendenza
@@ -84,6 +100,39 @@ def _agreed(angles: list, weights: list) -> float | None:
     if close.sum() < 2 or weights[close].sum() < SUPPORT * weights.sum():
         return None
     return float(np.average(angles[close], weights=weights[close]))
+
+
+CONVERGE = 1.0      # gradi: quanto può scostarsi una verticale dall'andamento comune
+MAX_SPREAD = 15.0   # gradi tra un bordo e l'altro: oltre non è prospettiva
+MIN_SPAN = 0.4      # le verticali d'accordo devono coprire questa parte della larghezza
+
+
+def _converging(places: list, angles: list, weights: list) -> float | None:
+    """Verticali in prospettiva (palazzi ai due lati di una strada): non sono parallele,
+    la pendenza cambia in modo regolare da un lato all'altro. Si cerca la retta
+    pendenza = a + b·posizione su cui sta la maggior parte delle linee: `a`, la pendenza
+    al centro, è di quanto è storta la foto."""
+    if len(angles) < 4:
+        return None
+    x, y, w = (np.asarray(v, dtype=float) for v in (places, angles, weights))
+    longest = np.argsort(w)[::-1][:80]  # le coppie da provare: le linee più lunghe
+    best, inliers = 0.0, None
+    for n, i in enumerate(longest):
+        for j in longest[n + 1:]:
+            if abs(x[i] - x[j]) < MIN_SPAN / 2:
+                continue
+            b = (y[i] - y[j]) / (x[i] - x[j])
+            if abs(b) > MAX_SPREAD:
+                continue
+            close = np.abs(y - (y[i] + b * (x - x[i]))) <= CONVERGE
+            score = w[close].sum()
+            if score > best:
+                best, inliers = score, close
+    if inliers is None or inliers.sum() < 4 or best < SUPPORT * w.sum() \
+            or np.ptp(x[inliers]) < MIN_SPAN:
+        return None
+    _b, a = np.polyfit(x[inliers], y[inliers], 1, w=np.sqrt(w[inliers]))
+    return float(a) if abs(a) <= MAX_TILT and abs(_b) <= MAX_SPREAD else None
 
 
 def straighten(image: Image.Image) -> Image.Image:

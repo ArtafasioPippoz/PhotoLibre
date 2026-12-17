@@ -117,16 +117,37 @@ def _choose_other(parent: QWidget, paths: list[str]) -> None:
         open_files(parent, paths, app)
 
 
-def add_to_menu(menu: QMenu, parent: QWidget, paths: list[str],
-                done: Callable[[str], None] | None = None) -> QMenu:
-    """Aggiunge a `menu` le voci «Apri» e «Apri con». Ritorna il sottomenu."""
-
+def _runner(parent: QWidget, paths: list[str],
+            done: Callable[[str], None] | None) -> Callable[[str | None], None]:
     def run(app: str | None) -> None:
         if open_files(parent, paths, app) and done:
             name = Path(app).stem if app else _("the default program")
             done(_("Opened with {0}: {1}. The program works on the original file.")
                 .format(name, len(paths)))
+    return run
 
+
+def fill_menu(menu: QMenu, parent: QWidget, paths: list[str],
+              done: Callable[[str], None] | None = None) -> None:
+    """Riempie `menu` con i programmi che aprono il primo dei file, e «Altra…»."""
+    run = _runner(parent, paths, done)
+    default, apps = applications(paths[0])
+    icons = QFileIconProvider()
+    for app in apps:
+        label = Path(app).stem + (_("  (default)") if app == default else "")
+        menu.addAction(icons.icon(QFileInfo(app)), label,
+                       lambda _unused=False, a=app: run(a))
+        if app == default:
+            menu.addSeparator()
+    if apps:
+        menu.addSeparator()
+    menu.addAction(_("Other application…"), lambda: _choose_other(parent, paths))
+
+
+def add_to_menu(menu: QMenu, parent: QWidget, paths: list[str],
+                done: Callable[[str], None] | None = None) -> QMenu:
+    """Aggiunge a `menu` le voci «Apri» e «Apri con». Ritorna il sottomenu."""
+    run = _runner(parent, paths, done)
     many = f" ({len(paths)})" if len(paths) > 1 else ""
     first = menu.addAction(_("Open{0}").format(many), lambda: run(None))
     submenu = menu.addMenu(_("Open with{0}").format(many))
@@ -134,19 +155,8 @@ def add_to_menu(menu: QMenu, parent: QWidget, paths: list[str],
         widget.setEnabled(bool(paths))
 
     def fill() -> None:
-        if submenu.actions():
-            return
-        default, apps = applications(paths[0])
-        icons = QFileIconProvider()
-        for app in apps:
-            label = Path(app).stem + (_("  (default)") if app == default else "")
-            submenu.addAction(icons.icon(QFileInfo(app)), label,
-                              lambda _unused=False, a=app: run(a))
-            if app == default:
-                submenu.addSeparator()
-        if apps:
-            submenu.addSeparator()
-        submenu.addAction(_("Other application…"), lambda: _choose_other(parent, paths))
+        if not submenu.actions():
+            fill_menu(submenu, parent, paths, done)
 
     submenu.aboutToShow.connect(fill)
     submenu.fill = fill  # riferimento per riempirlo senza mostrarlo (prove)

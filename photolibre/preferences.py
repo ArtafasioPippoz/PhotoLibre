@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 from photolibre import i18n, labels, prefs, sidebar, tagging, themes, thumbs, translate
 from photolibre.dialogs import PhotoDialog
 from photolibre.i18n import _
-from photolibre.window_shared import COLUMNS, NEVER_HIDDEN
+from photolibre.window_shared import COLUMNS, NEVER_HIDDEN, TECHNICAL_KEYS
 
 # chiave -> (titolo, icona, colore del riquadro, frase)
 PAGES = {
@@ -83,7 +83,7 @@ class PreferencesDialog(PhotoDialog):
     download_translator = Signal()  # idem: scarica il traduttore della ricerca
 
     def __init__(self, parent: QWidget | None, current: dict, page: str = "appearance") -> None:
-        """current: {"appearance", "technical", "guide", "quality", "conversion", "ai",
+        """current: {"appearance", "guide", "quality", "conversion", "ai",
         "cache", "editing", "faces"}."""
         super().__init__(parent, _("Preferences"), size="medium")
         self.root_layout.setSpacing(12)
@@ -179,14 +179,11 @@ class PreferencesDialog(PhotoDialog):
         form = self._page("appearance")
         self.style_box = _combo(themes.STYLES)
         self.theme_box = _combo(themes.THEMES)
-        self.technical_check = QCheckBox(_("Show the technical columns"))
-        self.technical_check.setToolTip(_("Coordinates, make, model and size"))
         self.language_box = _combo(_languages())
         form.addRow(_("Language"), self.language_box)
         form.addRow(_muted(_("The language changes the next time PhotoLibre starts.")))
         form.addRow(_("Style"), self.style_box)
         form.addRow(_("Theme"), self.theme_box)
-        form.addRow(_("Table"), self.technical_check)
         # Le colonne che si vedono: il nome del file resta sempre.
         self.columns_list = QListWidget()
         self.columns_list.setMaximumHeight(180)
@@ -451,7 +448,6 @@ class PreferencesDialog(PhotoDialog):
             _select(self.language_box, values["appearance"]["language"])
             _select(self.style_box, values["appearance"]["style"])
             _select(self.theme_box, values["appearance"]["theme"])
-            self.technical_check.setChecked(values["technical"])
             hidden = set(values.get("hidden_columns", []))
             for i in range(self.columns_list.count()):
                 item = self.columns_list.item(i)
@@ -498,8 +494,8 @@ class PreferencesDialog(PhotoDialog):
 
     def restore_page(self) -> None:
         defaults = {
-            "appearance": prefs.DEFAULTS["appearance"], "technical": False,
-            "hidden_columns": [],
+            "appearance": prefs.DEFAULTS["appearance"],
+            "hidden_columns": list(TECHNICAL_KEYS),
             "quality": prefs.DEFAULTS["quality"], "conversion": prefs.DEFAULTS["conversion"],
             "ai": tagging.default_settings(), "cache": prefs.DEFAULTS["cache"],
             "editing": prefs.DEFAULTS["editing"], "faces": prefs.DEFAULTS["faces"],
@@ -517,7 +513,6 @@ class PreferencesDialog(PhotoDialog):
             "appearance": {"language": self.language_box.currentData(),
                            "style": self.style_box.currentData(),
                            "theme": self.theme_box.currentData()},
-            "technical": self.technical_check.isChecked(),
             "hidden_columns": [
                 self.columns_list.item(i).data(Qt.ItemDataRole.UserRole)
                 for i in range(self.columns_list.count())

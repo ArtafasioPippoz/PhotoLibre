@@ -7,8 +7,7 @@ from collections import Counter
 
 from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
-    QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDateEdit, QDoubleSpinBox, QSizePolicy,
-    QSpinBox,
+    QAbstractSpinBox, QApplication, QCheckBox, QComboBox, QDateEdit, QSizePolicy,
 )
 
 from photolibre import core, dialogs, i18n, prefs, search, sidebar, toolbar
@@ -41,34 +40,11 @@ class FiltersPage(WindowPart):
         panel = sidebar.Panel()
         self.dup_check = QCheckBox(_("Duplicates only"))
         self.dup_check.toggled.connect(lambda on: self._filter_and_sort(on, DUP_COL))
-        self.bad_check = QCheckBox(_("Only quality below"))
-        self.bad_check.toggled.connect(lambda on: self._filter_and_sort(on, QUALITY_COL))
-        self.bad_spin = QSpinBox()
-        self.bad_spin.setRange(1, 99)
-        self.bad_spin.setValue(self.quality["bad"])
-        self.bad_spin.setFixedWidth(70)
-        self.bad_spin.setToolTip(_("Also the threshold of the red color"))
-        self.bad_spin.valueChanged.connect(lambda v: self._set_quality("bad", v))
-        self.whatsapp_check = QCheckBox(_("WhatsApp photos only"))
-        self.whatsapp_check.setToolTip(
-            _("Photos saved from WhatsApp, recognized by their original name or folder"))
+        # WhatsApp e Voto si scelgono nella barra sotto le foto: queste due caselle non
+        # sono nel pannello, tengono solo la scelta.
+        self.whatsapp_check = QCheckBox()
         self.whatsapp_check.toggled.connect(self.apply_filter)
-        self.small_check = QCheckBox(_("Only smaller than"))
-        self.small_check.setToolTip(
-            _("Small, low-resolution photos: thumbnails, screenshots, images from chats"))
-        self.small_check.toggled.connect(self.apply_filter)
-        self.small_spin = QDoubleSpinBox()
-        self.small_spin.setRange(0.1, 50)
-        self.small_spin.setSingleStep(0.5)
-        self.small_spin.setDecimals(1)
-        self.small_spin.setSuffix(" MP")
-        self.small_spin.setValue(float(prefs.get("window").get("small_mp", 2.0)))
-        self.small_spin.setFixedWidth(80)
-        self.small_spin.setToolTip(
-            _("Megapixels: width × height in millions of pixels (1920 × 1080 ≈ 2 MP)"))
-        self.small_spin.valueChanged.connect(self._small_changed)
-        panel.section(_("Show"), self.dup_check, (self.bad_check, self.bad_spin),
-                      (self.small_check, self.small_spin), self.whatsapp_check)
+        panel.section(_("Show"), self.dup_check)
         self.year_box = QComboBox()
         self.month_box = QComboBox()
         self.range_check = QCheckBox(_("Only between two dates"))
@@ -114,7 +90,6 @@ class FiltersPage(WindowPart):
                             (_("Discarded"), core.RATE_DISCARD), (_("Unrated"), "")):
             self.rating_box.addItem(text, value)
         self.rating_box.currentIndexChanged.connect(self.apply_filter)
-        panel.section(_("Rating"), self.rating_box)
         self.hide_dup_check = QCheckBox(_("Hide duplicates"))
         self.hide_dup_check.setToolTip(
             _("Of each group of duplicates only the photo to keep is shown."))
@@ -124,9 +99,6 @@ class FiltersPage(WindowPart):
             check.toggled.connect(self.apply_filter)
         panel.section(_("Hide"), self.hide_dup_check, self.hide_discarded_check)
         panel.section(_("Person"), self.person_box)
-        panel.section(_("Filters"), sidebar.button(
-            _("Clear all filters"), self.reset_filters, _("Same as the ⓧ in the search field"),
-            quiet=True))
         self.range_check.toggled.connect(self.from_date.setEnabled)
         self.range_check.toggled.connect(self.to_date.setEnabled)
         self.range_check.toggled.connect(self.apply_filter)
@@ -145,11 +117,6 @@ class FiltersPage(WindowPart):
         completer = box.completer()
         completer.setFilterMode(Qt.MatchFlag.MatchContains)
         completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-
-    def _small_changed(self, value: float) -> None:
-        prefs.update("window", {"small_mp": value})
-        if self.small_check.isChecked():
-            self.apply_filter()
 
     @staticmethod
     def _fill(box: QComboBox, all_label: str, entries: list[tuple[str, object]]) -> None:
@@ -253,12 +220,8 @@ class FiltersPage(WindowPart):
         review = self.review_check.isChecked()
         dups = self.dup_check.isChecked()
         whatsapp = self.whatsapp_check.isChecked()
-        bad = self.bad_check.isChecked()
-        small = self.small_check.isChecked()
-        pixels = self.small_spin.value() * 1_000_000
         hide_dups = self.hide_dup_check.isChecked()
         hide_discarded = self.hide_discarded_check.isChecked()
-        limit = self.bad_spin.value()
         size = self.size_class
         mode = self.quality_mode
         checks, place_names = self._place_date_filters()
@@ -282,7 +245,7 @@ class FiltersPage(WindowPart):
         filtering = (self.search_rank is not None or checks or rating is not None
                      or event is not None or person is not None or review or dups
                      or discarded_person is not None
-                     or whatsapp or hide_dups or hide_discarded or bad or small
+                     or whatsapp or hide_dups or hide_discarded
                      or size is not None or mode is not None)
         passing: list[tuple[int, int]] = []  # (posizione nel modello, id)
         for p in (model.positions() if filtering else ()):
@@ -309,13 +272,6 @@ class FiltersPage(WindowPart):
                 keep = row_id not in self._extra_duplicates
             if keep and hide_discarded:
                 keep = row["rating"] != core.RATE_DISCARD
-            if keep and small:
-                # Senza misure (file non letto) non si sa: la foto non passa.
-                area = (row["width"] or 0) * (row["height"] or 0)
-                keep = 0 < area < pixels
-            if keep and bad:
-                score = model.cell(p, QUALITY_COL)[1]
-                keep = score is not None and score < limit
             if keep and size is not None:  # senza misure la foto non passa
                 area = (row["width"] or 0) * (row["height"] or 0)
                 keep = area > 0 and SIZE_RANGES[size](area / 1_000_000)
@@ -343,8 +299,6 @@ class FiltersPage(WindowPart):
             *((name, True) for name in place_names),
             (_("rotation suggestions"), review), (_("duplicates"), dups),
             (_("WhatsApp"), whatsapp),
-            (_("quality below {0}").format(limit), bad),
-            (_("smaller than {0} MP").format(f"{self.small_spin.value():g}"), small),
             (_("duplicates hidden"), hide_dups), (_("discarded hidden"), hide_discarded),
         ) if on]
         self.filter_label.setVisible(bool(active))
@@ -391,7 +345,7 @@ class FiltersPage(WindowPart):
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             ids, description, skipped = core.search_photos(
-                self.catalog, src, text, bad_quality=self.bad_spin.value())
+                self.catalog, src, text, bad_quality=self.quality["bad"])
         except Exception as exc:
             QApplication.restoreOverrideCursor()
             dialogs.error(self, _("Search"), str(exc))
@@ -404,8 +358,7 @@ class FiltersPage(WindowPart):
         self.search_shown = SEARCH_SHOWN
         self.search_limited = bool(search.parse(text, cities, names=names).text)
         # Una ricerca nuova parte da tutta la sorgente: via i filtri rimasti accesi.
-        for check in (self.review_check, self.dup_check, self.bad_check, self.whatsapp_check,
-                      self.small_check):
+        for check in (self.review_check, self.dup_check, self.whatsapp_check):
             check.setChecked(False)
         self.table.setColumnHidden(RANK_COL, False)
         self.refresh_table()
@@ -475,14 +428,15 @@ class FiltersPage(WindowPart):
             self.table.horizontalHeader().setSortIndicator(DATE_COL, Qt.SortOrder.AscendingOrder)
 
     def build_quick_filters(self, bar: toolbar.PillBar) -> None:
-        """I filtri veloci nella barra sotto le foto: WhatsApp, voto, dimensione, qualità e
-        «Mostra tutto». Sono scorciatoie: quel che succede è sempre nel pannello Filtri."""
+        """I filtri veloci nella barra sopra le foto: WhatsApp, voto, dimensione, qualità e
+        «Mostra tutto». Sono scorciatoie: gli altri filtri sono nel pannello Filtri."""
         self.quick_whatsapp = bar.toggle("chat", _("WhatsApp photos only"),
                                          self.whatsapp_check.setChecked)
         self.whatsapp_check.toggled.connect(self.quick_whatsapp.setChecked)
         self.quick_rating = bar.menu("filter", _("Rating"), [
             (_("All ratings"), None), (_("Good ones"), core.RATE_GOOD),
             (_("To review"), core.RATE_REVIEW), (_("Discarded"), core.RATE_DISCARD),
+            (_("Unrated"), ""),
         ], self._quick_rating)
         self.rating_box.currentIndexChanged.connect(
             lambda _index: toolbar.PillBar.mark(self.quick_rating, self.rating_box.currentData()))
@@ -521,8 +475,7 @@ class FiltersPage(WindowPart):
         for box in (self.year_box, self.month_box, self.country_box, self.city_box,
                     self.event_box, self.person_box, self.rating_box):
             box.setCurrentIndex(0)
-        for check in (self.review_check, self.dup_check, self.bad_check, self.whatsapp_check,
-                      self.small_check,
+        for check in (self.review_check, self.dup_check, self.whatsapp_check,
                       self.hide_dup_check, self.hide_discarded_check):
             check.setChecked(False)
         self.size_class = None

@@ -1,4 +1,4 @@
-"""La barra sotto le foto (ordine, voto, rimozione, informazioni) e la finestra Info.
+"""La barra sopra le foto (ordine, voto, rimozione, informazioni) e la finestra Info.
 
     .venv/bin/python -m unittest tests.test_toolbar
 """
@@ -36,30 +36,23 @@ class ToolbarTest(unittest.TestCase):
             header.setSortIndicator(KEYS.index("scene"), Qt.SortOrder.AscendingOrder)
             self.assertEqual(window.sort_box.combo.currentIndex(), -1)
 
-    def test_bars_go_on_two_rows_instead_of_overlapping(self) -> None:
+    def test_one_bar_above_the_photos_with_icon_only_rating(self) -> None:
         with Window() as window:
-            # Larga abbastanza per una riga sola: a ogni cambio la barra si rimisura.
-            window.resize(1700, 900)
+            window.show()
             APP.processEvents()
-            row, rating = window.bar_row, window.rating_bar
-            one_row = row._width(0)
-            for width, level in ((one_row + 50, 0), (one_row - 50, 1), (row._width(2), 2)):
-                row.fit(width)
-                self.assertEqual(row.level, level)
-            self.assertLess(row._width(2), row._width(1))
-            self.assertTrue(window.sort_box.isVisibleTo(window))  # niente sparisce
-            for button in rating.buttons.values():
+            bar = window.photo_bar
+            for widget in (window.sort_box, window.rating_bar, window.info_btn):
+                self.assertIs(widget.parentWidget(), bar)
+            self.assertLess(bar.geometry().bottom(), window.content.geometry().top())
+            for button in window.rating_bar.buttons.values():
                 self.assertEqual(button.toolButtonStyle(), Qt.ToolButtonStyle.ToolButtonIconOnly)
-            row.fit(one_row + 50)
-            self.assertEqual(row.level, 0)
-            for button in rating.buttons.values():
-                self.assertEqual(button.toolButtonStyle(),
-                                 Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+                self.assertTrue(button.accessibleName())
 
     def test_buttons_need_a_selection(self) -> None:
         with Window() as window:
             window.show_preview()
             self.assertFalse(window.info_btn.isEnabled())
+            self.assertFalse(window.share_btn.isEnabled())
             self.assertFalse(window.remove_selected_btn.isEnabled())
 
     def test_info_dialog_shows_exif_and_fields(self) -> None:

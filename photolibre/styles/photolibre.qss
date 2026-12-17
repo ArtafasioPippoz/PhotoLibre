@@ -91,7 +91,7 @@ QFrame#segmented QToolButton:disabled {
   color: palette(mid);
 }
 
-/* La barra sotto le foto (toolbar.PillBar), come la pillola dei grafici di ChartLibre:
+/* La barra sopra le foto (toolbar.PillBar), come la pillola dei grafici di ChartLibre:
    fondo base, bordo leggero, bordi molto arrotondati; pulsanti tondi senza cornice. */
 QFrame#photoToolbar {
   background: palette(base);
@@ -140,9 +140,6 @@ QFrame#photoToolbar QToolButton#pillButton:checked {
 }
 QFrame#photoToolbar QToolButton#pillButton:disabled {
   background: transparent;
-}
-QFrame#photoToolbar QLabel#photoToolbarLabel {
-  color: palette(mid);
 }
 
 /* I pesi dei pulsanti. Il principale (primary) è nel foglio di ogni stile; qui:

@@ -156,7 +156,7 @@ class CacheSpaceTest(unittest.TestCase):
         from photolibre.preferences import PreferencesDialog
         saved, prefs.PATH = prefs.PATH, Path(self.tmp.name) / "user.json"
         try:
-            current = {"appearance": prefs.get("appearance"), "technical": False,
+            current = {"appearance": prefs.get("appearance"), 
                        "guide": True, "quality": prefs.get("quality"),
                        "conversion": prefs.get("conversion"),
                        "ai": tagging.default_settings(), "cache": {"thumbs_mb": 1024}}

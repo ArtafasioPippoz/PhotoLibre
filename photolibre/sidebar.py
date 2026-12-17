@@ -65,6 +65,21 @@ RATINGS = {
 }
 
 
+#: Tasti in più oltre a quello di RATINGS: Canc/Del scarta, come S. Sul Mac il tasto
+#: «delete» della tastiera è Backspace.
+EXTRA_KEYS = {"scarta": ("Delete", "Backspace")}
+
+
+def rating_keys(rating: str) -> tuple[str, ...]:
+    """Tutti i tasti che danno quel voto."""
+    return (RATINGS[rating][4], *EXTRA_KEYS.get(rating, ()))
+
+
+def rating_hint(rating: str) -> str:
+    """I tasti del voto, da mostrare in suggerimenti e menu."""
+    return RATINGS[rating][4] + (", Del/Canc" if rating in EXTRA_KEYS else "")
+
+
 def rating_icon(rating: str, dark: bool) -> QIcon:
     """Stella piena, matita o pattumiera nel colore del voto."""
     _kind, _name, light_colour, dark_colour, _key = RATINGS[rating]
@@ -103,25 +118,27 @@ class Segmented(QFrame):
 
 
 class RatingBar(Segmented):
-    """Tre pulsanti a segmenti, Bella, Rivedi e Scarta; un secondo clic toglie il voto."""
+    """Tre pulsanti a segmenti con la sola icona, Bella, Rivedi e Scarta (il nome è nel
+    suggerimento); un secondo clic toglie il voto."""
 
     chosen = Signal(object)  # il voto, o None
 
     def __init__(self) -> None:
         super().__init__(exclusive=False)
         self.buttons: dict[str, QToolButton] = {}
-        for rating, (_unused, name, _unused, _unused, key) in RATINGS.items():
+        for rating, (_unused, name, *_unused) in RATINGS.items():
             btn = QToolButton()
             btn.setObjectName("rating")
             btn.setText(name)
-            btn.setToolTip(_("{0}  ({1}); click again to remove the rating").format(name, key))
+            btn.setAccessibleName(name)
+            btn.setToolTip(_("{0}  ({1}); click again to remove the rating").format(name, rating_hint(rating)))
             btn.setIconSize(QSize(16, 16))
-            btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             btn.clicked.connect(lambda on, r=rating: self.chosen.emit(r if on else None))
             self.buttons[rating] = btn
             self.add(btn, 1)
-            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # i tasti B, V, S bastano
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # i tasti B, V, S (o Canc) bastano
         self.refresh_icons()
 
     def refresh_icons(self) -> None:

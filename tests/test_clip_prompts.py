@@ -45,7 +45,7 @@ class ClipPromptsTest(unittest.TestCase):
         from photolibre.preferences import PreferencesDialog
         settings = tagging.default_settings()
         settings["clip_prompts"]["mare"].append("a lighthouse on a cliff")
-        current = {"appearance": prefs.get("appearance"), "technical": False,
+        current = {"appearance": prefs.get("appearance"), 
                    "guide": True, "quality": prefs.get("quality"),
                    "conversion": prefs.get("conversion"), "ai": settings,
                    "cache": prefs.get("cache")}

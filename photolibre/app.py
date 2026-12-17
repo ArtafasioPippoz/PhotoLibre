@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import signal
 import sys
+from itertools import product
 
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
@@ -135,8 +136,9 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         self.table.selectionModel().selectionChanged.connect(self.show_preview)
         self.table.selectionModel().currentChanged.connect(self.show_preview)
         self.table.doubleClicked.connect(lambda index: self.open_viewer(index.row()))
-        for rating, (*_unused, key) in sidebar.RATINGS.items():
-            for view in (self.table, self.mosaic, self.single):
+        for rating in sidebar.RATINGS:
+            for view, key in product((self.table, self.mosaic, self.single),
+                                     sidebar.rating_keys(rating)):
                 QShortcut(QKeySequence(key), view,
                           lambda r=rating: self.toggle_rating(r),
                           context=Qt.ShortcutContext.WidgetShortcut)
@@ -157,12 +159,12 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         preferences_action = options_menu.addAction(_("Preferences…"), self.open_preferences)
         preferences_action.setShortcut(QKeySequence(QKeySequence.StandardKey.Preferences))
         options_menu.addAction(_("Model and settings…"), self.open_model_dialog)
-        self.technical_action = options_menu.addAction(_("Show technical columns"))
-        self.technical_action.setToolTip(_("Coordinates, make, model and size"))
-        self.technical_action.setCheckable(True)
-        self.technical_action.setChecked(self._technical_saved)
-        self._show_technical(self._technical_saved)
-        self.technical_action.toggled.connect(self._technical_toggled)
+        self._show_columns()
+        # «Evidenzia persone», nel menu del clic destro sulle foto.
+        self.people_action = QAction(_("Highlight people"), self)
+        self.people_action.setCheckable(True)
+        self.people_action.setChecked(bool(prefs.load().get("window", {}).get("highlight_people")))
+        self.people_action.toggled.connect(self._highlight_toggled)
         # Aiuto: il manuale nel browser e le informazioni. Sul Mac «Informazioni su
         # PhotoLibre» va da sé nel menu dell'applicazione (AboutRole).
         help_menu = self.menuBar().addMenu(_("Help"))
@@ -170,11 +172,6 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         manual_action.setShortcut(QKeySequence(QKeySequence.StandardKey.HelpContents))
         about_action = help_menu.addAction(_("About PhotoLibre"), self.show_about)
         about_action.setMenuRole(QAction.MenuRole.AboutRole)
-        # La stessa voce anche con il clic destro sulle intestazioni e sulla tabella,
-        # dove sta insieme a «Apri con».
-        header = self.table.horizontalHeader()
-        header.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
-        header.addAction(self.technical_action)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._table_menu)
         self.preview.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -201,8 +198,8 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         outer = QHBoxLayout(root)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        # Le soglie dei filtri servono ad Analizza e i filtri veloci della barra sotto le
-        # foto comandano le sue caselle: la pagina Filtri nasce per prima.
+        # I filtri veloci della barra sotto le foto comandano le caselle della pagina
+        # Filtri, che quindi nasce per prima.
         filters = self._filter_panel()
         main = self._build_main()
 
@@ -211,7 +208,7 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         self.sidebar.selected.connect(self._page_changed)
         self.sidebar.add_home(_("Home"), _("Only the photos: hides the side panel; choose a "
                                            "page to see it again"))
-        # I campi dell'importazione nascono per primi; i filtri (bad_spin) prima di Analizza.
+        # I campi dell'importazione nascono per primi; i filtri prima di Analizza.
         pages = (
             ("folder", _("Library"), STEPS[0][1], self._repository_panel),
             ("copy", _("Import"), STEPS[1][1], self._import_panel),
@@ -317,6 +314,38 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         self._syncing = False
         column.addLayout(search_bar)
 
+        # Una sola barra sopra le foto, come quella dei grafici di ChartLibre: ordine,
+        # filtri veloci, voto delle foto selezionate, rimozione e informazioni.
+        self.photo_bar = toolbar.PillBar()
+        self.sort_box = toolbar.SortBox(
+            [(KEYS.index(key), name) for key, name in COLUMNS if key in SORT_KEYS],
+            self.photo_bar)
+        self.sort_box.changed.connect(
+            lambda column, order: self.table.horizontalHeader().setSortIndicator(column, order))
+        self.photo_bar.add(self.sort_box)
+        self.photo_bar.separator()  # fin qui l'ordine, da qui i filtri
+        self.build_quick_filters(self.photo_bar)  # WhatsApp, voto, dimensione, qualità, tutte
+        self.photo_bar.separator()
+        self.rating_bar = sidebar.RatingBar()
+        self.rating_bar.setFixedWidth(120)
+        self.rating_bar.chosen.connect(self.rate_selected)
+        self.photo_bar.add(self.rating_bar)
+        self.photo_bar.separator()
+        self.remove_selected_btn = self.photo_bar.button(
+            "remove_selected", _("Remove selected…"), self.remove_selected)
+        self.photo_bar.button("sweep_discarded", _("Remove discarded photos…"),
+                              self.remove_discarded)
+        self.photo_bar.separator()
+        info_keys = QKeySequence("Ctrl+I")
+        self.info_btn = self.photo_bar.button(
+            "info", _("Information: EXIF and catalog fields ({0})").format(
+                info_keys.toString(QKeySequence.SequenceFormat.NativeText)), self.show_info)
+        # «Apri con», con l'icona di condivisione: i programmi si cercano quando si apre.
+        self.share_btn = self.photo_bar.menu("export", _("Open with"), [], lambda _v: None)
+        self.share_btn.menu().aboutToShow.connect(self._fill_share_menu)
+        column.addWidget(self.photo_bar, 0, Qt.AlignmentFlag.AlignHCenter)
+
+
         # I filtri si accendono in pagine diverse: qui si vede sempre quali sono attivi.
         self.filter_label = styled_label("", muted="true")
         self.filter_label.setVisible(False)
@@ -365,43 +394,6 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
             lambda pos: self.row_menu().exec(self.single.mapToGlobal(pos)))
         self.content.addWidget(self.single)
         column.addWidget(self.content, 1)
-
-        # La barra sotto le foto, come quella dei grafici di ChartLibre: ordine, voto
-        # delle foto selezionate, rimozione e informazioni.
-        self.sort_bar = toolbar.PillBar()
-        self.sort_box = toolbar.SortBox(
-            [(KEYS.index(key), name) for key, name in COLUMNS if key in SORT_KEYS],
-            self.sort_bar)
-        self.sort_box.changed.connect(
-            lambda column, order: self.table.horizontalHeader().setSortIndicator(column, order))
-        self.sort_bar.add(self.sort_box)
-        self.build_quick_filters(self.sort_bar)  # WhatsApp, voto, dimensione, qualità, tutte
-        self.photo_bar = toolbar.PillBar()
-        self.rating_bar = sidebar.RatingBar()
-        self.rating_bar.chosen.connect(self.rate_selected)
-        self.photo_bar.add(self.rating_bar)
-
-        def squeeze_rating(compact: bool) -> None:
-            # Stretta: solo le icone (il nome resta nel suggerimento).
-            style = (Qt.ToolButtonStyle.ToolButtonIconOnly if compact
-                     else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            for btn in self.rating_bar.buttons.values():
-                btn.setToolButtonStyle(style)
-            self.rating_bar.setFixedWidth(120 if compact else 300)
-        self.photo_bar.separator()
-        self.remove_selected_btn = self.photo_bar.button(
-            "remove_selected", _("Remove selected…"), self.remove_selected)
-        self.photo_bar.button("sweep_discarded", _("Remove discarded photos…"),
-                              self.remove_discarded)
-        self.photo_bar.separator()
-        info_keys = QKeySequence("Ctrl+I")
-        self.info_btn = self.photo_bar.button(
-            "info", _("Information: EXIF and catalog fields ({0})").format(
-                info_keys.toString(QKeySequence.SequenceFormat.NativeText)), self.show_info)
-        self.bar_row = toolbar.BarRow([self.sort_bar, self.photo_bar])
-        self.bar_row.on_compact(squeeze_rating)
-        self.bar_row.on_compact(self.sort_box.compact)
-        column.addWidget(self.bar_row)
 
         self.status = styled_label("", muted="true")
         # Un messaggio lungo va a capo invece di allargare la finestra.
@@ -465,8 +457,11 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         self.src_edit.setText(saved.get("src", ""))
         self.template_edit.setText(saved.get("template") or core.DEFAULT_TEMPLATE)
         self.guide.setVisible(saved.get("guide") is not False)
-        self._technical_saved = saved.get("technical") is True
         self._hidden_columns = list(saved.get("hidden_columns") or [])
+        # Prima le colonne tecniche avevano un interruttore a parte, spento di solito:
+        # ora sono colonne come le altre, da nascondere finché non si scelgono.
+        if saved.get("technical", False) is False:
+            self._hidden_columns += [k for k in TECHNICAL_KEYS if k not in self._hidden_columns]
         for box, key in ((self.layout_box, "layout"), (self.undated_box, "undated")):
             index = box.findData(saved.get(key))
             if index >= 0:
@@ -479,32 +474,24 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
             "template": self.template_edit.text().strip(),
             "layout": self.layout_box.currentData(),
             "undated": self.undated_box.currentData(),
-            "technical": self.technical_action.isChecked(),
+            "technical": None,  # l'interruttore di prima: scelta già portata nelle colonne
             "hidden_columns": self._hidden_columns,
         }
         prefs.update("window", data)
 
-    def _show_technical(self, show: bool) -> None:
-        """Le colonne da mostrare: le tecniche con l'interruttore, le altre come scelto
-        nelle Preferenze (il nome del file resta sempre)."""
+    def _show_columns(self) -> None:
+        """Le colonne come scelte nelle Preferenze (il nome del file resta sempre)."""
         header = self.table.horizontalHeader()
         hidden = set(self._hidden_columns)
-        for key in TECHNICAL_KEYS:
-            column = KEYS.index(key)
-            self.table.setColumnHidden(column, not show or key in hidden)
-            if show and key not in hidden:
-                self.table.resizeColumnToContents(column)
         for column, key in enumerate(KEYS):
-            if key in NEVER_HIDDEN or key in TECHNICAL_KEYS or key == "rank":
+            if key in NEVER_HIDDEN or key == "rank":
                 continue
             self.table.setColumnHidden(column, key in hidden)
+            if key in TECHNICAL_KEYS and key not in hidden:
+                self.table.resizeColumnToContents(column)
         # Niente ordinamento su una colonna che non si vede: si torna alla data.
         if self.table.isColumnHidden(header.sortIndicatorSection()):
             header.setSortIndicator(DATE_COL, Qt.SortOrder.AscendingOrder)
-
-    def _technical_toggled(self, show: bool) -> None:
-        self._show_technical(show)
-        self._save_ui()
 
     def _show_step(self, key: str) -> None:
         index = next((i for i, step in enumerate(STEPS) if step[0] == key), None)
@@ -558,7 +545,6 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
     def open_preferences(self, page: str = "appearance") -> None:
         current = {
             "appearance": prefs.get("appearance"),
-            "technical": self.technical_action.isChecked(),
             "hidden_columns": list(self._hidden_columns),
             "guide": not self.guide.isHidden(),
             "quality": dict(self.quality),
@@ -587,18 +573,15 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
             self._apply_look(after["appearance"])
         self.quality = dict(after["quality"])
         prefs.update("quality", self.quality)
-        for spin, key in ((self.bad_spin, "bad"), (self.similar_spin, "similar")):
-            spin.setValue(self.quality[key])
-        self.bad_spin.valueChanged.emit(self.bad_spin.value())  # testo di «Escludi qualità…»
+        self.similar_spin.setValue(self.quality["similar"])
         self.conversion = {**self.conversion, **after["conversion"]}
         prefs.update("conversion", self.conversion)
         self.frames_check.blockSignals(True)
         self.frames_check.setChecked(self.conversion["extract_frames"])
         self.frames_check.blockSignals(False)
-        self.technical_action.setChecked(after["technical"])
         if after.get("hidden_columns") != before.get("hidden_columns"):
             self._hidden_columns = list(after.get("hidden_columns", []))
-            self._show_technical(self.technical_action.isChecked())  # applica le colonne
+            self._show_columns()  # applica le colonne
             self._save_ui()
         if after["cache"] != before["cache"]:
             prefs.update("cache", after["cache"])
@@ -629,7 +612,6 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         self.sidebar.refresh_icons()
         self.rating_bar.refresh_icons()
         self.photo_bar.refresh_icons()
-        self.sort_bar.refresh_icons()
         sidebar.refresh_glyphs(self)
         self.search_edit.refresh_icons()
         sidebar.refresh_tools(self)
