@@ -200,47 +200,68 @@ def denoise(image: Image.Image) -> Image.Image:
     return _rgb(cv2.fastNlMeansDenoisingColored(_bgr(image), None, 5, 5, 7, 21))
 
 
-MAX_KEYSTONE = 0.35  # oltre, le linee non sono verticali che «cadono»
+MAX_KEYSTONE = 0.45  # oltre, le linee non sono verticali che «cadono»
 MIN_KEYSTONE = 0.01
+VERTICAL = 20.0      # gradi: quanto può pendere una verticale che «cade»
+FIT = 0.8            # gradi: scarto ammesso da una linea al punto di fuga comune
+MIN_BOTTOM_SPAN = 0.25  # le verticali d'accordo devono coprire questa parte della larghezza
+MIN_AGREE = 0.3      # quota delle verticali che devono essere d'accordo
+MIN_INLIERS = 6      # e quante almeno
 
 
-def _lines(gray: np.ndarray) -> np.ndarray:
-    """Segmenti lunghi (x0, y0, x1, y1) della foto in grigio."""
+def _lines(gray: np.ndarray, part: int = 5, votes: int = 60) -> np.ndarray:
+    """Segmenti (x0, y0, x1, y1) lunghi almeno 1/`part` del lato corto della foto."""
     edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 50, 150)
     side = min(gray.shape)
-    lines = cv2.HoughLinesP(edges, 1, math.pi / 720, threshold=60,
-                            minLineLength=side // 5, maxLineGap=side // 60)
+    lines = cv2.HoughLinesP(edges, 1, math.pi / 720, threshold=votes,
+                            minLineLength=side // part, maxLineGap=side // 60)
     return np.zeros((0, 4)) if lines is None else np.asarray(lines, float).reshape(-1, 4)
 
 
 def keystone(image: Image.Image) -> tuple[float, float] | None:
     """Come convergono le verticali: x in alto = a * x in basso + b (frazioni della
-    larghezza). (1, 0) è una foto senza prospettiva; None se mancano linee."""
+    larghezza). (1, 0) è una foto senza prospettiva; None se mancano linee.
+
+    Le verticali vere di un palazzo puntano tutte allo stesso punto di fuga; rami,
+    bordi della strada e ombre no. Si prova ogni coppia delle linee più lunghe e si
+    tiene la retta su cui sta la maggior parte delle linee. Il peso è la radice della
+    lunghezza: un pennone lungo non vince da solo su tante finestre."""
     gray = cv2.cvtColor(_bgr(image), cv2.COLOR_BGR2GRAY)
     scale = WORK_SIDE / max(gray.shape)
     if scale < 1:
         gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     height, width = gray.shape
     bottoms, tops, weights = [], [], []
-    for x0, y0, x1, y1 in _lines(gray):
-        if abs(y1 - y0) < 1 or abs(math.degrees(math.atan2(x1 - x0, abs(y1 - y0)))) > 20:
+    for x0, y0, x1, y1 in _lines(gray, 10, 50):
+        if abs(y1 - y0) < 1 or abs(math.degrees(math.atan2(x1 - x0, abs(y1 - y0)))) > VERTICAL:
             continue  # solo linee quasi verticali
         slope = (x1 - x0) / (y1 - y0)  # dx per pixel di altezza
         top = x0 - slope * y0
-        bottom = top + slope * height
-        bottoms.append(bottom / width)
+        bottoms.append((top + slope * height) / width)
         tops.append(top / width)
-        weights.append(math.hypot(x1 - x0, y1 - y0))
-    if len(bottoms) < 3 or max(bottoms) - min(bottoms) < 0.25:
-        return None  # servono linee sparse nella foto, non un solo palo
-    bottoms, tops, weights = map(np.asarray, (bottoms, tops, weights))
-    keep = np.ones(len(bottoms), bool)
-    for _round in range(2):  # una volta, poi senza le linee che non tornano
-        a, b = np.polyfit(bottoms[keep], tops[keep], 1, w=weights[keep])
-        error = np.abs(a * bottoms + b - tops)
-        keep = error <= max(0.01, 2.5 * np.median(error[keep]))
-        if keep.sum() < 3:
-            return None
+        weights.append(math.sqrt(math.hypot(x1 - x0, y1 - y0)))
+    if len(bottoms) < 4:
+        return None
+    x, y, w = (np.asarray(v) for v in (bottoms, tops, weights))
+    # Scarto in frazioni di larghezza che corrisponde a FIT gradi su tutta l'altezza.
+    tolerance = math.tan(math.radians(FIT)) * height / width
+    best, inliers = 0.0, None
+    longest = np.argsort(w)[::-1][:120]
+    for n, i in enumerate(longest):
+        for j in longest[n + 1:]:
+            if abs(x[i] - x[j]) < MIN_BOTTOM_SPAN / 2:
+                continue  # due linee vicine non dicono dove converge la foto
+            a = (y[i] - y[j]) / (x[i] - x[j])
+            if abs(a - 1) > MAX_KEYSTONE:
+                continue
+            close = np.abs(y[i] + a * (x - x[i]) - y) <= tolerance
+            score = w[close].sum()
+            if score > best:
+                best, inliers = score, close
+    if inliers is None or inliers.sum() < MIN_INLIERS or best < MIN_AGREE * w.sum() \
+            or np.ptp(x[inliers]) < MIN_BOTTOM_SPAN:
+        return None
+    a, b = np.polyfit(x[inliers], y[inliers], 1, w=w[inliers])
     return float(a), float(b)
 
 

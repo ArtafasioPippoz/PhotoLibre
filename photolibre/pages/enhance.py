@@ -156,9 +156,11 @@ class EnhancePage(WindowPart):
             return
         rows = [row for row in map(self.catalog.row, ids) if row is not None]
         title = _("Rotate and perspective")
+        current = self._current_id()
+        start = next((n for n, row in enumerate(rows) if row["id"] == current), 0)
         try:
             dialog = GeometryDialog([(row["src_path"], row["rotation"] or 0) for row in rows],
-                                    self)
+                                    self, start)
         except Exception as exc:
             dialogs.error(self, title, str(exc))
             return

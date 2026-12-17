@@ -955,6 +955,64 @@ class EnhanceTest(unittest.TestCase):
             self.assertEqual(compared, [2])
             self.assertEqual(set(window.selected_ids()), set(ids.values()) | set(new))
 
+    def test_geometry_starts_from_current_photo(self) -> None:
+        """Ruota e prospettiva mostra per prima la foto corrente, non la prima
+        della selezione; sfogliando nel visore, la tabella segue la foto mostrata."""
+        from photolibre import geometry_dialog
+        from photolibre.pages import enhance
+        with Window() as window, tempfile.TemporaryDirectory() as tmp:
+            ids = self._library(window, tmp)
+            window.refresh_table()
+            last = window.photos.photo_id(window.table.rowCount() - 1)
+            window._select_ids(set(ids.values()), last)
+            shown = []
+
+            class Fake(geometry_dialog.GeometryDialog):
+                def exec(self):
+                    shown.append(self.photos[self.index][0])
+                    return 0
+            with mock.patch.object(enhance, "GeometryDialog", Fake):
+                window.adjust_geometry()
+            self.assertEqual(shown, [window.catalog.row(last)["src_path"]])
+            # Il visore: la foto mostrata diventa quella degli strumenti.
+            first = window.photos.photo_id(0)
+            window.table.selectionModel().clearSelection()
+            window.table.selectRow(0)
+            window._open_viewer_id(first)
+            window.viewer.step(1)
+            self.assertEqual(window.selected_ids(), [window.viewer.photo_id])
+            self.assertNotEqual(window.viewer.photo_id, first)
+            # Con più foto selezionate la selezione resta, cambia la corrente.
+            window._select_ids(set(ids.values()))
+            window.viewer.step(-1)
+            self.assertEqual(set(window.selected_ids()), set(ids.values()))
+            self.assertEqual(window._current_id(), first)
+            window.viewer.close()
+
+    def test_perspective_ignores_stray_lines(self) -> None:
+        """Le verticali di un palazzo puntano a un punto di fuga: un palo lungo e storto
+        o qualche ramo non decidono la correzione."""
+        import random
+        from PIL import Image, ImageDraw
+        from photolibre import tools
+        width, height = 1200, 900
+        image = Image.new("RGB", (width, height), (200, 210, 220))
+        draw = ImageDraw.Draw(image)
+        for bottom in range(300, 1000, 60):  # finestre corte di un palazzo (a = 0,85)
+            top = 600 + (bottom - 600) * 0.85
+            for start in (0.45, 0.7):
+                y0, y1 = height * start, height * (start + 0.15)
+                draw.line((top + (bottom - top) * y0 / height, y0,
+                           top + (bottom - top) * y1 / height, y1), fill="black", width=4)
+        draw.line((60, 880, 200, 20), fill="black", width=8)  # un pennone storto
+        rng = random.Random(3)
+        for _ in range(6):  # rami
+            x, y = rng.randrange(900, 1150), rng.randrange(0, 500)
+            draw.line((x, y, x + rng.randrange(-120, 120), y + 300), fill="black", width=3)
+        found = tools.keystone(image)
+        self.assertIsNotNone(found)
+        self.assertAlmostEqual(found[0], 0.85, delta=0.03)
+
     def test_corrections_into_library(self) -> None:
         from PIL import Image
         from photolibre import repository

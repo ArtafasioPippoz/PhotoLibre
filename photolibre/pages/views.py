@@ -509,6 +509,22 @@ class PhotoViews(WindowPart):
         self.viewer.activateWindow()
         self.viewer.show_photo(row_id, self.visible_ids())
 
+    def follow_viewer(self, row_id: int) -> None:
+        """La tabella segue la foto del visore: gli strumenti (Ruota, Correggi
+        prospettiva…) lavorano sulla foto che si sta guardando. Se è già tra le
+        selezionate, la selezione resta e cambia solo la foto corrente."""
+        r = self._row_of(row_id)
+        if r is None:
+            return
+        index = self.photos.index(r, 0)
+        model = self.table.selectionModel()
+        flag = QItemSelectionModel.SelectionFlag
+        if r in self._selected_rows():
+            model.setCurrentIndex(index, flag.NoUpdate)
+        else:  # selectRow aggiungerebbe con un tasto Maiuscole o Comando premuto
+            model.setCurrentIndex(index, flag.ClearAndSelect | flag.Rows)
+        self.table.scrollTo(index)
+
     def _flush_viewer(self) -> None:
         """Le regolazioni appena fatte nell'anteprima finiscono subito nel catalogo."""
         if self.viewer is not None and self.viewer.isVisible():

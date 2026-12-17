@@ -468,6 +468,7 @@ class PhotoViewer(QWidget):
         if row is None:
             return
         self.photo_id = photo_id
+        self.main.follow_viewer(photo_id)
         self.params = adjust.loads(row["edits"])
         self._stop_crop()
         self._load(row)

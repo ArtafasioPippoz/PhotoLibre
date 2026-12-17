@@ -39,12 +39,13 @@ def load(path: str, rotation: int = 0) -> Image.Image:
 
 
 class GeometryDialog(PhotoDialog):
-    def __init__(self, photos: list[tuple[str, int]], parent=None) -> None:
-        """photos: [(percorso, rotazione)], almeno una."""
+    def __init__(self, photos: list[tuple[str, int]], parent=None, start: int = 0) -> None:
+        """photos: [(percorso, rotazione)], almeno una; start: la foto da mostrare
+        per prima (quella corrente)."""
         super().__init__(parent, _("Rotate and perspective"), size=None)
         self.photos = list(photos)
-        self.index = 0
-        self.image = load(*self.photos[0])
+        self.index = max(0, min(len(self.photos) - 1, start))
+        self.image = load(*self.photos[self.index])
         self.sliders: dict[str, QSlider] = {}
         self.spins: dict[str, QDoubleSpinBox] = {}
         self.timer = QTimer(self, singleShot=True, interval=30)
@@ -132,7 +133,7 @@ class GeometryDialog(PhotoDialog):
         self.add_cancel()
         self.save = self.add_ok(_("Apply") if len(self.photos) == 1 else
                                 _("Apply to {0} photos").format(len(self.photos)))
-        self.show_photo(0)
+        self.show_photo(self.index)
 
     def show_photo(self, index: int) -> None:
         """Mostra nell'anteprima un'altra delle foto selezionate (i valori restano)."""
