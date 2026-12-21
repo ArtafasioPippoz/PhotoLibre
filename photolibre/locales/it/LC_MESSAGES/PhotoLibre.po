@@ -4331,3 +4331,57 @@ msgstr "Evidenzia persone"
 
 msgid "Apply to {0} photos"
 msgstr "Applica a {0} foto"
+
+msgid "Ascending"
+msgstr "Crescente"
+
+msgid "Descending"
+msgstr "Decrescente"
+
+msgid "Remove empty events"
+msgstr "Rimuovi eventi vuoti"
+
+msgid "Takes the events without photos off the list. It also happens when you quit PhotoLibre"
+msgstr "Toglie dall’elenco gli eventi senza foto. Succede anche quando esci da PhotoLibre"
+
+msgid "No empty events."
+msgstr "Nessun evento vuoto."
+
+msgid "Empty events removed: {0}."
+msgstr "Eventi vuoti rimossi: {0}."
+
+msgid "Check database"
+msgstr "Controlla database"
+
+msgid "Saves the preferences, closes this window and starts the check"
+msgstr "Salva le preferenze, chiude questa finestra e avvia il controllo"
+
+msgid "Database"
+msgstr "Database"
+
+msgid "Compacts the database, then compares it with the library folder: moved photos are found again (ratings, people and events stay), photos added to the folder enter the database, and you decide about the ones that no longer exist."
+msgstr "Compatta il database e poi lo confronta con la cartella della libreria: le foto spostate vengono ritrovate (voti, persone ed eventi restano), quelle aggiunte nella cartella entrano nel database, e su quelle che non esistono più decidi tu."
+
+msgid "Moved photos found again: {0}."
+msgstr "Foto spostate ritrovate: {0}."
+
+msgid "New photos added: {0}."
+msgstr "Foto nuove aggiunte: {0}."
+
+msgid "Photos that no longer exist: {0}."
+msgstr "Foto che non esistono più: {0}."
+
+msgid "Empty or changed files: {0} (see “Fix missing photos…”)."
+msgstr "File vuoti o modificati: {0} (vedi «Sistema le foto assenti…»)."
+
+msgid "Unreadable files: {0}."
+msgstr "File illeggibili: {0}."
+
+msgid "Database compacted: {0:.1f} MB freed."
+msgstr "Database compattato: {0:.1f} MB liberati."
+
+msgid "Checking the database…"
+msgstr "Controllo del database…"
+
+msgid "Checking"
+msgstr "Controllo"

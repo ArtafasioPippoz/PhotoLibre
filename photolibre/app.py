@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import signal
 import sys
+import traceback
 from itertools import product
 
 from PySide6.QtCore import QSize, Qt, QTimer
@@ -17,7 +18,8 @@ from PySide6.QtWidgets import (
 )
 
 from photolibre import (
-    about, core, dialogs, gallery, i18n, prefs, sidebar, tagging, themes, thumbs, toolbar,
+    about, core, dialogs, gallery, i18n, prefs, repository, sidebar, tagging, themes, thumbs,
+    toolbar,
 )
 from photolibre.cards import StepBar
 from photolibre.duplicates_view import DuplicatesView
@@ -322,12 +324,10 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
             self.photo_bar)
         self.sort_box.changed.connect(
             lambda column, order: self.table.horizontalHeader().setSortIndicator(column, order))
-        self.photo_bar.add(self.sort_box)
         self.photo_bar.separator()  # fin qui l'ordine, da qui i filtri
         self.build_quick_filters(self.photo_bar)  # WhatsApp, voto, dimensione, qualità, tutte
         self.photo_bar.separator()
         self.rating_bar = sidebar.RatingBar()
-        self.rating_bar.setFixedWidth(120)
         self.rating_bar.chosen.connect(self.rate_selected)
         self.photo_bar.add(self.rating_bar)
         self.photo_bar.separator()
@@ -343,7 +343,7 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         # «Apri con», con l'icona di condivisione: i programmi si cercano quando si apre.
         self.share_btn = self.photo_bar.menu("export", _("Open with"), [], lambda _v: None)
         self.share_btn.menu().aboutToShow.connect(self._fill_share_menu)
-        column.addWidget(self.photo_bar, 0, Qt.AlignmentFlag.AlignHCenter)
+        column.addWidget(toolbar.BarArea(self.photo_bar))
 
 
         # I filtri si accendono in pagine diverse: qui si vede sempre quali sono attivi.
@@ -563,6 +563,8 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         dialog.download_translator.connect(lambda: self.download_translator())
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.apply_preferences(current, dialog.values())
+            if dialog.check_wanted:
+                self.check_database()
 
     def apply_preferences(self, before: dict, after: dict) -> None:
         """Salva e applica subito quello che è cambiato."""
@@ -663,6 +665,11 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         if prefs.get("cache").get("clear_on_exit"):  # scelto in Preferenze → Spazio su disco
             thumbs.disk.clear()
         if self.catalog:
+            try:
+                repository.drop_empty_events(self.catalog)
+                repository.vacuum(self.catalog)
+            except Exception:  # la pulizia non deve impedire di uscire
+                traceback.print_exc()
             self.catalog.close()
         super().closeEvent(event)
 

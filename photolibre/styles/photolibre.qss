@@ -69,9 +69,6 @@ QFrame#segmented QToolButton {
   padding: 3px 12px;
   min-height: 18px;
 }
-QFrame#segmented QToolButton#rating {
-  padding: 3px 4px;
-}
 QFrame#segmented QPushButton:hover,
 QFrame#segmented QToolButton:hover {
   background: rgba(@SHADOW_RGB@, 0.06);
@@ -89,6 +86,20 @@ QFrame#segmented QToolButton:focus {
 QFrame#segmented QPushButton:disabled,
 QFrame#segmented QToolButton:disabled {
   color: palette(mid);
+}
+
+/* I voti (sidebar.RatingBar): tre icone separate, accese con il colore dell'accento. */
+QFrame#ratingBar QToolButton#rating {
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  padding: 0;
+}
+QFrame#ratingBar QToolButton#rating:hover {
+  background: rgba(@SHADOW_RGB@, 0.07);
+}
+QFrame#ratingBar QToolButton#rating:checked {
+  background: rgba(@ACCENT_RGB@, 0.22);
 }
 
 /* La barra sopra le foto (toolbar.PillBar), come la pillola dei grafici di ChartLibre:

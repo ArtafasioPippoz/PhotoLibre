@@ -26,6 +26,7 @@ AMBER = "#E8930C"
 RED = "#D93025"
 GREEN = "#2e9e4f"
 ACCENTS = (BLUE, AMBER, RED, GREEN)
+WHATSAPP = "#35bd69"
 
 #: Un riempimento leggero, grigio: si legge sul tema chiaro e su quello scuro.
 _FILL = 'fill="#808080" fill-opacity=".25"'
@@ -111,7 +112,8 @@ ICONS: dict[str, str] = {
     "refresh": f'<path d="M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9"/><g stroke="{BLUE}" stroke-width="2.2"><path d="M18.5 2.5v4.6h-4.6M5.5 21.5v-4.6h4.6"/></g>',
     "check": f'<path d="M4.5 12.5l5 5 10-11" stroke="{GREEN}" stroke-width="2.6"/>',
     "pin": f'<path d="M12 21.5s-7-6.1-7-11.5a7 7 0 0 1 14 0c0 5.4-7 11.5-7 11.5z"/><circle cx="12" cy="10" r="2.6" fill="{RED}" stroke="{RED}"/>',
-    "chat": f'<path d="M4 19.5l1.3-3.9A8.5 8.5 0 1 1 8.4 19z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 .8a4 4 0 0 1-1.8-1.8l.8-1-1-2z" fill="{GREEN}" stroke="{GREEN}" stroke-width="1"/>',
+    # il fumetto verde di WhatsApp con la cornetta (colore fisso: si riconosce da quello)
+    "whatsapp": f'<path d="M3 21l1.4-4.8a9.2 9.2 0 1 1 3.4 3.4z" stroke="{WHATSAPP}" stroke-width="2"/><path d="M8.7 7.4c.4-.4 1.2-.5 1.4.1l.9 2.1c.1.3 0 .6-.7 1.3.9 1.7 2.1 2.9 3.8 3.7.7-.8.9-1.1 1.3-.9l2 1c.4.2.4.9 0 1.6-.6 1-2 1.3-3.2 1-3.1-.9-5.5-3.4-6.4-6.1-.4-1.400.1-3 .9-3.800z" fill="{WHATSAPP}" stroke="none"/>',
     "history": f'<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 3.5v4.5h4.5" stroke="{BLUE}" stroke-width="2.2"/><path d="M12 7.5V12l3 2" stroke="{BLUE}"/>',
     # un riquadro piccolo che diventa grande
     "info": '<circle cx="12" cy="12" r="9"/><path d="M12 10.5v6.5" stroke-width="2.2"/><path d="M12 7.2v.1" stroke-width="2.8"/>',

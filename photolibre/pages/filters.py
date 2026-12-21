@@ -429,8 +429,8 @@ class FiltersPage(WindowPart):
 
     def build_quick_filters(self, bar: toolbar.PillBar) -> None:
         """I filtri veloci nella barra sopra le foto: WhatsApp, voto, dimensione, qualità e
-        «Mostra tutto». Sono scorciatoie: gli altri filtri sono nel pannello Filtri."""
-        self.quick_whatsapp = bar.toggle("chat", _("WhatsApp photos only"),
+        luogo, evento e «Mostra tutto». Sono scorciatoie: gli altri filtri sono nel pannello Filtri."""
+        self.quick_whatsapp = bar.toggle("whatsapp", _("WhatsApp photos only"),
                                          self.whatsapp_check.setChecked)
         self.whatsapp_check.toggled.connect(self.quick_whatsapp.setChecked)
         self.quick_rating = bar.menu("filter", _("Rating"), [
@@ -448,8 +448,28 @@ class FiltersPage(WindowPart):
             (_("All"), None), (_("Below the red limit"), "below"),
             (_("Above the yellow limit"), "above"),
         ], self._quick_quality)
-        bar.separator()
+        self.quick_place = self._box_menu(bar, "pin", _("Place"), self.city_box)
+        self.quick_event = self._box_menu(bar, "calendar", _("Event"), self.event_box)
         bar.button("show_all", _("Show all photos"), self.show_all)
+
+    def _box_menu(self, bar: toolbar.PillBar, key: str, tip: str, box: QComboBox):
+        """Un pulsante la cui tendina ripete le voci di una casella del pannello Filtri,
+        lette quando si apre."""
+        button = bar.menu(key, tip, [], lambda _value: None)
+        menu = button.menu()
+        menu.setStyleSheet("QMenu { menu-scrollable: 1; }")  # gli elenchi lunghi scorrono
+
+        def fill() -> None:
+            menu.clear()
+            for index in range(box.count()):
+                action = menu.addAction(box.itemText(index).replace("&", "&&"))
+                action.setCheckable(True)
+                action.setChecked(index == box.currentIndex())
+                action.triggered.connect(
+                    lambda _checked=False, i=index: box.setCurrentIndex(i))
+
+        menu.aboutToShow.connect(fill)
+        return button
 
     def _quick_rating(self, value) -> None:
         self.rating_box.setCurrentIndex(0 if value is None else self.rating_box.findData(value))

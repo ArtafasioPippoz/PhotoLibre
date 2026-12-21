@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import sqlite3
+import unicodedata
 from pathlib import Path
 from typing import Callable
 
@@ -494,6 +495,197 @@ def fix_absent(catalog: core.Catalog, ids: list[int], progress: Progress = None)
             count["failed"] += 1
             print(_("Not repaired {0}: {1}").format(path, exc))
     _repair_groups(catalog, groups)
+    return count
+
+
+# ----------------------------------------------------------------------
+# Controllo del database
+# ----------------------------------------------------------------------
+
+def vacuum(catalog: core.Catalog) -> int:
+    """Compatta il database (VACUUM) e svuota il WAL. Ritorna i byte liberati."""
+    def size() -> int:
+        files = (catalog.db_path, Path(f"{catalog.db_path}-wal"))
+        return sum(f.stat().st_size for f in files if f.exists())
+
+    catalog.commit()
+    before = size()
+    catalog.conn.execute("VACUUM")
+    catalog.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+    return max(0, before - size())
+
+
+def _same_name(name: str) -> str:
+    """Un nome di file o un percorso da confrontare: il Mac scrive gli accenti in due
+    modi diversi."""
+    return unicodedata.normalize("NFC", name)
+
+
+def _unlisted_images(catalog: core.Catalog, root: Path, rows: list,
+                     progress: Progress) -> list[Path] | None:
+    """Le immagini nella cartella della libreria che il catalogo non ha; None se fermata.
+    Restano fuori le cartelle nascoste (con il cestino) e la quarantena."""
+    files = core.find_images(root, progress)
+    if progress and progress(0, 0, "") is False:
+        return None
+    listed = {_same_name(r["src_path"]) for r in rows}
+    aside = {"Quarantine", "Quarantena", QUARANTINE}
+    found = []
+    for path in files:
+        parts = path.relative_to(root).parts
+        if (_same_name(str(path)) not in listed and parts[0] not in aside
+                and not any(part.startswith(".") for part in parts)):
+            found.append(path)
+    if found:  # lo stesso file scritto in altro modo (maiuscole) non è nuovo
+        on_disk = {_same_name(str(p)) for p in files}
+        known = set()
+        for row in rows:
+            if _same_name(row["src_path"]) not in on_disk:
+                try:
+                    info = os.stat(row["src_path"])
+                    known.add((info.st_dev, info.st_ino))
+                except OSError:
+                    pass
+        if known:
+            found = [p for p in found
+                     if (p.stat().st_dev, p.stat().st_ino) not in known]
+    return found
+
+
+def _match_moved(catalog: core.Catalog, missing: list, new: list[Path],
+                 progress: Progress) -> dict[int, Path]:
+    """Quali foto mancanti sono tra i file nuovi (spostate o rinominate): id -> file.
+    Prima per contenuto (sha256); per le foto senza impronta, per nome e dimensione o,
+    se ce n'è una sola, per data di scatto, fotocamera e misure."""
+    by_size: dict[int, list[Path]] = {}
+    for path in new:
+        by_size.setdefault(path.stat().st_size, []).append(path)
+    shas = {r[0]: r[1] for r in catalog.conn.execute(
+        "SELECT p.id, v.sha256 FROM photos p JOIN visual v ON v.photo_id = p.id "
+        "WHERE v.sha256 IS NOT NULL AND v.sha_size = p.size_bytes")}
+    hashes: dict[Path, str] = {}
+    matched: dict[int, Path] = {}
+    taken: set[Path] = set()
+
+    def free(row) -> list[Path]:
+        return [p for p in by_size.get(row["size_bytes"] or -1, []) if p not in taken]
+
+    def same_file_name(row, path: Path) -> bool:
+        return _same_name(path.name).casefold() == _same_name(row["file_name"]).casefold()
+
+    def take(row, path: Path) -> None:
+        matched[row["id"]] = path
+        taken.add(path)
+
+    unsigned = []
+    for i, row in enumerate(missing, 1):
+        if progress and progress(i, len(missing), row["file_name"]) is False:
+            return matched
+        sha = row["sha256"] or shas.get(row["id"])
+        if not sha:
+            unsigned.append(row)
+            continue
+        for path in sorted(free(row), key=lambda p: not same_file_name(row, p)):
+            try:
+                if path not in hashes:
+                    hashes[path] = file_hash(path)
+            except OSError:
+                continue
+            if hashes[path] == sha:
+                take(row, path)
+                break
+    for row in unsigned:
+        likely = []
+        for path in free(row):
+            try:
+                photo = core.read_photo(path)
+            except Exception:
+                continue
+            exif = row["date_source"] == "EXIF"
+            same_shot = (exif and photo.date_source == "EXIF"
+                         and photo.date_taken.isoformat(sep=" ") == row["date_taken"]
+                         and photo.camera_model == row["camera_model"]
+                         and (photo.width, photo.height) == (row["width"], row["height"]))
+            if same_file_name(row, path) and (same_shot or not exif):
+                likely = [path]
+                break
+            if same_shot:
+                likely.append(path)
+        if len(likely) == 1:
+            take(row, likely[0])
+    return matched
+
+
+def check_database(catalog: core.Catalog, progress: Progress = None) -> dict:
+    """Compatta il database e lo confronta con la cartella della libreria: le foto
+    spostate cambiano percorso (voti, volti ed eventi restano), quelle nuove entrano
+    dove sono. Nessun file viene toccato.
+
+    Ritorna: freed (byte), moved, added, failed, missing (id delle foto il cui file non
+    c'è più: restano nel catalogo, decide l'utente), changed (file vuoti o di altra
+    dimensione), stopped.
+    """
+    root = root_of(catalog)
+    count = {"freed": 0, "moved": 0, "added": 0, "failed": 0, "missing": [],
+             "changed": 0, "stopped": False}
+    try:
+        count["freed"] = vacuum(catalog)
+    except sqlite3.OperationalError as exc:  # catalogo occupato: il resto si fa lo stesso
+        print(exc)
+    rows = catalog.conn.execute(
+        "SELECT id, src_path, file_name, size_bytes, width, height, date_taken, "
+        "date_source, camera_model, sha256 FROM photos").fetchall()
+    missing = []
+    for row in rows:
+        try:
+            size = os.stat(row["src_path"]).st_size
+        except (FileNotFoundError, NotADirectoryError):
+            path = Path(row["src_path"])
+            if not path.with_name(f".{path.name}.icloud").exists():  # solo nel cloud
+                missing.append(row)
+            continue
+        except OSError:
+            continue  # non leggibile ora: non vuol dire che non ci sia più
+        if size <= 0 or (row["size_bytes"] and size != row["size_bytes"]):
+            count["changed"] += 1
+    new = _unlisted_images(catalog, root, rows, progress)
+    if new is None:
+        count["stopped"] = True
+        return count
+    moved = _match_moved(catalog, missing, new, progress)
+    for row_id, path in moved.items():
+        with catalog.conn:
+            catalog.conn.execute(
+                "UPDATE photos SET src_path=?, src_dir=?, file_name=?, dest_folder=? "
+                "WHERE id=?", (str(path), str(root), path.name,
+                               path.parent.relative_to(root).as_posix(), row_id))
+        count["moved"] += 1
+    count["missing"] = [r["id"] for r in missing if r["id"] not in moved]
+    taken = set(moved.values())
+    new = [p for p in new if p not in taken]
+    for start in range(0, len(new), BATCH):
+        photos = []
+        for i, path in enumerate(new[start:start + BATCH], start + 1):
+            if progress and progress(i, len(new), path.name) is False:
+                count["stopped"] = True
+                break
+            try:
+                photos.append((core.read_photo(path), file_hash(path)))
+            except Exception as exc:
+                count["failed"] += 1
+                print(_("Skipped {0}: {1}").format(path, exc))
+        core.geocode([photo for photo, _sha in photos])
+        with catalog.conn:
+            for photo, sha in photos:
+                catalog.save_photo(photo, root)
+                catalog.conn.execute(
+                    "UPDATE photos SET sha256=?, dest_folder=?, status='importata', "
+                    "processed_at=? WHERE src_path=?",
+                    (sha, photo.src_path.parent.relative_to(root).as_posix(),
+                     dt.datetime.now().isoformat(timespec="seconds"), str(photo.src_path)))
+                count["added"] += 1
+        if count["stopped"]:
+            break
     return count
 
 

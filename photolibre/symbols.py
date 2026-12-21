@@ -13,13 +13,13 @@ from functools import lru_cache
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 
-#: La chiave di SVG.ICONS -> il nome del simbolo di macOS.
+#: La chiave di SVG.ICONS -> il nome del simbolo di macOS. Mancano apposta «whatsapp»
+#: (il suo marchio verde) e le frecce dell'ordine (con le righe e la freccia blu).
 NAMES = {
     "ai": "sparkles",
     "appearance": "paintpalette",
     "blur": "aqi.medium",
     "calendar": "calendar",
-    "chat": "message",
     "check": "checkmark",
     "chevron_left": "chevron.left",
     "chevron_right": "chevron.right",
@@ -57,8 +57,6 @@ NAMES = {
     "settings": "gearshape",
     "show_all": "square.grid.2x2",
     "size": "arrow.up.left.and.arrow.down.right",
-    "sort_down": "arrow.down",
-    "sort_up": "arrow.up",
     "straighten": "level",
     "sweep_discarded": "xmark.bin",
     "tag": "tag",
@@ -116,7 +114,7 @@ def pixmap(name: str, colour: str, size: int, scale: int,
     """Il simbolo `name` nel colore `colour`, in un quadrato di `size` punti (a `scale`
     pixel per punto), centrato. `bold`: tratto più pieno, per i simboli piccoli sui
     riquadri colorati. None se non si può: si usa l'SVG."""
-    if not enabled:
+    if not enabled or not name:  # senza nome: la chiave ha solo il suo SVG
         return None
     side = size * scale
     # Il simbolo occupa circa l'80 % del quadrato, come le icone SVG accanto.

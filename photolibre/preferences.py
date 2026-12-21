@@ -86,6 +86,7 @@ class PreferencesDialog(PhotoDialog):
         """current: {"appearance", "guide", "quality", "conversion", "ai",
         "cache", "editing", "faces"}."""
         super().__init__(parent, _("Preferences"), size="medium")
+        self.check_wanted = False  # «Controlla database»: parte chiuse le preferenze
         self.root_layout.setSpacing(12)
         row = QHBoxLayout()
         row.setSpacing(16)
@@ -386,6 +387,19 @@ class PreferencesDialog(PhotoDialog):
             "With the translator (about {0} MB) a sentence typed in Italian is translated in "
             "full; without it only common words are.").format(translate.MEGABYTES)))
         self._show_translator()
+
+        self.check_btn = sidebar.button(
+            _("Check database"), self._check_database,
+            _("Saves the preferences, closes this window and starts the check"))
+        form.addRow(_("Database"), self.check_btn)
+        form.addRow(_muted(_(
+            "Compacts the database, then compares it with the library folder: moved photos "
+            "are found again (ratings, people and events stay), photos added to the folder "
+            "enter the database, and you decide about the ones that no longer exist.")))
+
+    def _check_database(self) -> None:
+        self.check_wanted = True
+        self.accept()
 
     def _show_translator(self) -> None:
         ready = translate.available()

@@ -379,7 +379,7 @@ class PhotoViewer(QWidget):
         top.addWidget(self.histogram)
         self.rating_bar = sidebar.RatingBar()
         self.rating_bar.chosen.connect(self.rate)
-        top.addWidget(self.rating_bar)
+        top.addWidget(self.rating_bar, 0, Qt.AlignmentFlag.AlignHCenter)
         right.addLayout(top)
         right.addWidget(self._controls(), 1)
 

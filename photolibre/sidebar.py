@@ -118,13 +118,16 @@ class Segmented(QFrame):
 
 
 class RatingBar(Segmented):
-    """Tre pulsanti a segmenti con la sola icona, Bella, Rivedi e Scarta (il nome è nel
-    suggerimento); un secondo clic toglie il voto."""
+    """Tre icone separate, Bella, Rivedi e Scarta (il nome è nel suggerimento), accese o
+    spente; un secondo clic toglie il voto."""
 
     chosen = Signal(object)  # il voto, o None
 
     def __init__(self) -> None:
         super().__init__(exclusive=False)
+        self.setObjectName("ratingBar")  # senza il binario grigio dei segmenti
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self._row.setContentsMargins(0, 0, 0, 0)
         self.buttons: dict[str, QToolButton] = {}
         for rating, (_unused, name, *_unused) in RATINGS.items():
             btn = QToolButton()
@@ -132,12 +135,12 @@ class RatingBar(Segmented):
             btn.setText(name)
             btn.setAccessibleName(name)
             btn.setToolTip(_("{0}  ({1}); click again to remove the rating").format(name, rating_hint(rating)))
-            btn.setIconSize(QSize(16, 16))
+            btn.setIconSize(QSize(18, 18))
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            btn.setFixedSize(28, 28)
             btn.clicked.connect(lambda on, r=rating: self.chosen.emit(r if on else None))
             self.buttons[rating] = btn
-            self.add(btn, 1)
+            self.add(btn)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # i tasti B, V, S (o Canc) bastano
         self.refresh_icons()
 

@@ -42,13 +42,19 @@ class EventsPage(WindowPart):
             _("Takes the events chosen in the album (one, or more with ⌘ or Shift) away "
               "from all their photos: they go back to their normal folder, no photo is "
               "deleted"), quiet=True)
+        # Gli eventi senza foto non hanno copertina: nell'album non si vedono.
+        self.empty_events_button = sidebar.button(
+            _("Remove empty events"), self.remove_empty_events,
+            _("Takes the events without photos off the list. It also happens when you "
+              "quit PhotoLibre"), quiet=True)
         # «Cerca evento»: sopra le copertine, per trovarne una tra tante.
         self.event_search = QLineEdit()
         self.event_search.setPlaceholderText(_("Search event"))
         self.event_search.setClearButtonEnabled(True)
         self.event_search.setToolTip(_("Shows only the events with these words in the name"))
         self.event_search.textChanged.connect(self.event_covers.search)
-        panel.section(_("Album"), self.event_search, self.event_covers, self.dissolve_button)
+        panel.section(_("Album"), self.event_search, self.event_covers, self.dissolve_button,
+                      self.empty_events_button)
         # Da cosa dedurre gli eventi intelligenti: caselle che restano nelle preferenze.
         window = prefs.load().get("window", {})
         # Si ricordano le caselle tolte: una fonte nuova nasce spuntata.
@@ -312,6 +318,22 @@ class EventsPage(WindowPart):
             message += " " + _("Not dissolved, some photos could not be moved: {0}.").format(
                 ", ".join(kept))
         self.status.setText(message)
+
+    def remove_empty_events(self) -> None:
+        """Toglie dall'elenco gli eventi rimasti senza foto."""
+        if self._job_running() or not self._src():
+            return
+        try:
+            names = repository.drop_empty_events(self.catalog)
+        except Exception as exc:
+            dialogs.error(self, _("Events"), str(exc))
+            return
+        if not names:
+            self.status.setText(_("No empty events."))
+            return
+        self.refresh_table()
+        self.status.setText(_("Empty events removed: {0}.").format(
+            ", ".join(names[:6]) + ("…" if len(names) > 6 else "")))
 
     def remove_from_event(self) -> None:
         """Toglie l'evento alle foto selezionate (dal menu del tasto destro): tornano

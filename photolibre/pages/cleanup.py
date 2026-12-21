@@ -163,6 +163,10 @@ class CleanupPage(WindowPart):
             self.status.setText(_("No missing photos: every file is in place."))
             self._show_cloud(self.catalog.rows(self._root()))
             return
+        self._fix_missing(ids)
+
+    def _fix_missing(self, ids: list[int]) -> None:
+        """Chiede e poi ripara le foto mancanti `ids`."""
         if not self._queued and self._ask(
                 _("Missing photos"),
                 _("{0} photos have a missing or empty file.").format(len(ids)),
@@ -187,6 +191,40 @@ class CleanupPage(WindowPart):
         self._start_job(_("Checking photos…"), _("Recovering"),
                         lambda catalog, tick: repository.fix_absent(catalog, ids, tick),
                         finished)
+
+    def check_database(self) -> None:
+        """Preferenze → Controlla database (repository.check_database)."""
+        if self._enqueue(_("Check database"), self.check_database) or not self._src():
+            return
+        self._close_viewer()
+
+        def finished(result, stopped, error) -> None:
+            self.refresh_table()
+            if error:
+                dialogs.error(self, _("Check database"), str(error))
+                return
+            if result is None:
+                return
+            lines = [_("Moved photos found again: {0}.").format(result["moved"]),
+                     _("New photos added: {0}.").format(result["added"]),
+                     _("Photos that no longer exist: {0}.").format(len(result["missing"]))]
+            if result["changed"]:
+                lines.append(_("Empty or changed files: {0} (see “Fix missing photos…”).")
+                             .format(result["changed"]))
+            if result["failed"]:
+                lines.append(_("Unreadable files: {0}.").format(result["failed"]))
+            lines.append(_("Database compacted: {0:.1f} MB freed.")
+                         .format(result["freed"] / 1024 / 1024))
+            text = "\n".join(lines)
+            if stopped or result["stopped"]:
+                text = _("Stopped. {0}").format(text)
+            self.status.setText(text.replace("\n", " "))
+            dialogs.inform(self, _("Check database"), text)
+            if result["missing"] and not (stopped or result["stopped"]):
+                self._fix_missing(result["missing"])
+
+        self._start_job(_("Checking the database…"), _("Checking"),
+                        repository.check_database, finished)
 
     def _undo(self, batch: str) -> None:
         self._close_viewer()
