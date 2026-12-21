@@ -235,6 +235,10 @@ class SmartEventsTest(unittest.TestCase):
                                                      "Riccione 2023"])
         sea = found[1]["ids"] + found[2]["ids"]
         dialog = SmartEventsDialog(found, {r["id"]: ("", 0) for r in p.rows})
+        # Una finestra propria e la selezione azzerata: così il test non dipende da
+        # quello che i test precedenti hanno lasciato con il fuoco e le selezioni.
+        dialog.show()
+        dialog.table.clearSelection()
         dialog.table.item(1, 0).setText("Vacanza al mare")  # nome scritto prima di unire
         dialog.table.item(0, 0).setCheckState(Qt.CheckState.Unchecked)
         model = dialog.table.selectionModel()
