@@ -18,6 +18,7 @@ import pillow_heif
 
 from photolibre import adjust, convert, priority
 from photolibre.i18n import _
+from photolibre.logger import applogger
 
 pillow_heif.register_heif_opener()
 
@@ -1023,7 +1024,7 @@ def tag_all(catalog: Catalog, src: Path, only_missing: bool,
                 done += 1
             except Exception as exc:
                 failed += 1
-                print(_("Tagging failed for {0}: {1}").format(row['src_path'], exc))
+                applogger.warning(_("Tagging failed for {0}: {1}").format(row['src_path'], exc))
                 if done == 0 and failed >= 5:
                     raise  # nessuna riuscita: è il modello, non le singole foto
     finally:
@@ -1053,7 +1054,7 @@ def check_rotations(catalog: Catalog, src: Path, only_missing: bool,
                 proposed += bool(degrees)
             except Exception as exc:
                 failed += 1
-                print(_("Rotation check failed for {0}: {1}").format(row['src_path'], exc))
+                applogger.warning(_("Rotation check failed for {0}: {1}").format(row['src_path'], exc))
                 if done == 0 and failed >= 5:
                     raise
     finally:
@@ -1153,7 +1154,7 @@ def analyze_images(catalog: Catalog, src: Path, only_missing: bool,
                 continue
             if result[0] == "errore":
                 failed += 1
-                print(_("Analysis failed for {0}: {1}").format(row['src_path'], result[1]))
+                applogger.warning(_("Analysis failed for {0}: {1}").format(row['src_path'], result[1]))
                 # Cinque errori veri di fila all'inizio: il problema è altrove (modello…).
                 if done == 0 and not pending and failed - absent >= 5:
                     raise result[1]
@@ -1228,7 +1229,7 @@ def rescore_quality(catalog: Catalog, src: Path,
             result = future.result()
             if isinstance(result, Exception):
                 failed += 1
-                print(_("Analysis failed for {0}: {1}").format(row["src_path"], result))
+                applogger.warning(_("Analysis failed for {0}: {1}").format(row["src_path"], result))
                 continue
             pending.append((row["id"], result))
             done += 1
@@ -1281,7 +1282,7 @@ def find_duplicates(catalog: Catalog, src: Path,
                 catalog.commit()
             except OSError as exc:
                 unreadable += 1
-                print(_("Unreadable {0}: {1}").format(row['src_path'], exc))
+                applogger.warning(_("Unreadable {0}: {1}").format(row['src_path'], exc))
     finally:
         catalog.commit()
 
@@ -1353,7 +1354,7 @@ def _translate_query(query) -> None:
     try:
         english = translate.english(query.text)
     except Exception as exc:  # modello rovinato: resta il dizionario
-        print(_("Translation failed: {0}").format(exc))
+        applogger.warning(_("Translation failed: {0}").format(exc))
         return
     if english and english.casefold() != query.text.casefold():
         query.english = english
@@ -1420,7 +1421,7 @@ def _detect_faces(catalog: Catalog, rows: list, progress=None,
             found += len(result)
         except Exception as exc:
             failed += 1
-            print(_("Face search failed for {0}: {1}").format(row['src_path'], exc))
+            applogger.warning(_("Face search failed for {0}: {1}").format(row['src_path'], exc))
             if done == 0 and failed >= 5:
                 raise
     return done, found, failed
@@ -1632,5 +1633,5 @@ def convert_selected(catalog: Catalog, src: Path, row_ids: list[int], dest: Path
                                                          row["rotation"] or 0, edits)
         except Exception as exc:
             count["failed"] += 1
-            print(_("Conversion failed for {0}: {1}").format(source, exc))
+            applogger.warning(_("Conversion failed for {0}: {1}").format(source, exc))
     return count

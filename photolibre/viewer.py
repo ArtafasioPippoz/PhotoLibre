@@ -25,6 +25,7 @@ from photolibre import adjust, labels, openwith, sidebar
 from photolibre import tools
 from photolibre.i18n import _
 from photolibre import dialogs
+from photolibre.logger import applogger
 
 PREVIEW_SIDE = 1600
 PANEL_WIDTH = 300
@@ -273,7 +274,7 @@ class _Render(QRunnable):
             width = result.shape[1] * full_width / source.width
             signals.done.emit(request, to_qimage(np.ascontiguousarray(result)), counts, width)
         except Exception as exc:  # per esempio memoria insufficiente
-            print(_("Adjustment failed: {0}").format(exc))
+            applogger.warning(_("Adjustment failed: {0}").format(exc))
             signals.done.emit(request, None, None, 0.0)
 
 

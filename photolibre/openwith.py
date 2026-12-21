@@ -16,6 +16,7 @@ from PySide6.QtCore import QFileInfo
 from PySide6.QtWidgets import QFileDialog, QFileIconProvider, QMenu, QWidget
 from photolibre.i18n import _
 from photolibre import dialogs
+from photolibre.logger import applogger
 
 SYSTEM = platform.system()
 MANY = 20  # oltre questo numero di file si chiede conferma
@@ -50,7 +51,7 @@ def applications(path: str) -> tuple[str, list[str]]:
             ["osascript", "-l", "JavaScript", "-e", _LIST_APPS, path],
             capture_output=True, text=True, timeout=15, check=True).stdout
     except (OSError, subprocess.SubprocessError) as exc:
-        print(_("Application list not available: {0}").format(exc))
+        applogger.warning(_("Application list not available: {0}").format(exc))
         return "", []
     default, *found = out.rstrip("\n").split("\n")
     best: dict[str, str] = {}

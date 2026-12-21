@@ -12,6 +12,7 @@ from functools import lru_cache
 
 from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from photolibre.logger import applogger
 
 #: La chiave di SVG.ICONS -> il nome del simbolo di macOS. Mancano apposta «whatsapp»
 #: (il suo marchio verde) e le frecce dell'ordine (con le righe e la freccia blu).
@@ -79,7 +80,7 @@ def _appkit():
     try:
         import AppKit  # type: ignore[import-not-found]
     except ImportError:
-        print("SF Symbols: pyobjc manca, restano le icone SVG "
+        applogger.info("SF Symbols: pyobjc manca, restano le icone SVG "
               "(pip install pyobjc-framework-Cocoa)")
         return None
     return AppKit
@@ -94,7 +95,7 @@ def _mask(name: str, pixels: int, bold: bool = False) -> QImage | None:
     try:
         image = appkit.NSImage.imageWithSystemSymbolName_accessibilityDescription_(name, None)
         if image is None:
-            print(f"SF Symbols: simbolo sconosciuto {name!r}, resta l'icona SVG")
+            applogger.info(f"SF Symbols: simbolo sconosciuto {name!r}, resta l'icona SVG")
             return None
         config = appkit.NSImageSymbolConfiguration.configurationWithPointSize_weight_scale_(
             float(pixels), appkit.NSFontWeightSemibold if bold else appkit.NSFontWeightRegular,
@@ -105,7 +106,7 @@ def _mask(name: str, pixels: int, bold: bool = False) -> QImage | None:
         result = QImage.fromData(bytes(png))
         return None if result.isNull() else result
     except Exception as exc:  # un simbolo che non si disegna non deve fermare l'app
-        print(f"SF Symbols: {name!r} non disegnato ({exc}), resta l'icona SVG")
+        applogger.info(f"SF Symbols: {name!r} non disegnato ({exc}), resta l'icona SVG")
         return None
 
 

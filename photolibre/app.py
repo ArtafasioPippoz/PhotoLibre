@@ -36,6 +36,7 @@ from photolibre.pages.library import LibraryPage
 from photolibre.pages.people import PeoplePage
 from photolibre.pages.views import PhotoViews
 from photolibre.people_panel import PeoplePanel
+from photolibre.logger import AppLogger
 from photolibre.preferences import PreferencesDialog
 from photolibre.viewer import PhotoViewer
 from photolibre.window_shared import (
@@ -677,6 +678,7 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
 
 def run() -> int:
     app = QApplication(sys.argv)
+    AppLogger.install_hooks()  # eccezioni non gestite e avvisi di Qt finiscono nel registro
     i18n.install_qt_translations(app)  # i pulsanti standard: Sì, No, Annulla…
     look = prefs.get("appearance")
     themes.apply(app, look["style"], look["theme"])

@@ -10,6 +10,7 @@ import copy
 import json
 import os
 from pathlib import Path
+from photolibre.logger import applogger
 
 #: La cartella del programma: con un file PORTABLE dentro (le versioni portable, per
 #: esempio su una chiavetta USB) preferenze e cache restano lì, in `data`.
@@ -95,7 +96,7 @@ def load() -> dict:
         try:
             _write(data)
         except OSError as exc:
-            print(f"Cannot create {PATH}: {exc}")
+            applogger.warning(f"Cannot create {PATH}: {exc}")
     return data
 
 
@@ -121,4 +122,4 @@ def update(section: str, values: dict) -> None:
     try:
         _write(data)
     except OSError as exc:
-        print(f"Cannot save {PATH}: {exc}")
+        applogger.warning(f"Cannot save {PATH}: {exc}")

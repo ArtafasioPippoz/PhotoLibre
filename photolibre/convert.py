@@ -14,6 +14,7 @@ from PIL import Image, ImageOps
 
 from photolibre import adjust, exif_rotate
 from photolibre.i18n import _
+from photolibre.logger import applogger
 
 pillow_heif.register_heif_opener()
 
@@ -54,7 +55,7 @@ def _save_jpeg(frame: Image.Image, target: Path, quality: int, rotation: int,
         try:
             exif_rotate.strip_thumbnail(target)
         except (ValueError, IndexError, struct.error) as exc:
-            print(_("EXIF thumbnail not removed from {0}: {1}").format(target, exc))
+            applogger.warning(_("EXIF thumbnail not removed from {0}: {1}").format(target, exc))
 
 
 def to_jpeg(source: Path, target: Path, quality: int = 92, rotation: int = 0,

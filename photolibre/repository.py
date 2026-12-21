@@ -20,6 +20,7 @@ from typing import Callable
 
 from photolibre import core, i18n
 from photolibre.i18n import _
+from photolibre.logger import applogger
 
 FOLDER = ".photolibre"
 DATABASE = "repository.sqlite"
@@ -204,7 +205,7 @@ def _import_files(catalog: core.Catalog, files: list[Path], layout: str, templat
                 present.pop(sha, None)
                 failed_date = min(failed_date or photo.date_taken, photo.date_taken)
                 count["failed"] += 1
-                print(_("Not imported {0}: {1}").format(photo.src_path, exc))
+                applogger.warning(_("Not imported {0}: {1}").format(photo.src_path, exc))
             go_on(photo.file_name)  # dopo il conteggio, così la riga lo mostra già
         pending.clear()
 
@@ -236,7 +237,7 @@ def _import_files(catalog: core.Catalog, files: list[Path], layout: str, templat
                         present[sha] = None
             except Exception as exc:
                 count["failed"] += 1
-                print(_("Skipped {0}: {1}").format(path, exc))
+                applogger.warning(_("Skipped {0}: {1}").format(path, exc))
             go_on(path.name)  # dopo aver deciso del file: i conteggi sono già aggiornati
             if len(pending) >= BATCH:
                 flush()
@@ -435,7 +436,7 @@ def set_aside(catalog: core.Catalog, files: list[str | Path],
             count["copied"] += 1
         except OSError as exc:
             count["failed"] += 1
-            print(_("Not copied {0}: {1}").format(path, exc))
+            applogger.warning(_("Not copied {0}: {1}").format(path, exc))
     return count
 
 
@@ -493,7 +494,7 @@ def fix_absent(catalog: core.Catalog, ids: list[int], progress: Progress = None)
             count["removed"] += 1
         except Exception as exc:
             count["failed"] += 1
-            print(_("Not repaired {0}: {1}").format(path, exc))
+            applogger.warning(_("Not repaired {0}: {1}").format(path, exc))
     _repair_groups(catalog, groups)
     return count
 
@@ -631,7 +632,7 @@ def check_database(catalog: core.Catalog, progress: Progress = None) -> dict:
     try:
         count["freed"] = vacuum(catalog)
     except sqlite3.OperationalError as exc:  # catalogo occupato: il resto si fa lo stesso
-        print(exc)
+        applogger.warning(exc)
     rows = catalog.conn.execute(
         "SELECT id, src_path, file_name, size_bytes, width, height, date_taken, "
         "date_source, camera_model, sha256 FROM photos").fetchall()
@@ -673,7 +674,7 @@ def check_database(catalog: core.Catalog, progress: Progress = None) -> dict:
                 photos.append((core.read_photo(path), file_hash(path)))
             except Exception as exc:
                 count["failed"] += 1
-                print(_("Skipped {0}: {1}").format(path, exc))
+                applogger.warning(_("Skipped {0}: {1}").format(path, exc))
         core.geocode([photo for photo, _sha in photos])
         with catalog.conn:
             for photo, sha in photos:
@@ -1062,7 +1063,7 @@ def set_event(catalog: core.Catalog, ids: list[int], event: str,
             count["failed"] += 1
             if len(count["errors"]) < 5:
                 count["errors"].append(f"{row['file_name']}: {exc}")
-            print(_("Event not set for {0}: {1}").format(row["src_path"], exc))
+            applogger.warning(_("Event not set for {0}: {1}").format(row["src_path"], exc))
     return count
 
 
@@ -1240,7 +1241,7 @@ def remove_photos(catalog: core.Catalog, reasons: dict[int, str], mode: str | bo
             count["removed"] += 1
         except Exception as exc:
             count["failed"] += 1
-            print(_("Not removed {0}: {1}").format(row["src_path"], exc))
+            applogger.warning(_("Not removed {0}: {1}").format(row["src_path"], exc))
     _repair_groups(catalog, groups)
     return count
 
@@ -1339,7 +1340,7 @@ def undo(catalog: core.Catalog, batch: str, progress: Progress = None,
             count["restored"] += 1
         except Exception as exc:
             count["failed"] += 1
-            print(_("Not restored {0}: {1}").format(record["rel_path"], exc))
+            applogger.warning(_("Not restored {0}: {1}").format(record["rel_path"], exc))
     _drop_empty_folders(root / FOLDER / TRASH)
     return count
 
@@ -1428,7 +1429,7 @@ def export_library(catalog: core.Catalog, destination: Path, name: str,
             count["copied"] += 1
         except (OSError, ValueError) as exc:  # file mancante, fuori dalla libreria
             count["failed"] += 1
-            print(_("Not exported {0}: {1}").format(path, exc))
+            applogger.warning(_("Not exported {0}: {1}").format(path, exc))
     if ids is None and not count["stopped"]:
         # Il database si copia con sqlite, non come file: è aperto e può avere
         # scritture in sospeso. I percorsi seguono la nuova cartella all'apertura.
@@ -1719,7 +1720,7 @@ def extract_into_library(catalog: core.Catalog, ids: list[int],
                 count["extracted"] += 1
         except Exception as exc:
             count["failed"] += 1
-            print(_("Not extracted {0}: {1}").format(path, exc))
+            applogger.warning(_("Not extracted {0}: {1}").format(path, exc))
     return count
 
 
@@ -1757,7 +1758,7 @@ def upscale_into_library(catalog: core.Catalog, ids: list[int], factor: int,
             count["too_large"] += 1
         except Exception as exc:
             count["failed"] += 1
-            print(_("Not enlarged {0}: {1}").format(row["src_path"], exc))
+            applogger.warning(_("Not enlarged {0}: {1}").format(row["src_path"], exc))
     return count
 
 
@@ -1785,7 +1786,7 @@ def correct_into_library(catalog: core.Catalog, ids: list[int], kind: str,
             count["unchanged"] += 1
         except Exception as exc:
             count["failed"] += 1
-            print(_("Not corrected {0}: {1}").format(row["src_path"], exc))
+            applogger.warning(_("Not corrected {0}: {1}").format(row["src_path"], exc))
     return count
 
 
@@ -1813,7 +1814,7 @@ def geometry_into_library(catalog: core.Catalog, ids: list[int], roll: float, pi
             count["done"] += 1
         except Exception as exc:
             count["failed"] += 1
-            print(_("Not corrected {0}: {1}").format(row["src_path"], exc))
+            applogger.warning(_("Not corrected {0}: {1}").format(row["src_path"], exc))
     return count
 
 
@@ -1842,7 +1843,7 @@ def background_into_library(catalog: core.Catalog, ids: list[int], mode: str, mo
             count["unchanged"] += 1
         except Exception as exc:
             count["failed"] += 1
-            print(_("Background not changed {0}: {1}").format(row["src_path"], exc))
+            applogger.warning(_("Background not changed {0}: {1}").format(row["src_path"], exc))
     return count
 
 

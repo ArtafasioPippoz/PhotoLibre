@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication
 from photolibre.i18n import _
+from photolibre.logger import applogger
 
 STYLES_DIR = Path(__file__).parent / "styles"
 
@@ -114,7 +115,7 @@ def stylesheet(style: str, dark: bool) -> str:
         if own.exists():  # ritocchi che servono a un solo stile
             extra += own.read_text(encoding="utf-8")
     except OSError as exc:
-        print(_("Unreadable stylesheet: {0}").format(exc))
+        applogger.warning(_("Unreadable stylesheet: {0}").format(exc))
         return ""
     if platform.system() == "Darwin":
         qss = _without_native_mac_rules(qss) + _MAC_BUTTONS
