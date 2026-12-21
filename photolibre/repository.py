@@ -1126,11 +1126,28 @@ def _decode(data: dict) -> dict:
             for key, value in data.items()}
 
 
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+def _identifier(name: str) -> str:
+    """Un nome di tabella o colonna da mettere in una SQL: solo lettere, cifre e _."""
+    if not _IDENTIFIER.match(name):
+        raise ValueError(f"nome non valido nel database: {name!r}")
+    return name
+
+
+def _assignments(values: dict) -> str:
+    """'colonna=?, ...' per una UPDATE, con i nomi di colonna controllati."""
+    return ", ".join(f"{_identifier(key)}=?" for key in values)
+
+
 def _insert(catalog: core.Catalog, table: str, values: dict) -> int:
+    table = _identifier(table)
     known = {r[1] for r in catalog.conn.execute(f"PRAGMA table_info({table})")}
     values = {key: value for key, value in values.items() if key in known}
+    columns = ", ".join(_identifier(key) for key in values)
     return catalog.conn.execute(
-        f"INSERT INTO {table} ({', '.join(values)}) VALUES ({', '.join('?' * len(values))})",
+        f"INSERT INTO {table} ({columns}) VALUES ({', '.join('?' * len(values))})",
         list(values.values())).lastrowid
 
 
@@ -1546,7 +1563,7 @@ def replace_photo(catalog: core.Catalog, row, new: Path, mode: str | bool, batch
                 "origin_dir": row["origin_dir"], "origin_file": row["origin_file"],
                 "sha256": row["sha256"], "data": json.dumps(data, ensure_ascii=False)})
             catalog.conn.execute(
-                f"UPDATE photos SET {', '.join(f'{k}=?' for k in values)} WHERE id=?",
+                f"UPDATE photos SET {_assignments(values)} WHERE id=?",
                 [*values.values(), row["id"]])
             catalog.conn.execute("DELETE FROM visual WHERE photo_id=?", (row["id"],))
     except BaseException:
@@ -1645,7 +1662,7 @@ def _undo_replace(catalog: core.Catalog, record, root: Path, changed: list,
                           dup_group=None, dup_kind=None, dup_keep=None)
             with catalog.conn:
                 catalog.conn.execute(
-                    f"UPDATE photos SET {', '.join(f'{k}=?' for k in values)} WHERE id=?",
+                    f"UPDATE photos SET {_assignments(values)} WHERE id=?",
                     [*values.values(), photo["id"]])
                 catalog.conn.execute("DELETE FROM visual WHERE photo_id=?", (photo["id"],))
                 if data["visual"]:
