@@ -378,6 +378,7 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         self.dup_view = DuplicatesView()
         self.dup_view.keeper_changed.connect(self._keeper_changed)
         self.dup_view.opened.connect(self._preview_id)
+        self.dup_view.changed.connect(self._show_removal_count)
         self.content = QStackedWidget()
         self.content.addWidget(self.table)
         self.content.addWidget(self.dup_view)
@@ -660,7 +661,7 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         for check in list(self._checks):  # i controlli dei file si fermano subito
             check.stopped = True
             check.wait()
-        for loader in (self.preview_loader, self.mosaic.loader):
+        for loader in (self.preview_loader, self.mosaic.loader, self.dup_view.loader):
             loader.drop_pending()
             loader.wait()
         if prefs.get("cache").get("clear_on_exit"):  # scelto in Preferenze → Spazio su disco
@@ -668,7 +669,8 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
         if self.catalog:
             try:
                 repository.drop_empty_events(self.catalog)
-                repository.vacuum(self.catalog)
+                if repository.worth_vacuum(self.catalog):
+                    repository.vacuum(self.catalog)
             except Exception:  # la pulizia non deve impedire di uscire
                 traceback.print_exc()
             self.catalog.close()

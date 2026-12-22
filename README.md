@@ -71,7 +71,7 @@ by `tools/build_bundle.py` (GitHub Actions: `.github/workflows/bundles.yml`, on 
 1. **Library** → **New**: create the folder for your photos (next times: **Open**).
 2. **Import** → **…** to choose the folder with the photos → **Import**.
 3. **Analyze** → **Analyze images** (tick *Then add AI tags*), then **Find faces**.
-4. **Duplicates** → **Find duplicates** → **Delete duplicates…**.
+4. **Duplicates** → **Find duplicates** → **Delete marked photos…**.
 5. Rate the photos with `B` / `V` / `S`, then **Remove discarded photos…** in Analyze.
 6. Changed your mind? **Undo** → **Undo last removal**.
 

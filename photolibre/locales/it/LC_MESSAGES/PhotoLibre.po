@@ -2639,8 +2639,8 @@ msgstr "Aggiungi alla libreria"
 msgid "Press “Analyze images”: quality, fingerprints and search data. You need not wait, jobs queue up.\nHere you also remove discarded or low-quality photos."
 msgstr "Premi «Analizza immagini»: qualità, impronte e dati per la ricerca. Non serve aspettare, i lavori si mettono in coda.\nQui togli anche le foto scartate o di bassa qualità."
 
-msgid "Press “Find duplicates”, look at the groups, then press “Delete duplicates…”: you see how many before confirming."
-msgstr "Premi «Trova doppioni», guarda i gruppi, poi premi «Elimina doppioni…»: vedi quanti sono prima di confermare."
+msgid "Press “Find duplicates”, look at the groups, then press “Delete marked photos…”: you see how many before confirming."
+msgstr "Premi «Trova doppioni», guarda i gruppi, poi premi «Elimina foto contrassegnate…»: vedi quanti sono prima di confermare."
 
 msgid "Recognize people"
 msgstr "Riconosci le persone"
@@ -2719,14 +2719,14 @@ msgid "Also similar shots"
 msgstr "Anche gli scatti simili"
 
 
-msgid "Delete duplicates…"
-msgstr "Elimina doppioni…"
+msgid "Delete marked photos…"
+msgstr "Elimina foto contrassegnate…"
 
-msgid "The extra copies of each group"
-msgstr "Le copie in più di ogni gruppo"
+msgid "The copies ticked “Delete”"
+msgstr "Le copie con la spunta «Cancella»"
 
-msgid "Removes the extra copies of each group"
-msgstr "Rimuove le copie in più di ogni gruppo"
+msgid "Removes only the copies ticked “Delete” under their thumbnails"
+msgstr "Rimuove solo le copie con la spunta «Cancella» sotto la miniatura"
 
 msgid "And groups similar ones, on this computer"
 msgstr "E raggruppa quelli simili, su questo computer"
@@ -3358,6 +3358,21 @@ msgstr "Tieni"
 
 msgid "The copy that stays: the others are compared with it"
 msgstr "La copia che resta: le altre sono confrontate con lei"
+
+msgid "Marked photos: {0}."
+msgstr "Foto contrassegnate: {0}."
+
+msgid "Mark all"
+msgstr "Contrassegna tutti"
+
+msgid "Ticks “Delete” on every copy, similar shots included. The photo to keep of each group and the ones rated “Good” stay unticked."
+msgstr "Mette la spunta «Cancella» a tutte le copie, scatti simili compresi. La foto da tenere di ogni gruppo e quelle votate «Bella» restano senza spunta."
+
+msgid "Unmark all"
+msgstr "Deseleziona tutti"
+
+msgid "Removes the “Delete” tick from every copy"
+msgstr "Toglie la spunta «Cancella» a tutte le copie"
 
 msgid "Expand all"
 msgstr "Espandi tutti"

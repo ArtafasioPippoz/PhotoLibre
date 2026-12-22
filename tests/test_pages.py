@@ -82,7 +82,7 @@ class PagesTest(unittest.TestCase):
                        "Re-check unassigned faces…",
                        # la rotazione, in fondo ad Analizza
                        "Check rotations", "Confirm suggestion", "Rotate 90°", "Leave as is"],
-                "twins": ["Find duplicates", "Delete duplicates…"],
+                "twins": ["Find duplicates", "Delete marked photos…"],
                 "people": ["Discard person", "Review person", "Not this person"],
                 "calendar": ["Set event…"],
                 "undo": ["Undo last removal", "Restore a removal…"],
@@ -134,7 +134,7 @@ class PagesTest(unittest.TestCase):
     def test_removing_commands_are_red(self) -> None:
         # «Clear tags» e «Delete face data…» stanno in Preferenze > Privacy.
         # «Rimuovi selezionate» e «Rimuovi foto scartate» restano nella barra sopra le foto.
-        red = {"Delete duplicates…"}
+        red = {"Delete marked photos…"}
         with Window() as window:
             found = {b.text() for key in PAGES
                      for b in window.sidebar.pages[key].findChildren(QPushButton)
@@ -223,6 +223,8 @@ class DuplicatesPageTest(unittest.TestCase):
             self.assertFalse(group.body.isVisibleTo(view))
             group.title.mousePressEvent(None)  # anche il titolo apre e chiude
             self.assertTrue(group.body.isVisibleTo(view))
+            view.loader.wait()  # le miniature arrivano da un altro thread
+            APP.processEvents()
             self.assertFalse(group.cards[0].image.pixmap().isNull())
             # B è una copia ritoccata, non identica: spuntata lo stesso (vale la casella).
             self.assertEqual(view.checked_ids(), [ids["B"]])
@@ -250,6 +252,17 @@ class DuplicatesPageTest(unittest.TestCase):
             left = {r["id"] for r in catalog.conn.execute("SELECT id FROM photos")}
             self.assertNotIn(ids["A"], left)
             self.assertTrue({ids["B"], ids["C"], ids["D"]} <= left)
+            # Il gruppo resta con B e C: la spunta tolta a C non torna da sola.
+            self.assertEqual([c.row_id for c in view.cards()], [ids["B"], ids["C"]])
+            self.assertEqual(view.checked_ids(), [])
+            view.mark_all.click()
+            self.assertEqual(view.checked_ids(), [ids["C"]])  # mai quella da tenere
+            self.assertIn("1", window.dup_note.text())
+            view.unmark_all.click()
+            self.assertEqual(view.checked_ids(), [])
+            view.cards()[1].good = True  # votata Bella: non si spunta
+            view.mark_all.click()
+            self.assertEqual(view.checked_ids(), [])
 
             # Nessuna casella spuntata: si dice perché, niente sparisce.
             for card in view.cards():

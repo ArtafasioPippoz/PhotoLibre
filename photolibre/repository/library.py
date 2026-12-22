@@ -445,6 +445,19 @@ def fix_absent(catalog: core.Catalog, ids: list[int], progress: Progress = None)
 # Controllo del database
 # ----------------------------------------------------------------------
 
+#: Quota di pagine vuote oltre la quale vale la pena compattare alla chiusura.
+VACUUM_SHARE = 0.25
+
+
+def worth_vacuum(catalog: core.Catalog) -> bool:
+    """Se compattare recupera davvero spazio. Il VACUUM riscrive tutto il file: con un
+    catalogo di 400 MB su un disco esterno quasi due minuti di finestra bloccata, che a
+    ogni chiusura sembravano un crash."""
+    pages = catalog.conn.execute("PRAGMA page_count").fetchone()[0]
+    free = catalog.conn.execute("PRAGMA freelist_count").fetchone()[0]
+    return free > pages * VACUUM_SHARE
+
+
 def vacuum(catalog: core.Catalog) -> int:
     """Compatta il database (VACUUM) e svuota il WAL. Ritorna i byte liberati."""
     def size() -> int:

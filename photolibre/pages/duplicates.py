@@ -44,8 +44,8 @@ class DuplicatesPage(WindowPart):
                         "photo rated “Good” is never ticked."), muted="true")
         note.setWordWrap(True)
         panel.section(_("Delete"), self.rm_similar_check, sidebar.tool(
-            "trash", colour, _("Delete duplicates…"), _("The extra copies of each group"),
-            self.remove_duplicates, _("Removes the extra copies of each group"), danger=True),
+            "trash", colour, _("Delete marked photos…"), _("The copies ticked “Delete”"),
+            self.remove_duplicates, _("Removes only the copies ticked “Delete” under their thumbnails"), danger=True),
             self.dup_note, note)
         return panel
 
@@ -81,6 +81,7 @@ class DuplicatesPage(WindowPart):
                 return
             groups, extra, unreadable, _restored = result
             self._clear_search()
+            self.dup_view.forget_choices()
             self.refresh_table()
             self.dup_check.setChecked(groups > 0)
             if groups:
@@ -123,7 +124,7 @@ class DuplicatesPage(WindowPart):
             self.table.setCurrentIndex(self.photos.index(r, 0))
 
     def _proposed(self, rows=None) -> dict[int, str]:
-        """I doppioni che «Elimina doppioni» toglierebbe: id -> motivo. Tutte le copie
+        """I doppioni che «Elimina foto contrassegnate» toglierebbe: id -> motivo. Tutte le copie
         tranne la migliore (le copie ridotte o ritoccate comprese: le caselle delle
         miniature decidono); gli scatti simili solo con «Anche scatti simili». Senza
         `rows` rilegge il catalogo (per togliere davvero si guarda sempre quello)."""
@@ -141,9 +142,13 @@ class DuplicatesPage(WindowPart):
             if count[key])
 
     def _show_removal_count(self) -> None:
-        """La nota sotto «Elimina doppioni»."""
+        """La nota sotto «Elimina foto contrassegnate»."""
         if not self.catalog:
             self.dup_note.setText(_("Nothing to remove with these choices."))
+            return
+        if self.dup_view.groups:  # si toglie ciò che è spuntato, non ciò che è proposto
+            self.dup_note.setText(_("Marked photos: {0}.").format(
+                len(self.dup_view.checked_ids())))
             return
         # Solo un'informazione, aggiornata a ogni voto: basta la tabella, senza rileggere.
         rows = list(self._rows.values())

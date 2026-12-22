@@ -156,7 +156,7 @@ STEPS = (
        "not wait, jobs queue up.\nHere you also find faces and straighten rotated ones "
        "(“Check rotations”).")),
     ("twins", _("Find duplicates"),
-     _("Press “Find duplicates”, look at the groups, then press “Delete duplicates…”: "
+     _("Press “Find duplicates”, look at the groups, then press “Delete marked photos…”: "
        "you see how many before confirming.")),
     ("people", _("Recognize people"),
      _("Press “Find faces” in Analyze, then choose a group in the list to see its photos "

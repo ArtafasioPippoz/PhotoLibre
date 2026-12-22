@@ -59,6 +59,18 @@ class CheckDatabaseTest(unittest.TestCase):
         self.assertEqual(after["Gita/z.jpg"]["dest_folder"], "Gita")
         self.assertEqual(after["Gita/c.jpg"]["id"], rows["2025/c.jpg"]["id"])
 
+    def test_vacuum_on_close_only_when_worth_it(self) -> None:
+        conn = self.catalog.conn
+        conn.execute("CREATE TABLE filler (data BLOB)")
+        conn.executemany("INSERT INTO filler VALUES (zeroblob(4000))", [()] * 500)
+        self.catalog.commit()
+        self.assertFalse(repository.worth_vacuum(self.catalog))
+        conn.execute("DELETE FROM filler")
+        self.catalog.commit()
+        self.assertTrue(repository.worth_vacuum(self.catalog))
+        repository.vacuum(self.catalog)
+        self.assertFalse(repository.worth_vacuum(self.catalog))
+
     def test_stopped_scan_changes_nothing(self) -> None:
         picture(self.root / "a.jpg", "red")
         result = repository.check_database(self.catalog, lambda *_args: False)

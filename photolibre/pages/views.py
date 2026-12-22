@@ -124,7 +124,7 @@ class PhotoViews(WindowPart):
         self.photos.sort_order = header.sortIndicatorOrder()
         self.photos.set_rows(rows, rank, self._who)
         self._paint_quality()
-        # Le note di Elimina doppioni / bassa qualità un attimo dopo, come dopo i voti:
+        # Le note di Elimina foto contrassegnate / bassa qualità un attimo dopo, come dopo i voti:
         # con decine di migliaia di foto la tabella si vede prima.
         self._count_timer.start()
         self._show_face_counts()
