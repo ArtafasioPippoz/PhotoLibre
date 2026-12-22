@@ -119,26 +119,20 @@ class EnhancePage(WindowPart):
         if self._job_running() or not self._src():
             return
         ids = self.selected_ids() if selected else [
-            row["id"] for row in self.catalog.rows(self._root())]
+            row["id"] for row in self.catalog.rows(self._root(), light=True)]
         if not ids:
             self.status.setText(_("Select one or more rows."))
             return
 
         def finished(result, stopped, error) -> None:
-            self.refresh_table()
-            if error:
-                dialogs.error(self, _("Multiple images"), str(error))
+            if self._job_failed(_("Multiple images"), error):
                 return
             message = (_("Files with several images: {0}. Images extracted: {1}.").format(
                 result["files"], result["extracted"]) if result["files"]
                 else _("No file with several images."))
             if result["skipped"]:
                 message += _(" Already extracted: {0}.").format(result["skipped"])
-            if result["failed"]:
-                message += _(" Errors: {0}.").format(result["failed"])
-            if stopped:
-                message = _("Stopped. {0}").format(message)
-            self.status.setText(message)
+            self._tell_result(message, result["failed"], stopped)
             self._after_derived(_("Multiple images"), result["pairs"])
 
         self._start_job(_("Reading files…"), _("Extracting"),
@@ -148,11 +142,8 @@ class EnhancePage(WindowPart):
     def adjust_geometry(self) -> None:
         """Ruota a mano le foto selezionate sui tre assi, con gli stessi valori per
         tutte; salva nome_adjusted.jpg accanto a ciascuna."""
-        if self._job_running() or not self._src() or not self.catalog:
-            return
-        ids = self.selected_ids()
+        ids = self._chosen_photos(_("Select the photos to rotate in the table first."))
         if not ids:
-            self.status.setText(_("Select the photos to rotate in the table first."))
             return
         rows = [row for row in map(self.catalog.row, ids) if row is not None]
         title = _("Rotate and perspective")
@@ -177,29 +168,34 @@ class EnhancePage(WindowPart):
             return
         ids = [row["id"] for row in rows]
         replace = self._edit_replace()
+        self._edit_job(
+            title, _("Correcting…"), title, replace,
+            lambda catalog, tick, **keep: repository.geometry_into_library(
+                catalog, ids, roll, pitch, yaw, crop, tick, **keep),
+            created=_("{0}: new photos {1}; the originals are unchanged."),
+            # con una foto l'anteprima l'ha già vista: niente confronto
+            compare=len(ids) > 1)
+
+    def _edit_job(self, title: str, label: str, verb: str, replace: str | None, work,
+                  created: str = "", unchanged: str = "", compare: bool = True) -> None:
+        """Uno strumento di questa pagina in secondo piano: `work(catalog, tick, replace=,
+        forget=)` lo applica (repository.*_into_library). `created`: il messaggio quando si
+        creano immagini nuove; `unchanged`: quello per le foto rimaste com'erano."""
+        created = created or _("{0}: new photos {1}.")
 
         def finished(result, stopped, error) -> None:
-            self.refresh_table()
-            if error:
-                dialogs.error(self, title, str(error))
+            if self._job_failed(title, error):
                 return
             message = (self._modified_text(title, result["done"]) if replace else
-                       _("{0}: new photos {1}; the originals are unchanged.").format(
-                           title, result["done"]))
-            if result["failed"]:
-                message += _(" Errors: {0}.").format(result["failed"])
-            if stopped:
-                message = _("Stopped. {0}").format(message)
-            self.status.setText(message)
-            # con una foto l'anteprima l'ha già vista: niente confronto
-            self._after_derived(title, result["pairs"], compare=len(ids) > 1,
-                                batch=result["batch"])
+                       created.format(title, result["done"]))
+            if result["unchanged"] and unchanged:
+                message += unchanged.format(result["unchanged"])
+            self._tell_result(message, result["failed"], stopped)
+            self._after_derived(title, result["pairs"], compare, result["batch"])
 
-        self._start_job(_("Correcting…"), title,
-                        lambda catalog, tick: repository.geometry_into_library(
-                            catalog, ids, roll, pitch, yaw, crop, tick,
-                            replace=replace, forget=thumbs.forget),
-                        finished)
+        self._start_job(label, verb,
+                        lambda catalog, tick: work(catalog, tick, replace=replace,
+                                                   forget=thumbs.forget), finished)
 
     def _after_derived(self, title: str, pairs: list, compare: bool = True,
                        batch: str | None = None) -> None:
@@ -292,37 +288,16 @@ class EnhancePage(WindowPart):
 
     def correct(self, kind: str) -> None:
         """Raddrizza, migliora o pulisce le foto selezionate (tools.OPERATIONS)."""
-        if self._job_running() or not self._src():
-            return
-        ids = self.selected_ids()
+        ids = self._chosen_photos(_("Select the photos to correct in the table first."))
         if not ids:
-            self.status.setText(_("Select the photos to correct in the table first."))
             return
         title = {"straighten": _("Straighten"), "perspective": _("Fix perspective"),
                  "enhance": _("Auto enhance"), "denoise": _("Reduce noise")}[kind]
-        replace = self._edit_replace()
-
-        def finished(result, stopped, error) -> None:
-            self.refresh_table()
-            if error:
-                dialogs.error(self, title, str(error))
-                return
-            message = (self._modified_text(title, result["done"]) if replace else
-                       _("{0}: new photos {1}.").format(title, result["done"]))
-            if result["unchanged"]:
-                message += _(" Already straight, or no clear lines: {0}.").format(
-                    result["unchanged"])
-            if result["failed"]:
-                message += _(" Errors: {0}.").format(result["failed"])
-            if stopped:
-                message = _("Stopped. {0}").format(message)
-            self.status.setText(message)
-            self._after_derived(title, result["pairs"], batch=result["batch"])
-
-        self._start_job(_("Correcting…"), title,
-                        lambda catalog, tick: repository.correct_into_library(
-                            catalog, ids, kind, tick, replace=replace, forget=thumbs.forget),
-                        finished)
+        self._edit_job(
+            title, _("Correcting…"), title, self._edit_replace(),
+            lambda catalog, tick, **keep: repository.correct_into_library(
+                catalog, ids, kind, tick, **keep),
+            unchanged=_(" Already straight, or no clear lines: {0}."))
 
     def _model_ready(self, title: str, megabytes: int, ready: bool, download) -> bool:
         """Chiede di scaricare un modello che manca e lo scarica. True se c'è."""
@@ -343,11 +318,8 @@ class EnhancePage(WindowPart):
         return True
 
     def change_background(self, mode: str) -> None:
-        if self._job_running() or not self._src():
-            return
-        ids = self.selected_ids()
+        ids = self._chosen_photos(_("Select the photos in the table first."))
         if not ids:
-            self.status.setText(_("Select the photos in the table first."))
             return
         title = _("Blur background") if mode == "blur" else _("Remove background")
         model = self.bg_model_box.currentData()
@@ -355,37 +327,15 @@ class EnhancePage(WindowPart):
                                  background.available(model),
                                  lambda tick: background.download(model, tick)):
             return
-        replace = self._edit_replace()
-
-        def finished(result, stopped, error) -> None:
-            self.refresh_table()
-            if error:
-                dialogs.error(self, title, str(error))
-                return
-            message = (self._modified_text(title, result["done"]) if replace else
-                       _("{0}: new photos {1}.").format(title, result["done"]))
-            if result["unchanged"]:
-                message += _(" No clear subject, left as they are: {0}.").format(
-                    result["unchanged"])
-            if result["failed"]:
-                message += _(" Errors: {0}.").format(result["failed"])
-            if stopped:
-                message = _("Stopped. {0}").format(message)
-            self.status.setText(message)
-            self._after_derived(title, result["pairs"], batch=result["batch"])
-
-        self._start_job(_("Loading model…"), title,
-                        lambda catalog, tick: repository.background_into_library(
-                            catalog, ids, mode, model, tick,
-                            replace=replace, forget=thumbs.forget),
-                        finished)
+        self._edit_job(
+            title, _("Loading model…"), title, self._edit_replace(),
+            lambda catalog, tick, **keep: repository.background_into_library(
+                catalog, ids, mode, model, tick, **keep),
+            unchanged=_(" No clear subject, left as they are: {0}."))
 
     def upscale_selected(self) -> None:
-        if self._job_running() or not self._src():
-            return
-        ids = self.selected_ids()
+        ids = self._chosen_photos(_("Select the photos to enlarge in the table first."))
         if not ids:
-            self.status.setText(_("Select the photos to enlarge in the table first."))
             return
         factor = self.factor_box.currentData()
         if not self._model_ready(_("AI upscaling"), upscale.MODEL_MB, upscale.available(),
@@ -394,9 +344,7 @@ class EnhancePage(WindowPart):
         replace = self._edit_replace()
 
         def finished(result, stopped, error) -> None:
-            self.refresh_table()
-            if error:
-                dialogs.error(self, _("AI upscaling"), str(error))
+            if self._job_failed(_("AI upscaling"), error):
                 return
             message = _("Photos enlarged {0}×: {1}.").format(factor, result["done"])
             if replace and result["done"]:
@@ -404,11 +352,7 @@ class EnhancePage(WindowPart):
                              "“Undo last edit” brings them back.")
             if result["too_large"]:
                 message += _(" Already too large: {0}.").format(result["too_large"])
-            if result["failed"]:
-                message += _(" Errors: {0}.").format(result["failed"])
-            if stopped:
-                message = _("Stopped. {0}").format(message)
-            self.status.setText(message)
+            self._tell_result(message, result["failed"], stopped)
             self._after_derived(_("AI upscaling"), result["pairs"], batch=result["batch"])
 
         self._start_job(_("Loading model…"), _("Enlarging"),

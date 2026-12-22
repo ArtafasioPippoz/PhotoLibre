@@ -83,9 +83,7 @@ class AnalyzePage(WindowPart):
         todo = total - tagged if only_missing else total
 
         def finished(result, stopped, error) -> None:
-            self.refresh_table()
-            if error:
-                dialogs.error(self, _("AI tags"), _("Model error:\n{0}").format(error))
+            if self._job_failed(_("AI tags"), error, _("Model error:\n{0}")):
                 return
             done, failed = result
             if not only_missing and not stopped:
@@ -122,7 +120,7 @@ class AnalyzePage(WindowPart):
         src = self._src()
         if not src:
             return
-        everything = [r["id"] for r in self.catalog.rows(src)]
+        everything = [r["id"] for r in self.catalog.rows(src, light=True)]
         if not everything:
             self.status.setText(_("No photo in the catalog for this source."))
             return
@@ -163,10 +161,8 @@ class AnalyzePage(WindowPart):
 
     def _enqueue_rescore(self, src: Path, first: bool = False) -> None:
         def finished(result, stopped, error) -> None:
-            self.refresh_table()
-            if error:
-                dialogs.error(self, _("Analyze images"),
-                                     _("Error during the analysis:\n{0}").format(error))
+            if self._job_failed(_("Analyze images"), error,
+                                _("Error during the analysis:\n{0}")):
                 return
             done, failed = result
             self.status.setText(
@@ -186,10 +182,8 @@ class AnalyzePage(WindowPart):
 
     def _launch_analysis(self, src: Path, only_missing: bool, todo: int) -> None:
         def finished(result, stopped, error) -> None:
-            self.refresh_table()
-            if error:
-                dialogs.error(self, _("Analyze images"),
-                                     _("Error during the analysis:\n{0}").format(error))
+            if self._job_failed(_("Analyze images"), error,
+                                _("Error during the analysis:\n{0}")):
                 return
             done, failed = result
             message = _("Photos analyzed: {0}. Errors: {1}.").format(done, failed)
@@ -261,7 +255,7 @@ class AnalyzePage(WindowPart):
         src = self._src()
         if not src or not self.catalog:
             return
-        rows = self.catalog.rows(src)
+        rows = self.catalog.rows(src, light=True)
         if not rows:
             self.status.setText(_("Import some photos first (step 2)."))
             return
@@ -275,9 +269,7 @@ class AnalyzePage(WindowPart):
         todo = len(rows) - checked
 
         def finished(result, stopped, error) -> None:
-            self.refresh_table()
-            if error:
-                dialogs.error(self, _("Rotation"), str(error))
+            if self._job_failed(_("Rotation"), error):
                 return
             done, proposed, failed = result
             self.review_check.setChecked(proposed > 0)

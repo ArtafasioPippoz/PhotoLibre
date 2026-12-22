@@ -23,20 +23,42 @@ SIZE = 640
 _head = None
 
 
-def embed_rotations(images: list[Image.Image]):
-    """Tensore (foto, 4, dim): per ogni foto le versioni ruotate di 0, 90, 180, 270 antiorari."""
+def load_model() -> None:
+    tagging.load_clip_model(CLIP_KEY)
+
+
+def versions(img: Image.Image):
+    """Tensore (4, 3, lato, lato): la foto ruotata di 0, 90, 180, 270 antiorari, pronta
+    per CLIP."""
     import torch
 
-    model, preprocess, device = tagging.load_clip_model(CLIP_KEY)
-    batch = []
-    for img in images:
-        small = img.copy()
-        small.thumbnail((SIZE, SIZE))
-        batch += [preprocess(small.rotate(q * 90, expand=True)) for q in range(4)]
+    _model, preprocess, _device = tagging.load_clip_model(CLIP_KEY)
+    small = img.copy()
+    small.thumbnail((SIZE, SIZE))
+    return torch.stack([preprocess(small.rotate(q * 90, expand=True)) for q in range(4)])
+
+
+def open_versions(path: Path):
+    """Le quattro versioni di una foto, già dritta secondo l'EXIF e ridotta."""
+    return versions(tagging._open_rgb(path, SIZE))
+
+
+def _embed(batch):
+    """Da (foto, 4, …) già pronte per CLIP al tensore (foto, 4, dim)."""
+    import torch
+
+    model, _preprocess, device = tagging.load_clip_model(CLIP_KEY)
     with torch.no_grad():
-        emb = model.encode_image(torch.stack(batch).to(device))
+        emb = model.encode_image(batch.flatten(0, 1).to(device))
         emb = emb / emb.norm(dim=-1, keepdim=True)
-    return emb.float().cpu().reshape(len(images), 4, -1)
+    return emb.float().cpu().reshape(len(batch), 4, -1)
+
+
+def embed_rotations(images: list[Image.Image]):
+    """Tensore (foto, 4, dim): per ogni foto le versioni ruotate (vedi versions)."""
+    import torch
+
+    return _embed(torch.stack([versions(img) for img in images]))
 
 
 def vote(logp):
@@ -67,14 +89,13 @@ def load_head():
     return _head
 
 
-def detect(path: Path) -> tuple[int, float]:
-    """(gradi orari da applicare, sicurezza). 0 se dritta o se non si è abbastanza sicuri."""
+def detect(prepared) -> tuple[int, float]:
+    """Da open_versions(): (gradi orari da applicare, sicurezza). 0 se dritta o se non si è abbastanza sicuri."""
     import torch
 
     head = load_head()
-    img = tagging._open_rgb(path, SIZE)  # già dritta (EXIF) e ridotta
     with torch.no_grad():
-        logp = torch.log_softmax(head(embed_rotations([img])[0]), dim=-1)
+        logp = torch.log_softmax(head(_embed(prepared[None])[0]), dim=-1)
         probs = vote(logp)
     h = int(probs.argmax())
     confidence = float(probs[h])

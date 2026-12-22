@@ -160,10 +160,8 @@ class ImportPage(WindowPart):
     def _launch_import(self, source: Path, layout: str, template: str, undated: str,
                        then: bool, since: dt.datetime | None = None) -> None:
         def finished(result, stopped, error) -> None:
-            self.refresh_table()
-            if error:
-                dialogs.error(self, _("Import"),
-                                     _("{0}\n\nThe photos already imported remain.").format(error))
+            if self._job_failed(_("Import"), error,
+                                _("{0}\n\nThe photos already imported remain.")):
                 return
             if not result["found"] and not stopped:
                 self.status.setText(NO_ORIGINALS if ".photoslibrary" in str(source)
@@ -231,21 +229,15 @@ class ImportPage(WindowPart):
     def _import_discarded(self, files: list[str], layout: str, template: str, undated: str,
                           rating: str | None) -> None:
         def finished(result, stopped, error) -> None:
-            self.refresh_table()
-            if error:
-                dialogs.error(self, _("Import"),
-                                     _("{0}\n\nThe photos already imported remain.").format(error))
+            if self._job_failed(_("Import"), error,
+                                _("{0}\n\nThe photos already imported remain.")):
                 return
             message = (_("Already discarded photos imported as “Review”: {0} of {1}.")
                        if rating else _("Already discarded photos imported: {0} of {1}.")
                        ).format(result["imported"], result["found"])
             if result["duplicates"]:
                 message += _(" Already in the library: {0}.").format(result["duplicates"])
-            if result["failed"]:
-                message += _(" Errors: {0}.").format(result["failed"])
-            if stopped:
-                message = _("Stopped. {0}").format(message)
-            self.status.setText(message)
+            self._tell_result(message, result["failed"], stopped)
 
         self._start_job(
             _("Importing…"), _("Importing"),
@@ -260,11 +252,7 @@ class ImportPage(WindowPart):
                 return
             message = _("Copied to “{0}”: {1} of {2}. They are not in the catalog.").format(
                 result["folder"], result["copied"], len(files))
-            if result["failed"]:
-                message += _(" Errors: {0}.").format(result["failed"])
-            if stopped:
-                message = _("Stopped. {0}").format(message)
-            self.status.setText(message)
+            self._tell_result(message, result["failed"], stopped)
 
         self._start_job(
             _("Copying…"), _("Copying"),

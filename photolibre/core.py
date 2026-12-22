@@ -6,13 +6,13 @@ import json
 import os
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import re
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, NamedTuple
 
-import reverse_geocoder as rg
 from PIL import Image
 import pillow_heif
 
@@ -234,6 +234,8 @@ def geocode(photos: list[Photo]) -> None:
     located = [p for p in photos if p.latitude is not None and p.longitude is not None]
     if not located:
         return
+    import reverse_geocoder as rg  # porta con sé scipy: solo quando serve
+
     results = rg.search([(p.latitude, p.longitude) for p in located], mode=1)
     for photo, res in zip(located, results):
         photo.city = res.get("name") or None
@@ -335,15 +337,6 @@ def event_year(date_taken: str | None, date_source: str | None, event: str) -> i
         return int(date_taken[:4])
     match = re.search(r"\b(1[89]\d\d|20\d\d)\b", event or "")
     return int(match.group(1)) if match else None
-
-
-def nested_event_folder(folder: str, event: str) -> str | None:
-    """La cartella dentro l'anno per una fatta accanto all'anno (2025-Concerto ->
-    2025/Concerto); None se è già a posto o non è una cartella d'evento."""
-    match = re.fullmatch(r"(\d{4})-(.+)", folder)
-    if not match or not _safe(event) or match.group(2) != _safe(event):
-        return None
-    return f"{match.group(1)}/{match.group(2)}"
 
 
 def plan_destination(date: dt.datetime, ext: str, city: str | None, layout: str,
@@ -1000,6 +993,75 @@ def _worth(rows: list) -> list:
     return [r for r in rows if r["rating"] != RATE_DISCARD]
 
 
+def _read_ahead(rows: list, prepare: Callable, progress=None, workers: int = 0,
+                ahead: int = 3):
+    """Per ogni foto (riga, prepare(riga)), nell'ordine delle righe: qualche thread legge
+    e prepara le foto successive mentre chi chiama fa lavorare il modello su quella pronta.
+    Al posto del risultato c'è l'eccezione, se `prepare` è fallita. Quando progress
+    ritorna False finisce lì. Da usare con contextlib.closing: alla chiusura le letture
+    non ancora partite si annullano e si aspettano le altre.
+
+    `workers`: non tutti i core, ne restano per il modello e per la finestra; `ahead`:
+    quante foto per thread possono stare in memoria."""
+    def safely(row):
+        try:
+            return prepare(row)
+        except Exception as exc:
+            return exc
+
+    workers = workers or max(2, min(4, (os.cpu_count() or 4) // 2))
+    waiting: deque = deque()
+    left = iter(rows)
+    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="lettura",
+                              initializer=priority.lower)
+
+    def fill() -> None:
+        while len(waiting) < workers * ahead:
+            row = next(left, None)
+            if row is None:
+                return
+            waiting.append((row, pool.submit(safely, row)))
+
+    try:
+        fill()
+        i = 0
+        while waiting:
+            row, future = waiting.popleft()
+            i += 1
+            if progress and progress(i, len(rows), row["file_name"]) is False:
+                future.cancel()
+                return
+            fill()
+            yield row, future.result()
+    finally:
+        for _row, future in waiting:
+            future.cancel()
+        pool.shutdown(wait=True)
+
+
+def _scan(rows: list, prepare: Callable, use: Callable, message: str, progress=None,
+          **reading) -> tuple[int, int]:
+    """Il giro comune delle scansioni con un modello: legge in anticipo (_read_ahead) e per
+    ogni foto chiama `use(riga, preparato)`, che calcola e salva subito, così un lavoro
+    fermato riprende da lì. Gli errori si scrivono nel registro con `message`; cinque
+    all'inizio, senza nessuna riuscita, vogliono dire che è il modello. Ritorna (fatte,
+    errori)."""
+    done = failed = 0
+    with closing(_read_ahead(rows, prepare, progress, **reading)) as ready:
+        for row, prepared in ready:
+            try:
+                if isinstance(prepared, Exception):
+                    raise prepared
+                use(row, prepared)
+                done += 1
+            except Exception as exc:
+                failed += 1
+                applogger.warning(message.format(row["src_path"], exc))
+                if done == 0 and failed >= 5:
+                    raise
+    return done, failed
+
+
 def tag_all(catalog: Catalog, src: Path, only_missing: bool,
             progress: Callable[[int, int, str], bool | None] | None = None) -> tuple[int, int]:
     """Etichetta con i modelli AI le foto della sorgente. Ritorna (fatte, errori).
@@ -1007,29 +1069,26 @@ def tag_all(catalog: Catalog, src: Path, only_missing: bool,
     Se progress ritorna False si ferma. Ogni foto si salva subito, così "Salta già
     etichettate" riprende da dove si era interrotto.
     """
-    from photolibre import tagging  # import pesante: solo quando serve
+    from photolibre import tagging, visual  # import pesante: solo quando serve
 
     settings = tagging.load_settings()
-    rows = [r for r in _worth(catalog.rows(src))
+    rows = [r for r in _worth(catalog.rows(src, light=True))
             if not (only_missing and r["persons"] is not None)]
-    done = failed = 0
-    try:
-        for i, row in enumerate(rows, 1):
-            if progress and progress(i, len(rows), row["file_name"]) is False:
-                break
-            try:
-                catalog.set_tags(row["id"], tagging.tag(Path(row["src_path"]), settings,
-                                                        row["rotation"] or 0))
-                catalog.commit()
-                done += 1
-            except Exception as exc:
-                failed += 1
-                applogger.warning(_("Tagging failed for {0}: {1}").format(row['src_path'], exc))
-                if done == 0 and failed >= 5:
-                    raise  # nessuna riuscita: è il modello, non le singole foto
-    finally:
-        catalog.commit()
-    return done, failed
+    # «Analizza immagini» ha già passato la foto dallo stesso CLIP: il suo vettore è nel
+    # catalogo, e rifarlo era più di metà del tempo.
+    known = catalog.visual() if settings["scene_model"] == visual.CLIP_KEY else {}
+
+    def use(row, img) -> None:
+        vector = None
+        if not _needs_visual(row, known.get(row["id"])):
+            blob = catalog.embeddings([row["id"]]).get(row["id"])
+            vector = visual.to_vector(blob) if blob else None
+        with catalog.conn:
+            catalog.set_tags(row["id"], tagging.tag(img, settings, vector))
+
+    return _scan(rows, lambda row: tagging.open_photo(
+        Path(row["src_path"]), settings, row["rotation"] or 0), use,
+        _("Tagging failed for {0}: {1}"), progress, workers=2, ahead=2)
 
 
 def check_rotations(catalog: Catalog, src: Path, only_missing: bool,
@@ -1039,26 +1098,20 @@ def check_rotations(catalog: Catalog, src: Path, only_missing: bool,
     from photolibre import rotation
 
     rotation.load_head()  # se manca il classificatore, meglio saperlo subito
-    rows = [r for r in _worth(catalog.rows(src))
+    rotation.load_model()  # qui e non nei thread che preparano le foto
+    rows = [r for r in _worth(catalog.rows(src, light=True))
             if not (only_missing and r["rot_suggested"] is not None)]
-    done = proposed = failed = 0
-    try:
-        for i, row in enumerate(rows, 1):
-            if progress and progress(i, len(rows), row["file_name"]) is False:
-                break
-            try:
-                degrees, confidence = rotation.detect(Path(row["src_path"]))
-                catalog.set_suggestion(row["id"], degrees, confidence)
-                catalog.commit()
-                done += 1
-                proposed += bool(degrees)
-            except Exception as exc:
-                failed += 1
-                applogger.warning(_("Rotation check failed for {0}: {1}").format(row['src_path'], exc))
-                if done == 0 and failed >= 5:
-                    raise
-    finally:
-        catalog.commit()
+    proposed = 0
+
+    def use(row, versions) -> None:
+        nonlocal proposed
+        degrees, confidence = rotation.detect(versions)
+        with catalog.conn:
+            catalog.set_suggestion(row["id"], degrees, confidence)
+        proposed += bool(degrees)
+
+    done, failed = _scan(rows, lambda row: rotation.open_versions(Path(row["src_path"])), use,
+                         _("Rotation check failed for {0}: {1}"), progress)
     return done, proposed, failed
 
 
@@ -1081,7 +1134,7 @@ def count_missing_visual(catalog: Catalog, rows: list) -> int:
 def missing_visual(catalog: Catalog, src: Path) -> tuple[int, int]:
     """Ritorna (foto ancora da analizzare, foto totali) per questa sorgente."""
     known = catalog.visual()
-    rows = _worth(catalog.rows(src))
+    rows = _worth(catalog.rows(src, light=True))
     return sum(_needs_visual(r, known.get(r["id"])) for r in rows), len(rows)
 
 
@@ -1092,7 +1145,7 @@ def analyze_images(catalog: Catalog, src: Path, only_missing: bool,
     from photolibre import visual  # import pesante: solo quando serve
 
     known = catalog.visual()
-    rows = [r for r in _worth(catalog.rows(src))
+    rows = [r for r in _worth(catalog.rows(src, light=True))
             if not only_missing or _needs_visual(r, known.get(r["id"]))]
     done = failed = absent = 0
     pending: list[tuple] = []
@@ -1108,64 +1161,35 @@ def analyze_images(catalog: Catalog, src: Path, only_missing: bool,
         done += len(pending)
         pending.clear()
 
-    def prepare(row) -> tuple:
-        """Lettura e misure di una foto, in un thread: ("ok", dati), ("assente",) o ("errore", exc)."""
+    def prepare(row) -> tuple | None:
+        """Lettura e misure di una foto, in un thread; None se il file non c'è o è vuoto."""
         try:
             if not os.path.getsize(row["src_path"]):  # copia non riuscita: si salta
-                return ("assente",)
+                return None
         except OSError:
-            return ("assente",)
-        try:
-            img, pixels = visual.open_image(Path(row["src_path"]), row["rotation"] or 0)
-            return ("ok", (row, img, visual.quality(img, pixels), visual.phash(img),
-                           visual.dhash(img)))
-        except Exception as exc:
-            return ("errore", exc)
+            return None
+        img, pixels = visual.open_image(Path(row["src_path"]), row["rotation"] or 0)
+        return row, img, visual.quality(img, pixels), visual.phash(img), visual.dhash(img)
 
-    # Più foto si leggono insieme (decodifica e misure lasciano libero il GIL), mentre
-    # il modello calcola gli embedding di quelle già pronte. L'ordine resta quello delle righe.
-    # Non tutti i core: ne restano per il modello e per la finestra, e meno foto
-    # aperte insieme vogliono dire meno memoria occupata.
-    workers = max(2, min(4, (os.cpu_count() or 4) // 2))
-    ahead: deque = deque()
-    queue_rows = iter(rows)
-    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="analisi",
-                              initializer=priority.lower)
     try:
-        def fill() -> None:
-            while len(ahead) < workers * 3:
-                row = next(queue_rows, None)
-                if row is None:
-                    return
-                ahead.append((row, pool.submit(prepare, row)))
-
-        fill()
-        i = 0
-        while ahead:
-            row, future = ahead.popleft()
-            i += 1
-            if progress and progress(i, len(rows), row["file_name"]) is False:
-                break
-            fill()
-            result = future.result()
-            if result[0] == "assente":
-                failed += 1
-                absent += 1
-                continue
-            if result[0] == "errore":
-                failed += 1
-                applogger.warning(_("Analysis failed for {0}: {1}").format(row['src_path'], result[1]))
-                # Cinque errori veri di fila all'inizio: il problema è altrove (modello…).
-                if done == 0 and not pending and failed - absent >= 5:
-                    raise result[1]
-                continue
-            pending.append(result[1])
-            if len(pending) >= 16:
-                flush()
+        with closing(_read_ahead(rows, prepare, progress)) as ready:
+            for row, prepared in ready:
+                if prepared is None:
+                    failed += 1
+                    absent += 1
+                    continue
+                if isinstance(prepared, Exception):
+                    failed += 1
+                    applogger.warning(_("Analysis failed for {0}: {1}").format(
+                        row["src_path"], prepared))
+                    # Cinque errori veri di fila all'inizio: il problema è altrove (modello…).
+                    if done == 0 and not pending and failed - absent >= 5:
+                        raise prepared
+                    continue
+                pending.append(prepared)
+                if len(pending) >= 16:
+                    flush()
     finally:
-        for _row, future in ahead:
-            future.cancel()
-        pool.shutdown(wait=True)
         flush()
     return done, failed
 
@@ -1188,16 +1212,13 @@ def rescore_quality(catalog: Catalog, src: Path,
     progress ritorna False si ferma e quanto fatto resta salvato."""
     from photolibre import visual
 
-    rows = outdated_quality(catalog.rows(src))
+    rows = outdated_quality(catalog.rows(src, light=True))
     done = failed = 0
     pending: list[tuple[int, dict]] = []
 
-    def prepare(row):
-        try:
-            img, pixels = visual.open_image(Path(row["src_path"]), row["rotation"] or 0)
-            return visual.quality(img, pixels)
-        except Exception as exc:
-            return exc
+    def prepare(row) -> dict:
+        img, pixels = visual.open_image(Path(row["src_path"]), row["rotation"] or 0)
+        return visual.quality(img, pixels)
 
     def flush() -> None:
         with catalog.conn:
@@ -1205,40 +1226,19 @@ def rescore_quality(catalog: Catalog, src: Path,
                 catalog.set_quality(row_id, scores)
         pending.clear()
 
-    workers = max(2, min(4, (os.cpu_count() or 4) // 2))
-    pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="qualita",
-                              initializer=priority.lower)
-    ahead: deque = deque()
-    queue_rows = iter(rows)
     try:
-        def fill() -> None:
-            while len(ahead) < workers * 3:
-                row = next(queue_rows, None)
-                if row is None:
-                    return
-                ahead.append((row, pool.submit(prepare, row)))
-
-        fill()
-        i = 0
-        while ahead:
-            row, future = ahead.popleft()
-            i += 1
-            if progress and progress(i, len(rows), row["file_name"]) is False:
-                break
-            fill()
-            result = future.result()
-            if isinstance(result, Exception):
-                failed += 1
-                applogger.warning(_("Analysis failed for {0}: {1}").format(row["src_path"], result))
-                continue
-            pending.append((row["id"], result))
-            done += 1
-            if len(pending) >= 50:
-                flush()
+        with closing(_read_ahead(rows, prepare, progress)) as ready:
+            for row, scores in ready:
+                if isinstance(scores, Exception):
+                    failed += 1
+                    applogger.warning(_("Analysis failed for {0}: {1}").format(
+                        row["src_path"], scores))
+                    continue
+                pending.append((row["id"], scores))
+                done += 1
+                if len(pending) >= 50:
+                    flush()
     finally:
-        for _row, future in ahead:
-            future.cancel()
-        pool.shutdown(wait=True)
         flush()
     return done, failed
 
@@ -1255,7 +1255,7 @@ def find_duplicates(catalog: Catalog, src: Path,
     """
     from photolibre import visual
 
-    rows = catalog.rows(src)
+    rows = catalog.rows(src, light=True)
     known = catalog.visual()
     # L'impronta del contenuto serve solo ai file che hanno la stessa dimensione di un altro.
     sizes: dict[int, int] = {}
@@ -1314,7 +1314,7 @@ def search_photos(catalog: Catalog, src: Path, raw: str, limit: int | None = Non
     foto escluse perché non ancora analizzate)."""
     from photolibre import search
 
-    rows = catalog.rows(src)
+    rows = catalog.rows(src, light=True)
     people = {p: {name.casefold() for _unused, name in found if name}
               for p, found in catalog.photo_people().items()}
     query = search.parse(raw, sorted({r["city"] for r in rows if r["city"]}),
@@ -1364,7 +1364,7 @@ def emptied_groups(catalog: Catalog, src: Path, row_ids: list[int]) -> int:
     """Quanti gruppi di doppioni resterebbero senza nessuna foto escludendo queste."""
     leaving = set(row_ids)
     touched, surviving = set(), set()
-    for r in catalog.rows(src):
+    for r in catalog.rows(src, light=True):
         if r["dup_group"] is None:
             continue
         if r["id"] in leaving:
@@ -1380,7 +1380,7 @@ def _needs_faces(row) -> bool:
 
 def missing_faces(catalog: Catalog, src: Path) -> tuple[int, int]:
     """Ritorna (foto ancora senza ricerca dei volti, foto totali)."""
-    rows = _worth(catalog.rows(src))
+    rows = _worth(catalog.rows(src, light=True))
     return sum(map(_needs_faces, rows)), len(rows)
 
 
@@ -1391,7 +1391,7 @@ def find_faces(catalog: Catalog, src: Path, only_missing: bool,
     from photolibre import faces  # import pesante: solo quando serve
 
     faces._load()  # senza modelli meglio saperlo subito
-    rows = [r for r in _worth(catalog.rows(src)) if not only_missing or _needs_faces(r)]
+    rows = [r for r in _worth(catalog.rows(src, light=True)) if not only_missing or _needs_faces(r)]
     # «Nomi e correzioni restano comunque»: anche un volto con nome ora sotto la dimensione
     # minima (se la foto non è cambiata).
     return _detect_faces(catalog, rows, progress, keep_named=True)
@@ -1401,29 +1401,22 @@ def _detect_faces(catalog: Catalog, rows: list, progress=None,
                   keep_named: bool = False) -> tuple[int, int, int]:
     """Cerca i volti nelle foto `rows`, con le impostazioni attuali di faces (dimensione
     minima e sicurezza). Ritorna (foto, volti, errori)."""
-    from PIL import ImageOps
+    from photolibre import faces, tools
 
-    from photolibre import faces
+    found = 0
 
-    done = found = failed = 0
-    for i, row in enumerate(rows, 1):
-        if progress and progress(i, len(rows), row["file_name"]) is False:
-            break
-        try:
-            with Image.open(row["src_path"]) as im:
-                image = ImageOps.exif_transpose(im).convert("RGB")
-            if row["rotation"]:
-                image = image.rotate(-row["rotation"], expand=True)
-            result = faces.find(image)
-            with catalog.conn:  # ogni foto salvata subito, per intero
-                catalog.set_faces(row, result, keep_named)
-            done += 1
-            found += len(result)
-        except Exception as exc:
-            failed += 1
-            applogger.warning(_("Face search failed for {0}: {1}").format(row['src_path'], exc))
-            if done == 0 and failed >= 5:
-                raise
+    def use(row, image) -> None:
+        nonlocal found
+        result = faces.find(image)
+        with catalog.conn:  # ogni foto salvata subito, per intero
+            catalog.set_faces(row, result, keep_named)
+        found += len(result)
+
+    # Qui le foto restano intere (i volti si ritagliano dall'originale): poche per volta
+    # in memoria, e due thread bastano a non far aspettare il modello.
+    done, failed = _scan(
+        rows, lambda row: tools.open_upright(Path(row["src_path"]), row["rotation"] or 0)[0],
+        use, _("Face search failed for {0}: {1}"), progress, workers=2, ahead=2)
     return done, found, failed
 
 
@@ -1465,8 +1458,8 @@ def _free_face_photos(catalog: Catalog, with_ignored: bool = False,
     ids = [r[0] for r in catalog.conn.execute(
         f"SELECT DISTINCT f.photo_id FROM shown_faces f LEFT JOIN people p ON p.id = f.person_id "
         f"WHERE {where}", args)]
-    rows = [catalog.row(i) for i in ids]
-    return [r for r in rows if r is not None and Path(r["src_path"]).exists()]
+    rows = catalog.rows_by_id(ids)
+    return [rows[i] for i in ids if i in rows and Path(rows[i]["src_path"]).exists()]
 
 
 def recheck_faces(catalog: Catalog, threshold: float, with_ignored: bool,
@@ -1604,7 +1597,7 @@ def _group_faces(catalog: Catalog, threshold: float | None = None) -> tuple[int,
 
 def count_tagged(catalog: Catalog, src: Path) -> tuple[int, int]:
     """Ritorna (foto già etichettate, foto totali) per questa sorgente."""
-    rows = _worth(catalog.rows(src))
+    rows = _worth(catalog.rows(src, light=True))
     return sum(1 for r in rows if r["persons"] is not None), len(rows)
 
 
@@ -1616,7 +1609,7 @@ def convert_selected(catalog: Catalog, src: Path, row_ids: list[int], dest: Path
     Non cambia il catalogo e non sovrascrive file. Ritorna converted, extra, failed.
     """
     wanted = set(row_ids)
-    rows = [r for r in catalog.rows(src) if r["id"] in wanted]
+    rows = [r for r in catalog.rows(src, light=True) if r["id"] in wanted]
     dest.mkdir(parents=True, exist_ok=True)
     count = {"converted": 0, "extra": 0, "failed": 0}
     for i, row in enumerate(rows, 1):

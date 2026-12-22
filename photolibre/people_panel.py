@@ -184,8 +184,9 @@ class PeoplePanel:
                 self.people.setCurrentItem(item)
                 item.setSelected(True)
         self.people.blockSignals(False)
-        self._fill_quick(catalog.people() if catalog else [])
-        self._fill_names(catalog.people() if catalog else [])
+        shown = catalog.people() if catalog and discarded else everyone
+        self._fill_quick(shown)
+        self._fill_names(shown)
         if discarded:
             self.main.show_discarded_person(self.current_person())  # foto rilette
         elif self.current_person() != self.main.person_box.currentData():

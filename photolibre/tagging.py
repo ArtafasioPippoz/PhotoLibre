@@ -221,12 +221,12 @@ def _load_clip(settings: dict):
         import open_clip
         import torch
 
-        model, preprocess, device = load_clip_model(key)
+        model, _unused, device = load_clip_model(key)
         tokens = open_clip.get_tokenizer(CLIP_WEIGHTS[key][0])([f"a photo of {t}" for _unused, t in prompts]).to(device)
         with torch.no_grad():
             text = model.encode_text(tokens)
             text /= text.norm(dim=-1, keepdim=True)
-        _cache[cache_key] = (model, preprocess, text, prompts, device)
+        _cache[cache_key] = (model, text, prompts)
     return _cache[cache_key]
 
 
@@ -249,16 +249,28 @@ def _load_document(settings: dict):
     return _cache[cache_key]
 
 
-def _document_clip(img: Image.Image, settings: dict):
-    """(descrizione, probabilità, top-5) se la foto è un documento, altrimenti None."""
+def _clip_vector(img: Image.Image, key: str):
+    """Il vettore CLIP della foto, di lunghezza 1."""
     import torch
 
-    model, preprocess, device = load_clip_model(settings["scene_model"])
-    text, docs = _load_document(settings)
+    model, preprocess, device = load_clip_model(key)
     with torch.no_grad():
         image = model.encode_image(preprocess(img).unsqueeze(0).to(device))
-        image /= image.norm(dim=-1, keepdim=True)
-        probs = torch.softmax(model.logit_scale.exp() * image @ text.T, dim=-1)[0].tolist()
+        return image / image.norm(dim=-1, keepdim=True)
+
+
+def _probabilities(image, text, model) -> list[float]:
+    import torch
+
+    with torch.no_grad():
+        return torch.softmax(model.logit_scale.exp() * image @ text.T, dim=-1)[0].tolist()
+
+
+def _document_clip(image, settings: dict):
+    """(descrizione, probabilità, top-5) se la foto (il suo vettore CLIP) è un documento,
+    altrimenti None."""
+    text, docs = _load_document(settings)
+    probs = _probabilities(image, text, load_clip_model(settings["scene_model"])[0])
     total = sum(probs[:len(docs)])
     if total < DOC_MIN_CONF:
         return None
@@ -266,15 +278,11 @@ def _document_clip(img: Image.Image, settings: dict):
     return ranked[0][0], total, [(t, round(p, 3)) for t, p in ranked[:5]]
 
 
-def _scene_clip(img: Image.Image, settings: dict):
-    """Confronta la foto con tutte le descrizioni; il gruppo somma le loro probabilità."""
-    import torch
-
-    model, preprocess, text, prompts, device = _load_clip(settings)
-    with torch.no_grad():
-        image = model.encode_image(preprocess(img).unsqueeze(0).to(device))
-        image /= image.norm(dim=-1, keepdim=True)
-        probs = torch.softmax(model.logit_scale.exp() * image @ text.T, dim=-1)[0].tolist()
+def _scene_clip(image, settings: dict):
+    """Confronta la foto (il suo vettore CLIP) con tutte le descrizioni; il gruppo somma
+    le loro probabilità."""
+    model, text, prompts = _load_clip(settings)
+    probs = _probabilities(image, text, model)
 
     totals = {g: 0.0 for g in GROUPS}
     for (group, _unused), p in zip(prompts, probs):
@@ -368,19 +376,27 @@ def _scene_places(img: Image.Image, settings: dict):
 # Persone e interfaccia pubblica
 # ----------------------------------------------------------------------
 
-def scene(img: Image.Image, settings: dict) -> tuple[str, str, float, list]:
+def scene(img: Image.Image, settings: dict, vector=None) -> tuple[str, str, float, list]:
     """Ritorna (descrizione, gruppo, probabilità del gruppo, top-5).
 
     Con CLIP i documenti diventano il gruppo "documento". Sotto la soglia env_min_conf
-    il gruppo diventa "incerto".
+    il gruppo diventa "incerto". `vector`: il vettore CLIP della foto se è già nel
+    catalogo (numpy, dello stesso modello), per non ricalcolarlo.
     """
-    if settings["scene_model"] in CLIP_WEIGHTS:
-        found = _document_clip(img, settings)
+    key = settings["scene_model"]
+    if key in CLIP_WEIGHTS:
+        if vector is None:
+            image = _clip_vector(img, key)
+        else:
+            import torch
+            image = torch.from_numpy(vector)[None].to(load_clip_model(key)[2])
+        found = _document_clip(image, settings)
         if found:
             label, confidence, top = found
             return label, DOCUMENT, confidence, top
-    classify = _scene_clip if settings["scene_model"] in CLIP_WEIGHTS else _scene_places
-    label, group, confidence, top = classify(img, settings)
+        label, group, confidence, top = _scene_clip(image, settings)
+    else:
+        label, group, confidence, top = _scene_places(img, settings)
     if confidence < settings["env_min_conf"]:
         group = UNCERTAIN
     return label, group, confidence, top
@@ -392,17 +408,20 @@ def count_people(img: Image.Image, settings: dict) -> int:
         from ultralytics import YOLO
         _cache[cache_key] = YOLO(str(MODELS / settings["person_model"]))
     result = _cache[cache_key](img, verbose=False, classes=[PERSON_CLASS],
-                               conf=settings["person_conf"], imgsz=settings["person_imgsz"])[0]
+                               conf=settings["person_conf"], imgsz=settings["person_imgsz"],
+                               device=_device())[0]  # da solo userebbe la CPU
     return len(result.boxes)
 
 
-def tag(path: Path, settings: dict | None = None, rotation: int = 0) -> dict:
-    """rotation: gradi in senso orario confermati dall'utente, applicati prima dell'analisi."""
-    settings = settings or load_settings()
+def open_photo(path: Path, settings: dict, rotation: int = 0) -> Image.Image:
+    """La foto pronta per tag(). rotation: gradi in senso orario confermati dall'utente."""
     img = _open_rgb(path, max(1280, int(settings.get("person_imgsz") or 0)))
-    if rotation:
-        img = img.rotate(-rotation, expand=True)
-    label, group, _unused, top = scene(img, settings)
+    return img.rotate(-rotation, expand=True) if rotation else img
+
+
+def tag(img: Image.Image, settings: dict, vector=None) -> dict:
+    """Scena, ambiente e persone di una foto già aperta (open_photo)."""
+    label, group, _unused, top = scene(img, settings, vector)
     return {
         "scene": label,
         "scene_group": group,

@@ -334,7 +334,7 @@ class FiltersPage(WindowPart):
         src = self._src()
         if not src or not self.catalog:
             return
-        cities = sorted({r["city"] for r in self.catalog.rows(src) if r["city"]})
+        cities = sorted({r["city"] for r in self.catalog.rows(src, light=True) if r["city"]})
         names = [p["name"] for p in self.catalog.people() if p["name"]]
         # L'analisi serve solo se si cerca per contenuto, non per anno, luogo e simili.
         if search.parse(text, cities, names=names).text:

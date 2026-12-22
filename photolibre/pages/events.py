@@ -177,20 +177,16 @@ class EventsPage(WindowPart):
 
     def set_place(self) -> None:
         """Dà un luogo, che esiste, alle foto selezionate che non ne hanno."""
-        if self._job_running() or not self._src():
+        wanted = set(self._chosen_photos(_("Select the photos in the table first.")))
+        if not wanted:
             return
-        ids = self.selected_ids()
-        if not ids:
-            self.status.setText(_("Select the photos in the table first."))
-            return
-        wanted = set(ids)
-        rows = [r for r in self.catalog.rows(self._root()) if r["id"] in wanted]
+        every = self.catalog.rows(self._root(), light=True)
+        rows = [r for r in every if r["id"] in wanted]
         empty = [r["id"] for r in rows if not r["city"]]
         if not empty:
             self.status.setText(_("The selected photos already have a place."))
             return
-        prefer = Counter(r["country_code"] for r in self.catalog.rows(self._root())
-                         if r["country_code"])
+        prefer = Counter(r["country_code"] for r in every if r["country_code"])
         dialog = PlaceDialog(len(empty), len(rows) - len(empty), dict(prefer), self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.chosen() is None:
             return

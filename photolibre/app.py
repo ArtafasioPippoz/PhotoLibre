@@ -542,7 +542,7 @@ class MainWindow(LibraryPage, ImportPage, AnalyzePage, DuplicatesPage, PeoplePag
                 self.show_preview()  # i riquadri dei volti solo nella pagina Persone
         if on:
             root = self._root()
-            self._fill_duplicates(self.catalog.rows(root) if root else [])
+            self._fill_duplicates(self.catalog.rows(root, light=True) if root else [])
 
     def open_preferences(self, page: str = "appearance") -> None:
         current = {

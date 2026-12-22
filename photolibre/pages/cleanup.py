@@ -65,19 +65,15 @@ class CleanupPage(WindowPart):
             self.dup_view.set_proposed(set(self._proposed()))
 
     def remove_selected(self) -> None:
-        if self._job_running() or not self._src():
-            return
-        ids = self.selected_ids()
-        if not ids:
-            self.status.setText(_("Select one or more rows."))
-            return
-        self._remove({row_id: "a mano" for row_id in ids})
+        ids = self._chosen_photos(_("Select one or more rows."))
+        if ids:
+            self._remove({row_id: "a mano" for row_id in ids})
 
     def remove_discarded(self) -> None:
         if self._job_running() or not self._src():
             return
         self._flush_viewer()  # il voto appena dato nel visore conta
-        found = {row["id"]: "scartata" for row in self.catalog.rows(self._src())
+        found = {row["id"]: "scartata" for row in self.catalog.rows(self._src(), light=True)
                  if row["rating"] == core.RATE_DISCARD}
         if not found:
             self.status.setText(_("No photo is rated “Discard”."))
@@ -123,25 +119,26 @@ class CleanupPage(WindowPart):
         if result.get("no_keeper"):
             message += _(" Kept because the photo to keep of their group is missing or "
                          "changed: {0}.").format(result["no_keeper"])
-        if result["failed"]:
-            message += _(" Errors: {0}.").format(result["failed"])
-        self.status.setText(message)
+        self._tell_result(message, result["failed"])
 
-    def undo_last(self) -> None:
+    def _removals(self) -> list:
+        """Le rimozioni annullabili, dalla più recente; se non ce ne sono lo dice."""
         if self._job_running() or not self._src():
-            return
+            return []
         found = repository.batches(self.catalog)
         if not found:
             self.status.setText(_("There is no removal to undo."))
+        return found
+
+    def undo_last(self) -> None:
+        found = self._removals()
+        if not found:
             return
         self._undo(found[0]["batch"])
 
     def choose_undo(self) -> None:
-        if self._job_running() or not self._src():
-            return
-        found = repository.batches(self.catalog)
+        found = self._removals()
         if not found:
-            self.status.setText(_("There is no removal to undo."))
             return
         entries = [f"{n}.  " + _("{0}  ·  {1} photos").format(r["removed_at"], r["photos"])
                    + ("" if r["trashed"] else _("  ·  files deleted"))
@@ -156,12 +153,12 @@ class CleanupPage(WindowPart):
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            ids = repository.absent_ids(self.catalog.rows(self._root()))
+            ids = repository.absent_ids(self.catalog.rows(self._root(), light=True))
         finally:
             QApplication.restoreOverrideCursor()
         if not ids:
             self.status.setText(_("No missing photos: every file is in place."))
-            self._show_cloud(self.catalog.rows(self._root()))
+            self._show_cloud(self.catalog.rows(self._root(), light=True))
             return
         self._fix_missing(ids)
 
@@ -176,17 +173,11 @@ class CleanupPage(WindowPart):
             return
 
         def finished(result, stopped, error) -> None:
-            self.refresh_table()
-            if error:
-                dialogs.error(self, _("Missing photos"), str(error))
+            if self._job_failed(_("Missing photos"), error):
                 return
             message = _("Recovered from the original: {0}. Removed: {1}.").format(
                 result["recovered"], result["removed"])
-            if result["failed"]:
-                message += _(" Errors: {0}.").format(result["failed"])
-            if stopped:
-                message = _("Stopped. {0}").format(message)
-            self.status.setText(message)
+            self._tell_result(message, result["failed"], stopped)
 
         self._start_job(_("Checking photos…"), _("Recovering"),
                         lambda catalog, tick: repository.fix_absent(catalog, ids, tick),

@@ -43,53 +43,17 @@ def extract_into_library(catalog: core.Catalog, ids: list[int],
     return count
 
 
-def upscale_into_library(catalog: core.Catalog, ids: list[int], factor: int,
-                         progress: Progress = None, replace=None, forget=None) -> dict:
-    """Ingrandisce con l'AI le foto indicate: un file nuovo accanto a ciascuna, nella
-    libreria. Ritorna: done, too_large, failed, pairs (prima, dopo).
+def _edit_each(catalog: core.Catalog, ids: list[int], edit, warning: str,
+               progress: Progress, replace, forget) -> dict:
+    """Il giro comune degli strumenti: `edit(riga, stop)` scrive un file nuovo accanto
+    alla foto e ne ritorna il percorso (`stop()`: è stato chiesto di fermarsi, e allora può
+    sollevare InterruptedError); il file entra nella libreria. NothingToDo: la foto non ne ha
+    bisogno. Ritorna: done, unchanged, failed, pairs (prima, dopo), batch.
     Con `replace` (la modalità del cestino, REMOVE_MODES) il risultato prende il posto
     della foto e l'originale va nel cestino (replace_photo); `forget` toglie le miniature."""
+    from photolibre.tools import NothingToDo
+
     batch = new_batch()
-    from photolibre import upscale
-
-    count = {"done": 0, "too_large": 0, "failed": 0, "pairs": [], "batch": batch}
-    stopped = False
-
-    def stop() -> bool:
-        return stopped
-
-    for i, row_id in enumerate(ids, 1):
-        row = catalog.row(row_id)
-        if row is None:
-            continue
-        if progress and progress(i, len(ids), row["file_name"]) is False:
-            stopped = True
-            break
-        width, height = row["width"] or 0, row["height"] or 0
-        if width and height and not upscale.fits(width, height, factor):
-            count["too_large"] += 1
-            continue
-        try:
-            target = upscale.upscale(Path(row["src_path"]), factor, row["rotation"] or 0, stop)
-            count["pairs"].append(_derived(catalog, row, target, replace, batch, forget))
-            count["done"] += 1
-        except ValueError:
-            count["too_large"] += 1
-        except Exception as exc:
-            count["failed"] += 1
-            applogger.warning(_("Not enlarged {0}: {1}").format(row["src_path"], exc))
-    return count
-
-
-def correct_into_library(catalog: core.Catalog, ids: list[int], kind: str,
-                         progress: Progress = None, replace=None, forget=None) -> dict:
-    """Raddrizza, migliora o pulisce (tools.OPERATIONS) le foto indicate: un file nuovo
-    accanto a ciascuna, nella libreria. Ritorna: done, unchanged, failed, pairs.
-    Con `replace` (la modalità del cestino, REMOVE_MODES) il risultato prende il posto
-    della foto e l'originale va nel cestino (replace_photo); `forget` toglie le miniature."""
-    batch = new_batch()
-    from photolibre import tools
-
     count = {"done": 0, "unchanged": 0, "failed": 0, "pairs": [], "batch": batch}
     for i, row_id in enumerate(ids, 1):
         row = catalog.row(row_id)
@@ -98,72 +62,79 @@ def correct_into_library(catalog: core.Catalog, ids: list[int], kind: str,
         if progress and progress(i, len(ids), row["file_name"]) is False:
             break
         try:
-            target = tools.apply(Path(row["src_path"]), kind, row["rotation"] or 0)
+            target = edit(row, lambda: bool(progress) and progress(
+                i, len(ids), row["file_name"]) is False)
             count["pairs"].append(_derived(catalog, row, target, replace, batch, forget))
             count["done"] += 1
-        except tools.NothingToDo:
+        except InterruptedError:
+            break
+        except NothingToDo:
             count["unchanged"] += 1
         except Exception as exc:
             count["failed"] += 1
-            applogger.warning(_("Not corrected {0}: {1}").format(row["src_path"], exc))
+            applogger.warning(warning.format(row["src_path"], exc))
     return count
+
+
+def upscale_into_library(catalog: core.Catalog, ids: list[int], factor: int,
+                         progress: Progress = None, replace=None, forget=None) -> dict:
+    """Ingrandisce con l'AI le foto indicate (vedi _edit_each). In più too_large: quelle
+    già troppo grandi."""
+    from photolibre import upscale
+    from photolibre.tools import NothingToDo
+
+    too_large = 0
+
+    def edit(row, stop) -> Path:
+        nonlocal too_large
+        try:
+            width, height = row["width"] or 0, row["height"] or 0
+            if width and height and not upscale.fits(width, height, factor):
+                raise ValueError
+            return upscale.upscale(Path(row["src_path"]), factor, row["rotation"] or 0,
+                                   stop)
+        except ValueError:
+            too_large += 1
+            raise NothingToDo from None
+
+    count = _edit_each(catalog, ids, edit, _("Not enlarged {0}: {1}"), progress, replace, forget)
+    return {**count, "too_large": too_large}
+
+
+def correct_into_library(catalog: core.Catalog, ids: list[int], kind: str,
+                         progress: Progress = None, replace=None, forget=None) -> dict:
+    """Raddrizza, migliora o pulisce (tools.OPERATIONS) le foto indicate (vedi _edit_each)."""
+    from photolibre import tools
+
+    return _edit_each(
+        catalog, ids,
+        lambda row, _stop: tools.apply(Path(row["src_path"]), kind, row["rotation"] or 0),
+        _("Not corrected {0}: {1}"), progress, replace, forget)
 
 
 def geometry_into_library(catalog: core.Catalog, ids: list[int], roll: float, pitch: float,
                           yaw: float, crop: bool = True, progress: Progress = None,
                           replace=None, forget=None) -> dict:
-    """Stessa rotazione sui tre assi per tutte le foto indicate: nome_adjusted.jpg
-    accanto a ciascuna, nella libreria. Ritorna: done, failed, pairs.
-    Con `replace` (la modalità del cestino, REMOVE_MODES) il risultato prende il posto
-    della foto e l'originale va nel cestino (replace_photo); `forget` toglie le miniature."""
-    batch = new_batch()
+    """Stessa rotazione sui tre assi per tutte le foto indicate (vedi _edit_each)."""
     from photolibre import tools
 
-    count = {"done": 0, "failed": 0, "pairs": [], "batch": batch}
-    for i, row_id in enumerate(ids, 1):
-        row = catalog.row(row_id)
-        if row is None:
-            continue
-        if progress and progress(i, len(ids), row["file_name"]) is False:
-            break
-        try:
-            target = tools.apply_geometry(Path(row["src_path"]), roll, pitch, yaw, crop,
-                                          row["rotation"] or 0)
-            count["pairs"].append(_derived(catalog, row, target, replace, batch, forget))
-            count["done"] += 1
-        except Exception as exc:
-            count["failed"] += 1
-            applogger.warning(_("Not corrected {0}: {1}").format(row["src_path"], exc))
-    return count
+    return _edit_each(
+        catalog, ids,
+        lambda row, _stop: tools.apply_geometry(Path(row["src_path"]), roll, pitch, yaw, crop,
+                                         row["rotation"] or 0),
+        _("Not corrected {0}: {1}"), progress, replace, forget)
 
 
 def background_into_library(catalog: core.Catalog, ids: list[int], mode: str, model: str,
                             progress: Progress = None, replace=None, forget=None) -> dict:
-    """Sfoca ("blur") o toglie ("remove") lo sfondo delle foto indicate: un file nuovo
-    accanto a ciascuna, nella libreria. Ritorna: done, unchanged (nessun soggetto chiaro),
-    failed, pairs (originale, nuova).
-    Con `replace` (la modalità del cestino, REMOVE_MODES) il risultato prende il posto
-    della foto e l'originale va nel cestino (replace_photo); `forget` toglie le miniature."""
-    batch = new_batch()
-    from photolibre import background, tools
+    """Sfoca ("blur") o toglie ("remove") lo sfondo delle foto indicate (vedi _edit_each);
+    unchanged: nessun soggetto chiaro."""
+    from photolibre import background
 
-    count = {"done": 0, "unchanged": 0, "failed": 0, "pairs": [], "batch": batch}
-    for i, row_id in enumerate(ids, 1):
-        row = catalog.row(row_id)
-        if row is None:
-            continue
-        if progress and progress(i, len(ids), row["file_name"]) is False:
-            break
-        try:
-            target = background.apply(Path(row["src_path"]), mode, model, row["rotation"] or 0)
-            count["pairs"].append(_derived(catalog, row, target, replace, batch, forget))
-            count["done"] += 1
-        except tools.NothingToDo:
-            count["unchanged"] += 1
-        except Exception as exc:
-            count["failed"] += 1
-            applogger.warning(_("Background not changed {0}: {1}").format(row["src_path"], exc))
-    return count
+    return _edit_each(
+        catalog, ids,
+        lambda row, _stop: background.apply(Path(row["src_path"]), mode, model, row["rotation"] or 0),
+        _("Background not changed {0}: {1}"), progress, replace, forget)
 
 
 def set_place(catalog: core.Catalog, ids: list[int], city: str, country_code: str) -> int:

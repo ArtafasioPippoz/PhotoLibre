@@ -34,3 +34,28 @@ class WindowPart:
         """Domanda con un pulsante per scelta; il predefinito è Annulla."""
         picked = dialogs.choose(self, title, text, choices, info)
         return None if picked is None else choices[picked]
+
+    def _chosen_photos(self, hint: str) -> list[int]:
+        """Le foto selezionate su cui lavorare; vuoto se un lavoro è in corso, se non c'è
+        una libreria o (e lo dice con `hint`) se non se ne è scelta nessuna."""
+        if self._job_running() or not self._src():
+            return []
+        ids = self.selected_ids()
+        if not ids:
+            self.status.setText(hint)
+        return ids
+
+    def _job_failed(self, title: str, error, text: str = "{0}") -> bool:
+        """A lavoro finito: rilegge la tabella e, se c'è un errore, lo mostra."""
+        self.refresh_table()
+        if error:
+            dialogs.error(self, title, text.format(error))
+        return bool(error)
+
+    def _tell_result(self, message: str, failed: int = 0, stopped: bool = False) -> None:
+        """Il risultato di un lavoro nella barra di stato, con errori e interruzione."""
+        if failed:
+            message += _(" Errors: {0}.").format(failed)
+        if stopped:
+            message = _("Stopped. {0}").format(message)
+        self.status.setText(message)

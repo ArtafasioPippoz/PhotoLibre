@@ -13,9 +13,9 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-from PIL import Image, ImageOps
+from PIL import Image
 
-from photolibre import tagging
+from photolibre import tagging, tools
 from photolibre.i18n import _
 
 MODEL_URL = ("https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/"
@@ -169,16 +169,6 @@ def _run(net, image: Image.Image, stop: Callable[[], bool] | None = None) -> Ima
     return Image.fromarray(pixels, "RGB")
 
 
-def target_for(source: Path, factor: int) -> Path:
-    """IMG_1.heic -> IMG_1_x2.jpg accanto; un numero in più se c'è già."""
-    target = source.with_name(f"{source.stem}_x{factor}.jpg")
-    number = 2
-    while target.exists():
-        target = source.with_name(f"{source.stem}_x{factor}_{number}.jpg")
-        number += 1
-    return target
-
-
 def fits(width: int, height: int, factor: int) -> bool:
     return max(width, height) * factor <= MAX_SIDE
 
@@ -189,28 +179,11 @@ def upscale(source: Path, factor: int = 2, rotation: int = 0,
     ritorna il percorso. Data, GPS e profilo colore restano; l'orientamento diventa
     parte dei pixel."""
     source = Path(source)
-    with Image.open(source) as im:
-        exif = im.getexif()
-        profile = im.info.get("icc_profile")
-        upright = ImageOps.exif_transpose(im).convert("RGB")
-    if rotation:
-        upright = upright.rotate(-rotation, expand=True)
+    upright, exif, profile = tools.open_upright(source, rotation)
     if not fits(*upright.size, factor):
         raise ValueError(_("too large to enlarge {0} times").format(factor))
     big = _run(_load(), upright, stop)
     if factor != SCALE:
         big = big.resize((upright.width * factor, upright.height * factor),
                          Image.Resampling.LANCZOS)
-    exif[0x0112] = 1  # già dritta
-    options = {"quality": 95, "exif": exif.tobytes()}
-    if profile:
-        options["icc_profile"] = profile
-    target = target_for(source, factor)
-    try:
-        big.save(target, "JPEG", **options)
-    except BaseException:
-        target.unlink(missing_ok=True)
-        raise
-    stat = source.stat()
-    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-    return target
+    return tools.save_derived(source, big, tools.free_target(source, f"x{factor}"), exif, profile)

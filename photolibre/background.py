@@ -10,7 +10,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
 
 from photolibre import tagging, tools, upscale
 from photolibre.i18n import _
@@ -89,36 +89,11 @@ def cutout(image: Image.Image, alpha: np.ndarray) -> Image.Image:
     return result
 
 
-def target_for(source: Path, mode: str) -> Path:
-    extension = ".png" if mode == "remove" else ".jpg"
-    stem = f"{source.stem}_{SUFFIX[mode]}"
-    target = source.with_name(stem + extension)
-    number = 2
-    while target.exists():
-        target = source.with_name(f"{stem}_{number}{extension}")
-        number += 1
-    return target
-
-
 def apply(source: Path, mode: str, name: str = "u2net", rotation: int = 0) -> Path:
     """mode "blur": nome_bokeh.jpg; "remove": nome_cutout.png. Ritorna il file nuovo."""
     source = Path(source)
-    with Image.open(source) as im:
-        exif = im.getexif()
-        profile = im.info.get("icc_profile")
-        upright = ImageOps.exif_transpose(im).convert("RGB")
-    if rotation:
-        upright = upright.rotate(-rotation, expand=True)
+    upright, exif, profile = tools.open_upright(source, rotation)
     alpha = mask(upright, name)
-    target = target_for(source, mode)
-    if mode == "blur":
-        tools.save_derived(source, blur(upright, alpha), target, exif, profile)
-        return target
-    exif[0x0112] = 1
-    try:
-        cutout(upright, alpha).save(target, "PNG", exif=exif.tobytes(),
-                                    **({"icc_profile": profile} if profile else {}))
-    except BaseException:
-        target.unlink(missing_ok=True)
-        raise
-    return target
+    result = blur(upright, alpha) if mode == "blur" else cutout(upright, alpha)
+    target = tools.free_target(source, SUFFIX[mode], ".jpg" if mode == "blur" else ".png")
+    return tools.save_derived(source, result, target, exif, profile)

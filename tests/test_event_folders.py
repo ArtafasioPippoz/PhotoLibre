@@ -27,7 +27,6 @@ class EventFolderTest(unittest.TestCase):
         self.assertEqual(core.event_folder("2005-Gita", "Gita", "Mare"), "2005/Mare")
         self.assertEqual(core.event_folder("2005-Gita", "Gita", ""), "2005")
         self.assertEqual(core.event_folder("2005/Mare", "MARE", "Lago"), "2005/Lago")
-        self.assertEqual(core.nested_event_folder("2005-Gita", "Gita"), "2005/Gita")
         # fuori dalle cartelle degli anni: nell'anno, se si sa, mai accanto agli anni
         self.assertEqual(core.event_folder("Old_photos", "", "Gita", 2005), "2005/Gita")
         self.assertEqual(core.event_folder("", "", "Gita", 2005), "2005/Gita")
@@ -37,8 +36,6 @@ class EventFolderTest(unittest.TestCase):
         self.assertEqual(core.event_year("2005-07-01 10:00:00", "EXIF", "Gita"), 2005)
         self.assertEqual(core.event_year("2024-01-01 10:00:00", "file", "Gita 2005"), 2005)
         self.assertIsNone(core.event_year("2024-01-01 10:00:00", "file", "Gita"))
-        self.assertIsNone(core.nested_event_folder("2005/Gita", "Gita"))
-        self.assertIsNone(core.nested_event_folder("2005-07", "Gita"))
 
     def test_rename_moves_the_folder_and_merges(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

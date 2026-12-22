@@ -12,7 +12,7 @@ from typing import Callable
 from photolibre import core
 from photolibre.i18n import _
 from photolibre.logger import applogger
-from .common import BATCH, FILE_COLUMNS, FOLDER, Progress, QUARANTINE, REMOVE_DELETE, REMOVE_LIBRARY, REMOVE_MODES, REMOVE_SYSTEM, REPLACED, TRASH, _Row, _assignments, _decode, _encode, _insert, database, file_hash, root_of, to_system_trash
+from .common import BATCH, FILE_COLUMNS, FOLDER, Progress, QUARANTINE, REMOVE_DELETE, REMOVE_LIBRARY, REMOVE_MODES, REMOVE_SYSTEM, REPLACED, TRASH, _Row, _assignments, _decode, _encode, _insert, database, file_hash, new_batch, root_of, to_system_trash
 from .event_ops import _event_table
 
 
@@ -407,7 +407,7 @@ def fix_absent(catalog: core.Catalog, ids: list[int], progress: Progress = None)
     Ritorna i conteggi: recovered, removed, failed.
     """
     root = root_of(catalog)
-    batch = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    batch = new_batch()
     count = {"recovered": 0, "removed": 0, "failed": 0}
     groups: set[int] = set()
     for i, row_id in enumerate(ids, 1):
@@ -659,13 +659,54 @@ def candidates(catalog: core.Catalog, bad: bool, duplicates: bool, similar: bool
     """
     include = core.Include(not bad, not duplicates, not low, limit, not similar)
     found = {}
-    for row in catalog.rows(root_of(catalog)) if rows is None else rows:
+    for row in catalog.rows(root_of(catalog), light=True) if rows is None else rows:
         reason = core.left_reason(row, include)
         if exact and reason == "doppione" and row["dup_kind"] != "identica":
             continue
         if reason and reason != "escluse":
             found[row["id"]] = reason
     return found
+
+
+def _identical_original(row) -> Path | None:
+    """Il file nella cartella di provenienza, se c'è ancora ed è identico."""
+    origin = Path(row["origin_dir"] or "") / (row["origin_file"] or "")
+    found = row["origin_file"] and origin.is_file() and file_hash(origin) == row["sha256"]
+    return origin if found else None
+
+
+def _to_trash(path: Path, root: Path, batch: str, system: bool) -> str:
+    """Sposta un file della libreria nel Cestino del sistema o in quello della libreria.
+    Ritorna dove resta: assoluto, o rispetto alla libreria (root / … lo ritrova sempre)."""
+    if system:
+        return str(to_system_trash(path))
+    kept = root / FOLDER / TRASH / batch / path.relative_to(root)
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(path, kept)
+    return str(kept.relative_to(root))
+
+
+def _bring_back(record, root: Path, target: Path) -> Path | None:
+    """Rimette in `target` il file di una foto tolta: dal cestino (e ritorna dov'era) o
+    ricopiato dalla cartella di provenienza (e ritorna None)."""
+    kept = root / record["trash_path"] if record["trash_path"] else None
+    if kept and kept.is_file():
+        shutil.move(kept, target)
+        return kept
+    origin = _identical_original(record)
+    if origin is None:
+        raise OSError(_("the original {0} is missing or has changed").format(
+            Path(record["origin_dir"] or "") / (record["origin_file"] or "")))
+    shutil.copy2(origin, target)
+    return None
+
+
+def _take_away(target: Path, kept: Path | None) -> None:
+    """Annulla _bring_back, se poi il catalogo non si è salvato."""
+    if kept:
+        shutil.move(target, kept)
+    else:
+        target.unlink(missing_ok=True)
 
 
 def remove_photos(catalog: core.Catalog, reasons: dict[int, str], mode: str | bool,
@@ -688,7 +729,7 @@ def remove_photos(catalog: core.Catalog, reasons: dict[int, str], mode: str | bo
     """
     mode = removal_mode(mode)
     root = root_of(catalog)
-    batch = dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    batch = new_batch()
     count = {"removed": 0, "no_origin": 0, "no_keeper": 0, "failed": 0}
     groups: set[int] = set()
     keepers: dict[int, tuple] = {}  # gruppo -> (riga da tenere o None, sha letto o None)
@@ -731,18 +772,11 @@ def remove_photos(catalog: core.Catalog, reasons: dict[int, str], mode: str | bo
             relative = str(path.relative_to(root))
             trash = None  # dove resta il file, rispetto alla libreria (o assoluto)
             if mode == REMOVE_DELETE:
-                origin = Path(row["origin_dir"] or "") / (row["origin_file"] or "")
-                if not (row["origin_file"] and origin.is_file()
-                        and file_hash(origin) == row["sha256"]):
+                if _identical_original(row) is None:
                     count["no_origin"] += 1
                     continue
-            elif path.exists() and mode == REMOVE_SYSTEM:
-                trash = str(to_system_trash(path))  # assoluto: root / trash lo ritrova
             elif path.exists():
-                kept = root / FOLDER / TRASH / batch / relative
-                kept.parent.mkdir(parents=True, exist_ok=True)
-                shutil.move(path, kept)
-                trash = str(kept.relative_to(root))
+                trash = _to_trash(path, root, batch, mode == REMOVE_SYSTEM)
             try:
                 with catalog.conn:
                     _record(catalog, row, batch, reason, relative, trash, discard=True)
@@ -766,21 +800,27 @@ def _record(catalog: core.Catalog, row, batch: str, reason: str, relative: str,
             trash: str | None, discard: bool = False) -> None:
     """Toglie la foto dal database, tenendo in `removed` quanto serve per rimetterla.
     discard: l'ha scartata l'utente, e se torna in un'importazione lo si avvisa."""
+    removed_id = _archive(catalog, row, batch, reason, relative, trash)
+    if discard:
+        _discard(catalog, row, batch, reason, relative, removed_id)
+    for table, column in (("faces", "photo_id"), ("visual", "photo_id"), ("photos", "id")):
+        catalog.conn.execute(f"DELETE FROM {table} WHERE {column}=?", (row["id"],))
+
+
+def _archive(catalog: core.Catalog, row, batch: str, reason: str, relative: str,
+             trash: str | None) -> int:
+    """Copia in `removed` la foto con dati visivi e volti. Ritorna il numero della riga."""
     visual = catalog.conn.execute("SELECT * FROM visual WHERE photo_id=?",
                                   (row["id"],)).fetchone()
     faces = catalog.conn.execute("SELECT * FROM faces WHERE photo_id=?",
                                  (row["id"],)).fetchall()
     data = {"photo": _encode(row), "visual": _encode(visual),
             "faces": [_encode(face) for face in faces]}
-    removed_id = _insert(catalog, "removed", {
+    return _insert(catalog, "removed", {
         "batch": batch, "removed_at": dt.datetime.now().isoformat(sep=" ", timespec="seconds"),
         "reason": reason, "rel_path": relative, "trash_path": trash,
         "origin_dir": row["origin_dir"], "origin_file": row["origin_file"],
         "sha256": row["sha256"], "data": json.dumps(data, ensure_ascii=False)})
-    if discard:
-        _discard(catalog, row, batch, reason, relative, removed_id)
-    for table, column in (("faces", "photo_id"), ("visual", "photo_id"), ("photos", "id")):
-        catalog.conn.execute(f"DELETE FROM {table} WHERE {column}=?", (row["id"],))
 
 
 def _repair_groups(catalog: core.Catalog, groups: set[int]) -> None:
@@ -835,23 +875,12 @@ def undo(catalog: core.Catalog, batch: str, progress: Progress = None,
             target = root / record["rel_path"]
             target.parent.mkdir(parents=True, exist_ok=True)
             target = core.unique_path(target)
-            kept = root / record["trash_path"] if record["trash_path"] else None
-            if kept and kept.is_file():
-                shutil.move(kept, target)
-            else:
-                kept = None
-                origin = Path(record["origin_dir"] or "") / (record["origin_file"] or "")
-                if not origin.is_file() or file_hash(origin) != record["sha256"]:
-                    raise OSError(_("the original {0} is missing or has changed").format(origin))
-                shutil.copy2(origin, target)
+            kept = _bring_back(record, root, target)
             try:
                 with catalog.conn:
                     _restore(catalog, record, root, target)
             except BaseException:
-                if kept:
-                    shutil.move(target, kept)
-                else:
-                    target.unlink(missing_ok=True)
+                _take_away(target, kept)
                 raise
             count["restored"] += 1
         except Exception as exc:
@@ -944,23 +973,14 @@ def replace_photo(catalog: core.Catalog, row, new: Path, mode: str | bool, batch
     root = root_of(catalog)
     old = Path(row["src_path"])
     relative = str(old.relative_to(root))
-    delete = mode == REMOVE_DELETE
-    if delete:
-        origin = Path(row["origin_dir"] or "") / (row["origin_file"] or "")
-        delete = bool(row["origin_file"] and origin.is_file()
-                      and file_hash(origin) == row["sha256"])
+    delete = mode == REMOVE_DELETE and _identical_original(row) is not None
     if forget:
         forget(str(old))
     # Prima l'originale si sposta (anche quello da cancellare: si cancella solo quando
     # il catalogo è salvato), poi il nuovo prende il suo nome.
     trash = None  # dove resta l'originale, rispetto alla libreria (o assoluto)
-    if old.exists() and mode == REMOVE_SYSTEM:
-        trash = str(to_system_trash(old))
-    elif old.exists():
-        kept = root / FOLDER / TRASH / batch / relative
-        kept.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(old, kept)
-        trash = str(kept.relative_to(root))
+    if old.exists():
+        trash = _to_trash(old, root, batch, mode == REMOVE_SYSTEM)
     final = new
     try:
         wanted = old.with_suffix(new.suffix)
@@ -985,19 +1005,8 @@ def replace_photo(catalog: core.Catalog, row, new: Path, mode: str | bool, batch
             "faces_state": (f"{final.stat().st_size}:0" if row["faces_state"] == state
                             else row["faces_state"]),
             "dup_group": None, "dup_kind": None, "dup_keep": None}
-        visual = catalog.conn.execute("SELECT * FROM visual WHERE photo_id=?",
-                                      (row["id"],)).fetchone()
-        faces = catalog.conn.execute("SELECT * FROM faces WHERE photo_id=?",
-                                     (row["id"],)).fetchall()
-        data = {"photo": _encode(row), "visual": _encode(visual),
-                "faces": [_encode(face) for face in faces]}
         with catalog.conn:
-            removed_id = _insert(catalog, "removed", {
-                "batch": batch,
-                "removed_at": dt.datetime.now().isoformat(sep=" ", timespec="seconds"),
-                "reason": REPLACED, "rel_path": relative, "trash_path": trash,
-                "origin_dir": row["origin_dir"], "origin_file": row["origin_file"],
-                "sha256": row["sha256"], "data": json.dumps(data, ensure_ascii=False)})
+            removed_id = _archive(catalog, row, batch, REPLACED, relative, trash)
             catalog.conn.execute(
                 f"UPDATE photos SET {_assignments(values)} WHERE id=?",
                 [*values.values(), row["id"]])
@@ -1082,16 +1091,8 @@ def _undo_replace(catalog: core.Catalog, record, root: Path, changed: list,
         shutil.move(edited, aside)
     target = core.unique_path(root / record["rel_path"])
     target.parent.mkdir(parents=True, exist_ok=True)
-    kept = root / record["trash_path"] if record["trash_path"] else None
     try:
-        if kept and kept.is_file():
-            shutil.move(kept, target)
-        else:
-            kept = None
-            origin = Path(record["origin_dir"] or "") / (record["origin_file"] or "")
-            if not origin.is_file() or file_hash(origin) != record["sha256"]:
-                raise OSError(_("the original {0} is missing or has changed").format(origin))
-            shutil.copy2(origin, target)
+        kept = _bring_back(record, root, target)
         try:
             values = {key: photo.get(key) for key in FILE_COLUMNS}
             values.update(src_path=str(target), src_dir=str(root), file_name=target.name,
@@ -1106,10 +1107,7 @@ def _undo_replace(catalog: core.Catalog, record, root: Path, changed: list,
                                                 "photo_id": photo["id"]})
                 catalog.conn.execute("DELETE FROM removed WHERE id=?", (record["id"],))
         except BaseException:
-            if kept:
-                shutil.move(target, kept)
-            else:
-                target.unlink(missing_ok=True)
+            _take_away(target, kept)
             raise
     except BaseException:
         if aside:

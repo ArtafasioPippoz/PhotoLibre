@@ -296,44 +296,53 @@ OPERATIONS: dict[str, Callable[[Image.Image], Image.Image]] = {
     "perspective": perspective}
 
 
-def target_for(source: Path, kind: str) -> Path:
-    stem = f"{source.stem}_{SUFFIX[kind]}"
-    target = source.with_name(f"{stem}.jpg")
+def free_target(source: Path, suffix: str, extension: str = ".jpg") -> Path:
+    """nome_<suffix>.jpg accanto all'originale; un numero in più se c'è già."""
+    stem = f"{source.stem}_{suffix}"
+    target = source.with_name(stem + extension)
     number = 2
     while target.exists():
-        target = source.with_name(f"{stem}_{number}.jpg")
+        target = source.with_name(f"{stem}_{number}{extension}")
         number += 1
     return target
 
 
-def save_derived(source: Path, image: Image.Image, target: Path, exif, profile) -> None:
-    """JPEG con data, GPS e profilo dell'originale; l'orientamento è già nei pixel."""
-    exif[0x0112] = 1
-    options = {"quality": 95, "exif": exif.tobytes()}
-    if profile:
-        options["icc_profile"] = profile
-    try:
-        image.save(target, "JPEG", **options)
-    except BaseException:
-        target.unlink(missing_ok=True)
-        raise
-    stat = source.stat()
-    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-
-
-def apply(source: Path, kind: str, rotation: int = 0) -> Path:
-    """Applica la correzione `kind` e ritorna il file nuovo. NothingToDo se non serve."""
-    source = Path(source)
+def open_upright(source: Path, rotation: int = 0) -> tuple:
+    """(immagine RGB dritta, exif, profilo colore): l'orientamento dell'EXIF e i gradi
+    orari `rotation` del catalogo sono già nei pixel."""
     with Image.open(source) as im:
         exif = im.getexif()
         profile = im.info.get("icc_profile")
         upright = ImageOps.exif_transpose(im).convert("RGB")
     if rotation:
         upright = upright.rotate(-rotation, expand=True)
-    result = OPERATIONS[kind](upright)
-    target = target_for(source, kind)
-    save_derived(source, result, target, exif, profile)
+    return upright, exif, profile
+
+
+def save_derived(source: Path, image: Image.Image, target: Path, exif, profile) -> Path:
+    """Salva (JPEG, o PNG se `target` è .png) con data, GPS e profilo dell'originale;
+    l'orientamento è già nei pixel. Ritorna `target`."""
+    exif[0x0112] = 1
+    png = target.suffix == ".png"
+    options = {"exif": exif.tobytes(), **({} if png else {"quality": 95})}
+    if profile:
+        options["icc_profile"] = profile
+    try:
+        image.save(target, "PNG" if png else "JPEG", **options)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    stat = source.stat()
+    os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
     return target
+
+
+def apply(source: Path, kind: str, rotation: int = 0) -> Path:
+    """Applica la correzione `kind` e ritorna il file nuovo. NothingToDo se non serve."""
+    source = Path(source)
+    upright, exif, profile = open_upright(source, rotation)
+    result = OPERATIONS[kind](upright)
+    return save_derived(source, result, free_target(source, SUFFIX[kind]), exif, profile)
 
 
 def flatten(image: Image.Image) -> Image.Image:
@@ -449,15 +458,9 @@ def auto_geometry(image: Image.Image) -> tuple[float, float, float]:
 def apply_geometry(source: Path, roll: float, pitch: float, yaw: float, crop: bool = True,
                    rotation: int = 0) -> Path:
     """Scrive nome_adjusted.jpg accanto all'originale e ne ritorna il percorso."""
-    source = Path(source)
-    with Image.open(source) as im:
-        exif = im.getexif()
-        profile = im.info.get("icc_profile")
-        upright = ImageOps.exif_transpose(im).convert("RGB")
-    if rotation:
-        upright = upright.rotate(-rotation, expand=True)
     if not (roll or pitch or yaw):
         raise NothingToDo(_("nothing to change"))
-    target = target_for(source, "geometry")
-    save_derived(source, geometry(upright, roll, pitch, yaw, crop), target, exif, profile)
-    return target
+    source = Path(source)
+    upright, exif, profile = open_upright(source, rotation)
+    return save_derived(source, geometry(upright, roll, pitch, yaw, crop),
+                        free_target(source, SUFFIX["geometry"]), exif, profile)

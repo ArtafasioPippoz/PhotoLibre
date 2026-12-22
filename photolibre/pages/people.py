@@ -218,11 +218,7 @@ class PeoplePage(WindowPart):
             done, found, failed, assigned, groups = result
             message = (_("Photos searched again: {0}, faces: {1}. Assigned to named people: "
                          "{2}. Unnamed groups: {3}.").format(done, found, assigned, groups))
-            if failed:
-                message += _(" Errors: {0}.").format(failed)
-            if stopped:
-                message = _("Stopped. {0}").format(message)
-            self.status.setText(message)
+            self._tell_result(message, failed, stopped)
 
         self._start_job(_("Loading models…"), _("Faces in"), work, finished)
 
@@ -317,7 +313,7 @@ class PeoplePage(WindowPart):
             return
         self._who = self.catalog.photo_people()
         self._boxes_cache = (None, {})  # volti spostati o tolti: i riquadri si rileggono
-        rows = {r["id"]: r for r in self.catalog.rows(self._root())}
+        rows = {r["id"]: r for r in self.catalog.rows(self._root(), light=True)}
         self.photos.set_people(self._who)
         self.photos.update(rows)
         self._fill_people()

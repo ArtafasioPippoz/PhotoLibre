@@ -55,7 +55,7 @@ class DuplicatesPage(WindowPart):
         src = self._src()
         if not src or not self.catalog:
             return
-        if not self.catalog.rows(src):
+        if not self._rows:
             self.status.setText(_("Import some photos first (step 2)."))
             return
         missing, total = core.missing_visual(self.catalog, src)
@@ -109,7 +109,7 @@ class DuplicatesPage(WindowPart):
 
     def _keeper_changed(self, group: int, row_id: int) -> None:
         if self._job_running() or not self.catalog:
-            self._fill_duplicates(self.catalog.rows(self._root()) if self.catalog else [])
+            self._fill_duplicates(self.catalog.rows(self._root(), light=True) if self.catalog else [])
             return
         self.catalog.set_keeper(group, row_id)
         self.refresh_table()
@@ -162,7 +162,7 @@ class DuplicatesPage(WindowPart):
             return
         self._flush_viewer()
         if self.dup_view.groups:  # le caselle «Elimina» delle miniature decidono
-            kinds = {row["id"]: row["dup_kind"] for row in self.catalog.rows(self._root())}
+            kinds = {row["id"]: row["dup_kind"] for row in self.catalog.rows(self._root(), light=True)}
             found = {row_id: "simile" if kinds.get(row_id) == "simile" else "doppione"
                      for row_id in self.dup_view.checked_ids()}
             if not found:
@@ -179,7 +179,7 @@ class DuplicatesPage(WindowPart):
     def _why_nothing(self, rows=None) -> str:
         """Perché non si propone nessun doppione: la causa vera, non un'ipotesi."""
         if rows is None:
-            rows = self.catalog.rows(self._root())
+            rows = self.catalog.rows(self._root(), light=True)
         missing = core.count_missing_visual(self.catalog, rows)
         if missing:
             return _("{0} photos are not analyzed yet: run step 3 “Analyze and tag”, then "
