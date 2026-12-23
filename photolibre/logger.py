@@ -151,11 +151,14 @@ class AppLogger:
         formatter = logging.Formatter(
             fmt="%(asctime)s | %(levelname)-8s | %(caller)s | %(message)s",
             datefmt="%Y-%m-%d %H:%M:%S")
-        logger.addFilter(_CallerFilter())
+        # Sugli handler, non sul logger: i filtri di un logger non vedono i record che
+        # arrivano dai suoi figli (photolibre.i18n e gli altri moduli).
+        with_caller = _CallerFilter()
 
         console = logging.StreamHandler()
         console.setLevel(console_level)
         console.setFormatter(formatter)
+        console.addFilter(with_caller)
         logger.addHandler(console)
 
         directory = log_dir or default_log_dir()
@@ -169,6 +172,7 @@ class AppLogger:
         else:
             file_handler.setLevel(file_level)
             file_handler.setFormatter(formatter)
+            file_handler.addFilter(with_caller)
             logger.addHandler(file_handler)
 
         cls._logger = logger

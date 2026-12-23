@@ -44,6 +44,13 @@ class LoggerTest(unittest.TestCase):
         self.logger.error("solo registro")
         self.assertIn("solo registro", self.text())
 
+    def test_module_loggers_created_before_the_configuration_reach_the_file(self):
+        # come i18n, importato prima del registro: un Logger normale, senza `caller`
+        logging.setLoggerClass(logging.Logger)
+        self.addCleanup(logging.Logger.manager.loggerDict.pop, "photolibre.prova", None)
+        logging.getLogger("photolibre.prova").warning("da un modulo")
+        self.assertIn("| da un modulo", self.text())
+
 
 if __name__ == "__main__":
     unittest.main()
