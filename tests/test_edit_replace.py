@@ -25,6 +25,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from photolibre import core, prefs, repository, thumbs  # noqa: E402
 from photolibre.compare_dialog import CompareDialog  # noqa: E402
 
+from system_trash import needs_system_trash
+
 APP = QApplication.instance() or QApplication([])
 
 
@@ -143,6 +145,7 @@ class EditReplaceTest(unittest.TestCase):
         self.check_undone(edited)
         self.assertFalse(kept.exists())
 
+    @needs_system_trash
     def test_replace_with_system_trash(self) -> None:
         self.enhance(repository.REMOVE_SYSTEM)
         edited = self.check_replaced()

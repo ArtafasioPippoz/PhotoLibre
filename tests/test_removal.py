@@ -21,6 +21,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from photolibre import core, prefs, repository, thumbs  # noqa: E402
 
+from system_trash import needs_system_trash
+
 APP = QApplication.instance() or QApplication([])
 GB = 1024 ** 3
 
@@ -79,6 +81,7 @@ class RemovalModesTest(unittest.TestCase):
         self.assertEqual(self.remove(True)["removed"], 1)
         self.assertIn(repository.TRASH, Path(self.trash_path()).parts)
 
+    @needs_system_trash
     def test_system_trash_and_undo(self) -> None:
         path = Path(self.photo["src_path"])
         self.assertEqual(self.remove(repository.REMOVE_SYSTEM)["removed"], 1)
@@ -91,6 +94,7 @@ class RemovalModesTest(unittest.TestCase):
         self.assertTrue(path.is_file())
         self.assertFalse(kept.exists())  # ripreso dal Cestino
 
+    @needs_system_trash
     def test_system_trash_emptied_copies_from_origin(self) -> None:
         self.remove(repository.REMOVE_SYSTEM)
         Path(self.trash_path()).unlink()  # come se il Cestino fosse stato svuotato

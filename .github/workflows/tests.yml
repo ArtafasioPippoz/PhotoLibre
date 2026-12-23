@@ -36,4 +36,7 @@ jobs:
           python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
 
       - name: Run the tests
-        run: python -m unittest discover -s tests
+        run: |
+          # Il Cestino di Linux vuole la cartella dell'utente e file sullo stesso disco.
+          mkdir -p "$HOME/.local/share/Trash" "$HOME/tmp"
+          TMPDIR="$HOME/tmp" python -m unittest discover -s tests
